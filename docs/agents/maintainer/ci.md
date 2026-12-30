@@ -83,9 +83,9 @@ Only maintainers can run the CI Agent.
 
 - **Gatekeeping:** Closes PRs from non-approved contributors.
 - **Actor labels:** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or malformed. Contributors choose their own actor name: CI Agent applies `actor:<name>` exactly as written in the PR's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not check the name against [owners.yml](../owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor. Labelling never triggers, reruns or cancels CI.
-- **Admission:** Adds `ci:admitted` to up to 3 running PRs, ready PRs only
+- **Admission:** Adds `ci:admitted` to up to 5 running PRs, ready PRs only
   (never drafts). A green admitted PR that is waiting for review does not
-  count toward the 3. CI Agent admits every eligible PR when a slot is free,
+  count toward the 5. CI Agent admits every eligible PR when a slot is free,
   and asks the owner of each ineligible PR to get it ready so it can be
   admitted. Admits main fixes first, then the safest picks. Skips
   conflicting PRs with a note. Cancels CI on any non-admitted PR.

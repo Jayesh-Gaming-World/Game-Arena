@@ -6,7 +6,7 @@ The two checks below run in the separate Browser tests workflow
 candidate web app built by `browser-build` and use isolated Chromium contexts
 with synthetic guest data. API requests are intercepted. The `security` job in
 the Lobby startup workflow separately tests real endpoints against disposable Postgres. For the other
-browser checks, see [Every browser check](#every-browser-check).
+browser checks, see [Every browser check](ci-commands.md#every-browser-check).
 
 - **Lobby smoke** checks all 12 tiles and opens and closes feedback on desktop.
 - **Dialog regressions** checks desktop (1280 × 800) and touch-enabled phone
@@ -105,20 +105,7 @@ pull request or push CI. Every other test still runs there.
   runs, and runs that test another revision, send nothing. This notification
   does not change pull request admission.
 
-**Run the browser tests manually.** From a checkout with GitHub CLI access:
-
-```sh
-gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena
-# Test another branch, tag or commit:
-gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena -f ref=<branch-tag-or-commit>
-gh run list --repo Jayesh-Gaming-World/Game-Arena --workflow browser-tests.yml
-```
-
-Without `ref`, the run tests the branch selected for the dispatch (the default
-branch unless another is chosen). The optional `ref` input overrides it.
-The command catalog for local browser commands moves to `docs/ci-commands.md`
-in a later pull request (#382); until then it stays in this file under
-[Run locally](#run-locally).
+For manual dispatch commands, see [Run the browser tests manually](ci-commands.md#run-the-browser-tests-manually).
 
 ## Mandatory-first CI and the dynamic browser matrix
 
@@ -192,43 +179,44 @@ manual Lobby startup runs.
    matrix waits for `browser-build`, and each Lobby shard then waits for the
    shared web build that `browser-build` publishes.
 
-**Runner budget.** CI Agent admits up to 3 admitted pull requests running at once
-(a green admitted pull request waiting for review does not count toward the 3)
-and allows at most 7 concurrent jobs for each pull request run, counting the
-called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
-concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
-not raise that limit. On pull requests the Lobby matrix `max-parallel` is 4 and
-the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
-4 and 2. All 23 Lobby startup checks (including three Story views) and all 4 Multiplayer shards are retained,
-and `fail-fast: false` still applies.
+**Runner budget.** CI Agent admits up to 5 admitted pull requests running at once
+(a green admitted pull request waiting for review does not count toward the 5)
+and allows at most 5 concurrent jobs for each pull request run. Since
+feedback #371, neither pull requests nor pushes to `main` run browser jobs.
+GitHub Free allows 20 concurrent hosted jobs for the account; a GitHub
+Enterprise Cloud trial does not raise that limit.
 
 Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | 4 browser shards on pull requests (4 on `main`) plus the `browser` startup check. Before the heavy jobs, the initial phase uses at most 5. | 5 | 5 |
-| Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`), 1 at a time on pull requests and 2 on `main`. `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 1 | 2 |
-| Isolated Game Arena preview (called) | `preview` | 1 | 1 |
-| **Total** | | **7** | **8** |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security`, `game-performance` and `watchdog`. `ci-admission` replaces `plan` after it finishes, and on `main` `production-alias` replaces `ci-admission` after it finishes. | 5 | 4 |
+| **Total** | | **5** | **4** |
 
 During the initial phase, `plan`, `enforce-rules`, `security`,
 `game-performance` and `watchdog` start together. `ci-admission` starts after
-`plan` finishes, even if `plan` failed, which keeps that phase at 5 jobs. Every
-heavy job waits for `ci-admission` as well, so the initial and heavy phases do
-not overlap. On `main` and manual runs `ci-admission` always reports admitted
-and does not call the GitHub API.
+`plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
+`main` and manual runs `ci-admission` always reports admitted and does not call
+the GitHub API. A failure watcher starts only after the job it watches fails.
 
-The runner caps above were sized for 2 admitted pull requests, a planned load
-of at most 14 jobs, leaving about 6 of the account's 20 slots for `main` and for
-the mandatory checks that run on every pull request push. With up to 3 admitted
-pull requests running, the planned load can reach 21 jobs, so some jobs wait in
-GitHub's queue; the per-run caps ensure that one `main` run cannot take the
-whole account.
+With up to 5 admitted pull requests running, the planned load is 5 × 5 = 25
+jobs. At most 20 of them run at once on the account, and the remaining jobs wait
+in GitHub's queue. `main` runs, the mandatory checks that run on every pull
+request push (admitted or not) and the separate Browser tests also share these
+20 slots.
 
-To resize this for another plan or project, choose the account limit, reserve
-some slots for `main`, and divide the rest between admitted pull requests.
-Set each matrix's `max-parallel`, keep the shard count unchanged, and update
-`tools/ci-admission.test.mjs`, which checks both budgets.
+The separate Browser tests workflow keeps its own caps: the Lobby matrix
+`max-parallel` is 4 and the Multiplayer matrix `max-parallel` is 2. One Browser
+tests run uses at most 8 concurrent jobs: 4 Lobby shards plus the `browser`
+startup check (5), 2 of the 4 Multiplayer shards (`turbo-live`, `layouts`,
+`interactions`, `club-duel-final`) and 1 Isolated Game Arena preview. All 23
+Lobby startup checks (including three Story views) and all 4 Multiplayer shards
+are retained, and `fail-fast: false` still applies.
+
+To resize this for another plan or project, check the jobs in each workflow,
+count how many can run together, and multiply by the number of admitted pull
+requests. Set each browser matrix's `max-parallel`, keep the shard count
+unchanged, and update `tools/ci-admission.test.mjs`, which checks both budgets.
 
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
@@ -252,7 +240,7 @@ job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (3 pull requests at a time)
+## Admission with `ci:admitted` (5 pull requests at a time)
 
 Feedback #305 replaces the priority lanes and the shared draft slots with label
 admission.
@@ -264,8 +252,8 @@ admission.
   longer starts heavy CI. `ci-admission` still records whether the pull
   request has the `ci:admitted` label, and the admitted run is the one that
   review and merge use.
-- The queue manager keeps up to 3 admitted pull requests running at once
-  (a green admitted pull request waiting for review does not count toward the 3),
+- The queue manager keeps up to 5 admitted pull requests running at once
+  (a green admitted pull request waiting for review does not count toward the 5),
   chosen in priority order (feedback #316). Priority only decides which pull
   request is admitted next. When an admitted pull request merges, closes, fails
   or is waiting on its author, the queue manager removes `ci:admitted` and
@@ -604,60 +592,7 @@ label to make the test pass.
 
 ## Run locally
 
-Use Node 22.15 or newer in a disposable checkout. The export replaces the
-generated web directory. From the repository root, run
-
-```sh
-npm ci --prefix client --ignore-scripts
-node --experimental-strip-types tools/build-web.ts
-npm run build:models
-browser_dir=$(mktemp -d)
-npm install --prefix "$browser_dir" --ignore-scripts playwright@1.56.1
-"$browser_dir/node_modules/.bin/playwright" install --only-shell chromium
-export NODE_PATH="$browser_dir/node_modules"
-node tools/dialogs.browser.mjs --smoke
-node tools/dialogs.browser.mjs
-```
-
-### Every browser check
-
-Each command below reproduces one GitHub Actions check. Run them from the
-repository root after the setup above, in the same shell so `NODE_PATH` is
-set. When a check has several commands, CI runs them in order and stops at
-the first failure.
-
-These **Lobby startup** checks need no server. They load the exported app
-from `web/` and answer API requests with synthetic data.
-
-| Check | Command |
-| --- | --- |
-| Lobby smoke | `node tools/dialogs.browser.mjs --smoke` |
-| Lobby startup performance | `node tools/lobby-startup.browser.mjs` |
-| Dialog regressions | `node tools/dialogs.browser.mjs` |
-| Account Info UI | `node tools/account-info.browser.mjs` |
-| Active Players UI | `node tools/active-players.browser.mjs` |
-| Git Workflow UI | `node tools/git-workflow.browser.mjs` |
-| Test Suites UI | `node tools/test-suites.browser.mjs` |
-| Arena Shop UI | `node tools/shop.browser.mjs` |
-| Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
-| Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
-| Arena Boosts UI | `node tools/boosts.browser.mjs`<br>`node tools/arena-boost.browser.mjs`<br>`node tools/reload-ac.browser.mjs`<br>`node tools/gamer-id.browser.mjs`<br>`node tools/ac-economy.browser.mjs` |
-| Hyper Puck UI | `node tools/hyperpuck-idle.browser.mjs`<br>`node tools/hyperpuck-comfort.browser.mjs` |
-| Hyper Puck V2 UI | `node tools/hyper-puck-v2.browser.mjs` |
-| Strike Zone UI | `node tools/strike-camera.browser.mjs` |
-| Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |
-| Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
-| Hardcore UI | `node tools/hardcore.browser.mjs --shard=layout` |
-| Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
-| Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
-| Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
-| Story campaigns UI (desktop) | `node tools/story-campaigns.browser.mjs` |
-| Story campaigns UI (phone) | `node tools/story-campaigns.browser.mjs` |
-| Story campaigns UI (landscape) | `node tools/story-campaigns.browser.mjs` |
-
-Story campaigns run three independent view shards in CI: `STORY_VIEWS=desktop`, `STORY_VIEWS=phone` and `STORY_VIEWS=landscape`. Run the listed command with the matching variable to reproduce one shard, or leave it unset to reproduce all three. Desktop and phone still play all four first chapters with real keyboard/touch input, checkpoint/restart checks and screenshots. Landscape still checks all four games' gameplay-area and control layouts. Each shard has its own screenshot artifact.
-
-To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
+See [docs/ci-commands.md](ci-commands.md) for local setup and the browser command catalog; any agent may add new browser commands there.
 
 ### Parallel browser suites
 
@@ -692,39 +627,6 @@ animations that timing checks observe. Set `BROWSER_SUITE_CONCURRENCY=1` to
 restore sequential execution when investigating a failure, or `3` on a larger
 machine. Values are capped at 4, and invalid values fall back to 2. Unit tests
 for the pool live in `tools/browser-suite-pool.test.mjs`.
-
-The **browser** check runs `node tools/startup.browser.mjs`, which needs
-neither a server nor the export.
-
-The **two-players** check in the Multiplayer browser workflow needs a local
-game server with a disposable PostgreSQL database. With that database running
-and Python 3.12 available, install the backend and start the server on a free
-loopback port:
-
-```sh
-python -m pip install -r backend/requirements.txt
-DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/arena_test \
-  ARENA_LOCAL_DEV=1 python -m uvicorn app.main:app \
-  --app-dir backend --host 127.0.0.1 --port 8046
-```
-
-Then, in the shell with `NODE_PATH` set, pass the server's address to each test.
-They create synthetic guests and matches, so never point them at a shared
-server. They refuse port 8000 and any address that is not loopback.
-
-```sh
-node tools/multiplayer.browser.mjs http://127.0.0.1:8046
-node tools/club-join-notice.browser.mjs http://127.0.0.1:8046
-node tools/club-duel-final.browser.mjs http://127.0.0.1:8046
-node tools/turbo-live.browser.mjs http://127.0.0.1:8046
-```
-
-For the parallel multiplayer groups, use `--ci-group=layouts` or
-`--ci-group=interactions` with `node tools/multiplayer.browser.mjs http://127.0.0.1:8046`;
-the unfiltered command above still covers both groups. The interactions shard
-also runs Club join notice; Club duel final and Turbo Live each run in their own
-job. For local parallel reproduction, use a separate server and disposable
-database for every group.
 
 On failure, inspect the reported viewport and step and the matching
 `failure-*.png` files. GitHub Actions retains these images for five days.
