@@ -438,6 +438,11 @@ jobs:
       - name: Verify no cache-header tests were skipped
         if: steps.scope.outputs.web == 'true'
         run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
+      # Feedback #379: pull requests never commit the generated test catalog, so
+      # check on every run that the generator still runs cleanly and writes a
+      # valid catalog to a temporary file. The committed catalog is not compared.
+      - name: Check the test catalog generator
+        run: node tools/check-test-catalog.mjs
       - name: Run Node test suites
         id: node-tests
         if: steps.scope.outputs.node != ''

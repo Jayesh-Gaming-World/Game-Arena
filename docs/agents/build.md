@@ -155,11 +155,13 @@ choose their own actor names freely.
 
 - When resolving a merge conflict, preserve the intent of both sides; where
   a stale copy conflicts with a newer infrastructure or lifecycle change on
-  `main`, `main` wins. After resolving the other files, regenerate
-  `backend/app/test_suites_catalog.json` with
-  `node tools/generate-test-catalog.mjs` instead of merging it by hand, and
-  keep the expected workflow count in `tools/ci-admission.test.mjs`
-  consistent with the actual workflows.
+  `main`, `main` wins. Never commit
+  `backend/app/test_suites_catalog.json`: the post-merge job on `main`
+  (`.github/workflows/test-catalog-post-merge.yml`) owns that generated
+  file, and `enforce-rules` fails a pull request that changes it. If the
+  catalog conflicts, take `main`'s version
+  (`git checkout origin/main -- backend/app/test_suites_catalog.json`). Keep the expected workflow count in
+  `tools/ci-admission.test.mjs` consistent with the actual workflows.
 - Before pushing a merge of `main`, run at least the tests affected by the
   pull request and `node tools/check_pr_rules.mjs`. Before handing the pull
   request to CI, run the full local suites described above.

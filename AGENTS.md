@@ -647,6 +647,17 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   mechanism. It does not replace this pre-submission validation, and
   nothing in this section weakens or removes `enforce-rules`.
 
+## Generated test catalog
+
+Never commit `backend/app/test_suites_catalog.json`. The post-merge job on
+`main` (`.github/workflows/test-catalog-post-merge.yml`) regenerates and
+commits it after each merge, so pull requests no longer conflict on it.
+`enforce-rules` fails a pull request that changes it. CI still checks that
+the generator runs cleanly on the pull request. An open pull request that
+already changed the file merges current `main` and takes `main`'s version
+(`git checkout origin/main -- backend/app/test_suites_catalog.json`). See
+[Post-merge test catalog](docs/ci.md#post-merge-test-catalog).
+
 ## Testing requirements
 
 Every behavior change must include automated tests in the same pull request.
