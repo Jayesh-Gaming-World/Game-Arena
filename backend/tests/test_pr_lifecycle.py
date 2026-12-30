@@ -1017,3 +1017,38 @@ def test_enabled_second_delegate_can_cancel_original_revoked_delegate_reservatio
     finally:
         with db.get_connection() as connection:
             connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'second-delegate'")
+
+
+def test_distributed_merge_reservation_blocks_legacy_claim_until_reconciled(claim_db):
+    pr = 99104
+    feedback = report(pr)
+    with db.get_connection() as connection:
+        connection.execute("DELETE FROM distributed_merge_reservations WHERE pr_number=%s", (pr,))
+        connection.execute("""
+            INSERT INTO distributed_merge_reservations
+              (pr_number,feedback_id,head_sha,review_generation,ci_agent_id,ci_github_user_id,
+               ci_login,ci_actor,ci_environment,generation,invocation_id,state,ci_run_id,main_run_id,
+               reserved_at,lease_expires_at)
+            VALUES (%s,%s,%s,1,1,'123','ci-owner','chatgpt','local',1,'merge-uncertain','reserved',1,1,
+                    clock_timestamp()-INTERVAL '20 minutes',clock_timestamp()-INTERVAL '10 minutes')
+        """, (pr, feedback, HEAD))
+    try:
+        blocked = attempt(args(pr, feedback))
+        assert blocked["acquired"] is False and blocked["reason"] == "distributed_merge_in_flight"
+        with db.get_connection() as connection:
+            connection.execute("UPDATE distributed_merge_reservations SET state='aborted' WHERE pr_number=%s", (pr,))
+        assert attempt(args(pr, feedback))["acquired"] is True
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("DELETE FROM distributed_merge_reservations WHERE pr_number=%s", (pr,))
+
+
+def test_enforced_policy_disables_new_legacy_review_claims(claim_db):
+    with db.get_connection() as connection:
+        now = pr_lifecycle._lock(connection)
+        connection.execute("UPDATE agent_management_ci SET review_policy='distributed_enforced' WHERE singleton")
+        try:
+            assert pr_lifecycle._distributed_claim_blocker(connection, 99105, pr_lifecycle.REVIEW, now) == "distributed_review_required"
+            assert pr_lifecycle._distributed_claim_blocker(connection, 99105, READY, now) is None
+        finally:
+            connection.execute("UPDATE agent_management_ci SET review_policy='shadow_only', review_policy_activated_at=NULL WHERE singleton")

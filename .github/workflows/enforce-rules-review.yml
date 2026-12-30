@@ -52,7 +52,7 @@ jobs:
           node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" pr-files-pages.json
           node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" pr-reviews-pages.json
           # Trusted approvers come from the single config tools/maintainer-approvers.json.
-          node tools/maintainer_approvers.mjs pr-reviews-pages.json pr-trusted-approvers.json
+          node tools/maintainer_approvers.mjs pr-reviews-pages.json pr-trusted-approvers.json pr-files-pages.json
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));

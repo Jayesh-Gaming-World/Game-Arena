@@ -160,15 +160,18 @@ are protected files in `PROTECTED_PATHS`, so changing either needs a human
 maintainer's approval on the current head.
 A pull request that changes a protected repository file passes
 `enforce-rules` only when a human maintainer has an `APPROVED` review on
-that pull request's current head SHA. Being the pull request author does
-not pass the check, even for a maintainer. An approval on an older head
+that pull request's current head SHA. The approver must be a different
+eligible human GitHub maintainer principal from both the verified author
+and its Lifecycle-Owner; another actor or registered identity of the same
+principal is not independent. An approval on an older head
 does not count, and a later plain comment does not cancel an approval.
 Only a human maintainer's approval satisfies the protected-file gate.
 Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
 maintainer's account or token, and reviews from bot accounts (a reviewer
 whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
-The Code Review Agent's verdict is the review posted by the GitHub App
-`game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
+In App-only/shadow mode the Code Review Agent's verdict is posted by the GitHub App
+`game-arena-grok-bot[bot]`; in enforced mode the independent exact-head MCP
+verdict is authoritative for CI's review gate. Neither is human maintainer approval.
 An App approval never counts as the human maintainer approval that
 rule-file changes need. Maintainers must not give agents tokens that can
 submit reviews as them.
@@ -177,10 +180,18 @@ private contributor table. Workflows cannot read that table, so CI decides
 who counts as a maintainer approver from GitHub, using the single config
 `tools/maintainer-approvers.json` (by default, a reviewer with admin or
 maintain permission on this repository). GitHub maintainer access must be
-kept in sync with the maintainer role in that table. `security` runs on pull requests, pushes and
+kept in sync with the maintainer role in that table. Required native code-owner
+review stays in place: CODEOWNERS lists both existing eligible maintainer
+accounts on protected paths, so the other human code owner can approve an
+exact-head PR. Keep that roster aligned with verified active maintainers and
+GitHub permissions. An authorized CI Agent
+or Code Review Agent may author a protected-file PR using its verified
+maintainer login or optional registered App; the independent human approval
+and independent policy-specific code review gates apply regardless of the
+authoring identity. `security` runs on pull requests, pushes and
 manual Lobby startup runs.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. Fork pull request runs are read-only; pushes to `main`, manual runs and a scheduled run every 30 minutes reconcile all open pull requests, including forks, from the default branch.
+**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. Fork pull request runs are read-only; pushes to `main`, manual runs and a scheduled run every 30 minutes reconcile all open pull requests, including forks, from the default branch.
 
 **Order.**
 
@@ -676,7 +687,8 @@ approve the run. A Vercel preview authorization notice does not block review.
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own agents; see [AGENTS.md](../AGENTS.md).
 4. Once every selected check passes on the current head, Code review acquires
-   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
+   the [policy-specific review claim](../AGENTS.md#live-review-policy-and-worker-eligibility)
+   and checks the
    diff, tests and quality. If it sends the pull request back to draft,
    acquire `address_ci_failures` with `claim_pr_job` before addressing the
    requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
@@ -695,7 +707,14 @@ checks, use GitHub Actions and disposable cloud resources. The worker
 operates independently of Venkat’s Mac, local checkout, port 8000 and
 personal browser session.
 
-Resume only work assigned to the recorded lifecycle owner. Reconcile the PR
+For Build/Fix/post-merge work, resume only work assigned to the recorded lifecycle owner.
+On each activation register presence and read `get_agent_management_policy`;
+review and CI work require the effective assigned role, live authorization and
+the [live review policy](../AGENTS.md#live-review-policy-and-worker-eligibility).
+An existing worker with a conflicting fixed instruction must not execute this
+work until its authorized scope is reconciled.
+
+Reconcile the PR
 and feedback with the private checkpoint before writing, and defer writes
 if another worker is active. Record the repository, PR, feedback ID, owner,
 exact head and base SHAs, merge SHA when available, results and links, and
@@ -709,7 +728,7 @@ If the revision moves, reconcile against the new revision before proceeding.
 Mark a finished, locally tested pull request ready for the first time with no
 claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
 fixing a pull request that was converted back to draft, and leave reviewing
-(`pr_review`) to Code review and merging to CI. After a confirmed merge, follow the
+(the policy-specific review claim) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [agent hooks guide](agent-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly

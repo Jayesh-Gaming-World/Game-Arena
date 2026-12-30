@@ -1,12 +1,19 @@
-# Maintainer agents (CI Agent and Code Review Agent) use this GitHub account.
-# Rule files: every change needs the maintainer's own approval before merge.
-/AGENTS.md @jayeshVenkat
-/CLAUDE.md @jayeshVenkat
-/CONTRIBUTING.md @jayeshVenkat
-/docs/agents/** @jayeshVenkat
-/docs/agents/owners.yml @jayeshVenkat
-/docs/ci.md @jayeshVenkat
-/docs/pr-lifecycle-claims.md @jayeshVenkat
-/docs/review-knowledge.md @jayeshVenkat
-/.github/** @jayeshVenkat
-/docs/feedback-mcp.md @jayeshVenkat
+# Rule-file code owners: @jayeshVenkat and @vsundramurthy (existing repository maintainers).
+# Keep this list aligned with active Feedback maintainers and GitHub permissions.
+# Every protected-file change needs independent human maintainer approval before merge.
+/AGENTS.md @jayeshVenkat @vsundramurthy
+/CLAUDE.md @jayeshVenkat @vsundramurthy
+/CONTRIBUTING.md @jayeshVenkat @vsundramurthy
+/docs/agents/** @jayeshVenkat @vsundramurthy
+/docs/agents/owners.yml @jayeshVenkat @vsundramurthy
+/docs/ci.md @jayeshVenkat @vsundramurthy
+/docs/pr-lifecycle-claims.md @jayeshVenkat @vsundramurthy
+/docs/review-knowledge.md @jayeshVenkat @vsundramurthy
+/.github/** @jayeshVenkat @vsundramurthy
+/docs/feedback-mcp.md @jayeshVenkat @vsundramurthy
+/tools/check_pr_rules.mjs @jayeshVenkat @vsundramurthy
+/tools/maintainer_approvers.mjs @jayeshVenkat @vsundramurthy
+/tools/maintainer-approvers.json @jayeshVenkat @vsundramurthy
+/tools/review_verdict.mjs @jayeshVenkat @vsundramurthy
+/tools/pr-owner-labels.mjs @jayeshVenkat @vsundramurthy
+/tools/maintainer-approval-label.mjs @jayeshVenkat @vsundramurthy

@@ -241,7 +241,7 @@ export function AgentManagementPage({ apiBase, token, onBack, onClose }: AgentMa
       {working && !snapshot && <p className="devam-empty" role="status">Loading agent settings…</p>}
       {snapshot && <>
         <div className="devam-policy">
-          <p>Assigned roles govern eligible agent work, not repository access or GitHub App identity. Official GitHub App review and protected-file approvals remain required.</p>
+          <p>Assigned roles govern eligible agent work, not repository access or GitHub App identity. {snapshot.ci.review_policy === "distributed_enforced" ? "Distributed review verdicts require an exact-head CI merge reservation. Protected-file approvals remain required." : "Official GitHub App review and protected-file approvals remain required."}</p>
           <span className="devam-muted">As of <time dateTime={snapshot.server_time}>{formatAgentTime(snapshot.server_time)}</time></span>
         </div>
         {!snapshot.can_edit && <p className="devam-warning" role="status">Read-only: your account cannot configure agent policy.</p>}

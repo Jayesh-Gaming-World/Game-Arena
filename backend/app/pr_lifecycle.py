@@ -899,6 +899,38 @@ def _claim_review(connection, login, actor, pr_number, row, status, head_sha,
     return {"acquired": True, "reason": "acquired", "job": _serialize(row, own_proof=True)}
 
 
+def _distributed_claim_blocker(connection, pr_number, job_type, now):
+    """Fence legacy claims against distributed work under the shared PR lock.
+
+    A reservation stays in flight until reconciled, even after its lease expires
+    or policy rolls back. Shadow reviews never supersede the App path.
+    """
+    tables = connection.execute("""
+        SELECT to_regclass('agent_management_ci') AS policy,
+               to_regclass('distributed_review_claims') AS reviews,
+               to_regclass('distributed_merge_reservations') AS merges
+    """).fetchone()
+    if tables["merges"] is not None and connection.execute("""
+        SELECT 1 FROM distributed_merge_reservations
+        WHERE pr_number=%s AND state='reserved'
+    """, (pr_number,)).fetchone():
+        return "distributed_merge_in_flight"
+    if tables["policy"] is not None:
+        policy = connection.execute("""
+            SELECT review_policy FROM agent_management_ci WHERE singleton FOR SHARE
+        """).fetchone()
+        if policy is None:
+            raise LifecycleError("CI management policy is unavailable.")
+        if job_type == REVIEW and policy["review_policy"] == "distributed_enforced":
+            return "distributed_review_required"
+    if tables["reviews"] is not None and connection.execute("""
+        SELECT 1 FROM distributed_review_claims WHERE pr_number=%s
+        AND policy_mode='distributed_enforced' AND state='claimed' AND lease_expires_at>%s
+    """, (pr_number, now)).fetchone():
+        return "distributed_review_in_flight"
+    return None
+
+
 def _claim(connection, login, actor, pr_number, job_type, args, identity=None, raw=None, comments=None):
     feedback_id = _positive_int(args["feedback_id"], "feedback_id")
     head_sha = _sha(args["head_sha"])
@@ -908,6 +940,9 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
     now = _lock(connection)
     if eligible > now:
         raise LifecycleError("eligible_at cannot be in the future.")
+    distributed_blocker = _distributed_claim_blocker(connection, pr_number, job_type, now)
+    if distributed_blocker:
+        return _denied(distributed_blocker)
     _normalize_legacy_rows(connection, pr_number)
     rows = connection.execute(
         "SELECT * FROM pr_lifecycle_jobs WHERE pr_number = %s", (pr_number,)
