@@ -310,6 +310,9 @@ def _record(args, identity):
                   lambda item: mailbox._positive_int(item,"rule ID",mailbox.MAX_ID))
     rounds = _verify(pr,review_id,identity,reviewed_sha)
     with get_connection() as connection:
+        from app.contributors import is_mcp_owner
+        if not is_mcp_owner(identity, connection=connection):
+            raise Error("Maintainer identity required.")
         _lock(connection)
         # The exact decision record may acquire later merge evidence on a repeat call.
         for r in rounds:
