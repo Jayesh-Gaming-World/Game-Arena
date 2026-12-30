@@ -18,8 +18,11 @@ CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest())
 EXPECTED_WRITER_TOOLS = {
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
-    "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action", "cancel_pr_action",
-    "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
+    "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
+    "ask_maintainer", "get_request_status", "list_my_requests",
+    "list_pr_inbox_query_types", "open_pr_inbox_query", "reply_pr_inbox_thread",
+    "read_pr_inbox", "resolve_pr_inbox_thread", "list_my_pr_inboxes",
+    "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
     # Bot action catalog (Feedback #299). Admin-only tools appear only for active Owners.
     "register_bot", "publish_bot_action", "list_bot_actions", "list_action_categories",
@@ -27,8 +30,9 @@ EXPECTED_WRITER_TOOLS = {
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
+    "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
-    "publish_ci_queue_observation", "list_repair_delegations",
+    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action",
     # Bot action catalog admin tools are visible to the live database Owner.
     "add_action_category", "update_admin_action_request",
 }
@@ -516,6 +520,8 @@ def test_repair_delegations_require_active_owner(client, github):
     me = call(client, token, "who_am_i")["structuredContent"]
     assert me["role"] == "writer"
     assert me["maintainer_authorized"] is False
+    names = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert not {"list_repair_delegations", "cancel_pr_action"} & names
     denied = call(client, token, "list_repair_delegations", actor="chatgpt")
     assert denied["isError"] is True
     assert "active Owner" in denied["content"][0]["text"]
@@ -527,7 +533,8 @@ def test_reader_cannot_write(client, github):
     _, tokens = sign_in(client, github, "readerdev")
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
-    assert names == ["who_am_i", "list_feedback", "list_lessons", "get_request_status", "list_my_requests", "get_review_knowledge",
+    assert names == ["who_am_i", "list_feedback", "list_lessons", "get_request_status", "list_my_requests",
+                     "list_pr_inbox_query_types", "read_pr_inbox", "list_my_pr_inboxes", "get_review_knowledge",
                      "ci_queue_state", "list_ci_queue_work_orders",
                      "list_bot_actions", "list_action_categories", "list_admin_actions",
                      "list_admin_action_requests"]

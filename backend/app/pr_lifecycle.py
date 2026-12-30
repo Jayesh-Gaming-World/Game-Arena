@@ -206,6 +206,23 @@ def init_pr_lifecycle() -> None:
                 CHECK (previous_enabled <> enabled)
             )
         """)
+        # Preserve each repair claim generation, even if it never pushes a commit.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS pr_repair_claim_audit (
+                id BIGSERIAL PRIMARY KEY,
+                pr_number INTEGER NOT NULL CHECK (pr_number > 0),
+                feedback_id INTEGER NOT NULL CHECK (feedback_id > 0),
+                owner_login TEXT NOT NULL,
+                owner_actor TEXT NOT NULL,
+                executor_login TEXT NOT NULL,
+                executor_actor TEXT NOT NULL,
+                executor_github_user_id TEXT,
+                head_sha TEXT NOT NULL,
+                generation BIGINT NOT NULL CHECK (generation > 0),
+                event TEXT NOT NULL CHECK (event IN ('acquired', 'reconciled', 'released', 'completed')),
+                created_at TIMESTAMPTZ NOT NULL
+            )
+        """)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pr_repair_provenance (
                 pr_number INTEGER NOT NULL,
@@ -768,6 +785,29 @@ def _delegation(connection, pr_number):
     ).fetchone()
 
 
+def _audit_repair_claim(connection, row, event, now, identity=None):
+    """Record delegated repairs and owner activity on the same opted-in PR.
+
+    Disabled settings are retained, so the owner's recovery after revocation
+    remains attributable. Never store invocation IDs, checkpoints or tokens.
+    """
+    if row["job_type"] != READY:
+        return
+    delegated = row["executor_login"] is not None
+    if not delegated and _delegation(connection, row["pr_number"]) is None:
+        return
+    connection.execute("""
+        INSERT INTO pr_repair_claim_audit
+            (pr_number, feedback_id, owner_login, owner_actor, executor_login,
+             executor_actor, executor_github_user_id, head_sha, generation, event, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """, (row["pr_number"], row["feedback_id"], row["owner_login"], row["actor"],
+          row["executor_login"] if delegated else row["owner_login"],
+          row["executor_actor"] if delegated else row["actor"],
+          row["executor_github_user_id"] if delegated else getattr(identity, "user_id", None),
+          row["head_sha"], row["generation"], event, now))
+
+
 def _verified_candidate(connection, pr_number, prior, candidate, owner_login, owner_actor):
     return connection.execute("""
         SELECT 1 FROM pr_repair_provenance WHERE pr_number = %s AND prior_head_sha = %s
@@ -972,6 +1012,7 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
             WHERE pr_number = %s AND job_type = %s RETURNING *
         """, (worker, invocation, now + timedelta(seconds=LEASE_SECONDS[job_type]),
               now, *executor, now, pr_number, job_type)).fetchone()
+        _audit_repair_claim(connection, row, "reconciled", now, identity)
         return {"acquired": True, "reason": "reconcile_action", "job": _serialize(row, own_proof=True)}
 
     if status not in eligible_statuses:
@@ -1051,6 +1092,7 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
         """, (head_sha, eligible, worker, invocation, expires, now, checkpoint, verified,
               False if changed_revision else row["action_retry_granted"], now, *executor,
               pr_number, job_type)).fetchone()
+    _audit_repair_claim(connection, row, "acquired", now, identity)
     return {"acquired": True, "reason": "acquired", "job": _serialize(row, own_proof=True)}
 
 def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=None, raw=None):
@@ -1255,6 +1297,8 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
                     raise LifecycleError("Feedback status is not eligible to complete.")
                 if row["last_verified_action"] != "mark_ready":
                     raise LifecycleError("Ready completion requires a verified mark_ready action.")
+        _audit_repair_claim(connection, row, "completed" if name == "complete_pr_job" else "released",
+                            now, identity)
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET worker_id = NULL, invocation_id = NULL,
                 lease_expires_at = NULL, claimed_at = NULL, last_renewed_at = NULL, completed_at = %s,

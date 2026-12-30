@@ -5,9 +5,11 @@ import type {
   AgentCommStatusFilter,
   AgentCommTopicFilter,
   AgentCommWindow,
+  PrInboxScope,
 } from "./agentCommunicationModel";
 
 export interface AgentCommQuery {
+  scope?: PrInboxScope;
   window?: AgentCommWindow;
   status?: AgentCommStatusFilter;
   topic?: AgentCommTopicFilter;
@@ -33,6 +35,7 @@ export async function getAgentCommunication(
   signal?: AbortSignal,
 ): Promise<AgentCommResponse> {
   const params = new URLSearchParams();
+  if (query.scope) params.set("scope", query.scope);
   if (query.window) params.set("window", query.window);
   if (query.status && query.status !== "all") params.set("status", query.status);
   if (query.topic && query.topic !== "all") params.set("topic", query.topic);

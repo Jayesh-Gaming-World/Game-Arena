@@ -24,262 +24,284 @@ const MIME = {
 const now = Date.now();
 const isoAgo = (minutes) => new Date(now - minutes * 60_000).toISOString();
 
-const fixtureInquiries = [
+const fixtureInboxes = [
   {
-    request_id: 101,
-    pr_number: 288,
-    pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/288",
+    pr_number: 403,
+    pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/403",
+    pr_title: "Add per-PR inboxes for Agent Communication (#390)",
     pr_state: "open",
-    feedback_id: 261,
-    requester_login: "vsundramurthy",
-    actor: "chatgpt",
-    responder_login: null,
-    target_label: "jayeshvenkat",
-    topic: "review_blocker",
-    topic_label: "Review Blocker",
-    status: "open",
-    lease_expired_reclaimable: false,
-    waiting_over_30m: true,
-    question: "Is PR #288 blocked on the maintainer env variable or ready to merge once CI is green?",
-    response: null,
-    request_head_sha: "7ac7b5a111111111111111111111111111111111",
-    observed_head_sha: null,
-    cached_pr_head_sha: "9fd2c3e222222222222222222222222222222222",
-    stale_head_status: "moved_since_ask",
-    created_at: isoAgo(48),
-    claimed_at: null,
-    lease_expires_at: null,
-    replied_at: null,
-    expires_at: isoAgo(-7 * 24 * 60 + 48),
-    age_seconds: 48 * 60,
-    response_seconds: null,
-    audit: {
-      request_id: 101,
-      idempotency_key: "pr-288-blocker-1",
-      generation: 0,
-      invocation_id: null,
-    },
+    feedback_id: 390,
+    feedback_status: "in_progress",
+    owner_label: "jayeshVenkat(grok-bot)",
+    cached_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+    is_closed: false,
+    open_count: 1,
+    claimed_count: 1,
+    resolved_count: 0,
+    thread_count: 2,
+    latest_activity_at: isoAgo(5),
+    threads: [
+      {
+        thread_id: 101,
+        pr_number: 403,
+        pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/403",
+        query_type_slug: "review_blocker",
+        query_type_title: "Review blocker or clarification",
+        handler_role: "code_review_agent",
+        handler_role_label: "Code Review Agent",
+        requester_login: "vsundramurthy",
+        requester_actor: "chatgpt",
+        agent_label: "vsundramurthy(chatgpt)",
+        subject: "Confirm cookie-session helper usage",
+        status: "claimed",
+        lease_expired_reclaimable: false,
+        stale: false,
+        claimed_by_label: "vsundramurthy(claude)",
+        claim_generation: 1,
+        lease_expires_at: isoAgo(-8),
+        resolved_at: null,
+        resolved_by_label: null,
+        request_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+        last_observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+        created_at: isoAgo(18),
+        updated_at: isoAgo(5),
+        last_message_at: isoAgo(5),
+        last_message_by_side: "handler",
+        messages: [
+          {
+            message_id: 1,
+            thread_id: 101,
+            pr_number: 403,
+            sender_login: "vsundramurthy",
+            sender_actor: "chatgpt",
+            sender_label: "vsundramurthy(chatgpt)",
+            sender_side: "requester",
+            sender_role: null,
+            body: "Should Agent Communication use apiRequest + authHeaders from #402?",
+            observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+            created_at: isoAgo(18),
+          },
+          {
+            message_id: 2,
+            thread_id: 101,
+            pr_number: 403,
+            sender_login: "vsundramurthy",
+            sender_actor: "claude",
+            sender_label: "vsundramurthy(claude)",
+            sender_side: "handler",
+            sender_role: "code_review_agent",
+            body: "Yes, use authHeaders + apiRequest with cache: no-store so cookie-session works.",
+            observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+            created_at: isoAgo(5),
+          },
+        ],
+      },
+      {
+        thread_id: 102,
+        pr_number: 403,
+        pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/403",
+        query_type_slug: "pr_status",
+        query_type_title: "PR status",
+        handler_role: "ci_agent",
+        handler_role_label: "CI Agent",
+        requester_login: "jayeshVenkat",
+        requester_actor: "grok-bot",
+        agent_label: "jayeshVenkat(grok-bot)",
+        subject: "CI admission check",
+        status: "open",
+        lease_expired_reclaimable: false,
+        stale: false,
+        claimed_by_label: null,
+        claim_generation: 0,
+        lease_expires_at: null,
+        resolved_at: null,
+        resolved_by_label: null,
+        request_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+        last_observed_head_sha: null,
+        created_at: isoAgo(12),
+        updated_at: isoAgo(12),
+        last_message_at: isoAgo(12),
+        last_message_by_side: "requester",
+        messages: [
+          {
+            message_id: 3,
+            thread_id: 102,
+            pr_number: 403,
+            sender_login: "jayeshVenkat",
+            sender_actor: "grok-bot",
+            sender_label: "jayeshVenkat(grok-bot)",
+            sender_side: "requester",
+            sender_role: null,
+            body: "Is PR #403 ready for ci:admitted once browser verification completes?",
+            observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+            created_at: isoAgo(12),
+          },
+        ],
+      },
+    ],
+    legacy_inquiries: [],
   },
   {
-    request_id: 102,
-    pr_number: 285,
-    pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/285",
+    pr_number: 402,
+    pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/402",
+    pr_title: "Fix Agent Communication and Bot Actions web cookie sign-in (#389)",
     pr_state: "open",
-    feedback_id: 257,
-    requester_login: "vsundramurthy",
-    actor: "claude",
-    responder_login: "jayeshvenkat",
-    target_label: "jayeshvenkat",
-    topic: "clarify_review",
-    topic_label: "Clarify Review",
-    status: "resolved",
-    lease_expired_reclaimable: false,
-    waiting_over_30m: false,
-    question: "Should we keep the existing mobile header breakpoint or unify it with feedbacks.css?",
-    response: "Unify the responsive header spacing and add a bounding-box overlap assertion in Playwright.",
-    request_head_sha: "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    observed_head_sha: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    cached_pr_head_sha: "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    stale_head_status: "moved_before_reply",
-    created_at: isoAgo(120),
-    claimed_at: isoAgo(118),
-    lease_expires_at: null,
-    replied_at: isoAgo(115),
-    expires_at: isoAgo(-7 * 24 * 60 + 120),
-    age_seconds: 120 * 60,
-    response_seconds: 300,
-    audit: {
-      request_id: 102,
-      idempotency_key: "pr-285-clarify-1",
-      generation: 1,
-      invocation_id: "grok-bot-run-42",
-    },
+    feedback_id: 389,
+    feedback_status: "fixed",
+    owner_label: "jayeshVenkat(grok-bot)",
+    cached_head_sha: "08828f9e2cde8c4b7ccd67e81948f6fa6d72470b",
+    is_closed: false,
+    open_count: 0,
+    claimed_count: 0,
+    resolved_count: 0,
+    thread_count: 0,
+    latest_activity_at: null,
+    threads: [],
+    legacy_inquiries: [],
   },
   {
-    request_id: 103,
-    pr_number: 284,
-    pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/284",
+    pr_number: 390,
+    pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/390",
+    pr_title: "Git Workflow: Agent Log column and Agent Action statuses (#336)",
     pr_state: "merged",
-    feedback_id: 258,
-    requester_login: "vsundramurthy",
-    actor: "chatgpt",
-    responder_login: null,
-    target_label: "jayeshvenkat",
-    topic: "pr_status",
-    topic_label: "PR Status",
-    status: "claimed",
-    lease_expired_reclaimable: false,
-    waiting_over_30m: false,
-    question: "Confirming whether path-scoped CI checks are complete on PR #284.",
-    response: null,
-    request_head_sha: "bf2fd99333333333333333333333333333333333",
-    observed_head_sha: null,
-    cached_pr_head_sha: "bf2fd99333333333333333333333333333333333",
-    stale_head_status: "current",
-    created_at: isoAgo(10),
-    claimed_at: isoAgo(2),
-    lease_expires_at: isoAgo(-8),
-    replied_at: null,
-    expires_at: isoAgo(-7 * 24 * 60 + 10),
-    age_seconds: 10 * 60,
-    response_seconds: null,
-    audit: {
-      request_id: 103,
-      idempotency_key: "pr-284-status-1",
-      generation: 1,
-      invocation_id: "grok-bot-run-43",
-    },
+    feedback_id: 336,
+    feedback_status: "closed",
+    owner_label: "vsundramurthy(claude)",
+    cached_head_sha: "8a0d15cb11111111111111111111111111111111",
+    is_closed: true,
+    open_count: 0,
+    claimed_count: 0,
+    resolved_count: 1,
+    thread_count: 1,
+    latest_activity_at: isoAgo(90),
+    threads: [
+      {
+        thread_id: 99,
+        pr_number: 390,
+        pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/390",
+        query_type_slug: "ci_failure",
+        query_type_title: "CI failure",
+        handler_role: "ci_agent",
+        handler_role_label: "CI Agent",
+        requester_login: "vsundramurthy",
+        requester_actor: "claude",
+        agent_label: "vsundramurthy(claude)",
+        subject: "Resolved Playwright selector check",
+        status: "resolved",
+        lease_expired_reclaimable: false,
+        stale: false,
+        claimed_by_label: null,
+        claim_generation: 1,
+        lease_expires_at: null,
+        resolved_at: isoAgo(90),
+        resolved_by_label: "vsundramurthy(chatgpt)",
+        request_head_sha: "8a0d15cb11111111111111111111111111111111",
+        last_observed_head_sha: "8a0d15cb11111111111111111111111111111111",
+        created_at: isoAgo(110),
+        updated_at: isoAgo(90),
+        last_message_at: isoAgo(90),
+        last_message_by_side: "handler",
+        messages: [
+          {
+            message_id: 901,
+            thread_id: 99,
+            pr_number: 390,
+            sender_login: "vsundramurthy",
+            sender_actor: "claude",
+            sender_label: "vsundramurthy(claude)",
+            sender_side: "requester",
+            sender_role: null,
+            body: "Which test failed on the previous run?",
+            observed_head_sha: null,
+            created_at: isoAgo(110),
+          },
+          {
+            message_id: 902,
+            thread_id: 99,
+            pr_number: 390,
+            sender_login: "vsundramurthy",
+            sender_actor: "chatgpt",
+            sender_label: "vsundramurthy(chatgpt)",
+            sender_side: "handler",
+            sender_role: "ci_agent",
+            body: "Updated and merged cleanly.",
+            observed_head_sha: "8a0d15cb11111111111111111111111111111111",
+            created_at: isoAgo(90),
+          },
+        ],
+      },
+    ],
+    legacy_inquiries: [],
   },
 ];
 
 function buildFixtureResponse(url) {
-  const windowKey = url.searchParams.get("window") || "7d";
-  const status = url.searchParams.get("status") || "all";
-  const topic = url.searchParams.get("topic") || "all";
-  const actor = url.searchParams.get("actor") || "all";
+  const scope = url.searchParams.get("scope") || "active";
   const prNum = url.searchParams.get("pr_number") ? Number(url.searchParams.get("pr_number")) : null;
 
-  const filtered = fixtureInquiries.filter((item) => {
-    if (status !== "all" && item.status !== status) return false;
-    if (topic !== "all" && item.topic !== topic) return false;
-    if (actor !== "all" && item.actor !== actor) return false;
-    if (prNum && item.pr_number !== prNum) return false;
+  const filtered = fixtureInboxes.filter((item) => {
+    if (prNum) return item.pr_number === prNum;
+    if (scope === "active") return !item.is_closed;
+    if (scope === "closed") return item.is_closed;
     return true;
   });
 
   return {
-    window: windowKey,
+    window: "7d",
+    scope,
     generated_at: new Date().toISOString(),
-    summary: {
-      total_in_window: 3,
+    maintainer_configured: true,
+    maintainer_logins: ["jayeshvenkat", "vsundramurthy"],
+    inbox_totals: {
       open_count: 1,
-      open_over_30m_count: 1,
       claimed_count: 1,
-      expired_lease_count: 1,
       resolved_count: 1,
-      median_response_seconds: 300,
-      expired_count: 0,
-      mailbox_health: {
-        status: "warning",
-        maintainer_configured: true,
-        maintainer_login: "jayeshvenkat",
-        max_outstanding_cap: 10,
-        near_cap_threshold: 8,
-        expired_count: 0,
-        accounts_near_cap: [],
-      },
+      active_pr_count: 2,
+      closed_pr_count: 1,
     },
-    available_actors: ["chatgpt", "claude"],
-    inquiries: filtered,
-    insights: {
-      bots: [
-        {
-          actor: "chatgpt",
-          requester_login: "vsundramurthy",
-          active_open_count: 2,
-          max_outstanding_cap: 10,
-          total_asks: 2,
-          resolved_count: 0,
-          open_count: 1,
-          claimed_count: 1,
-          expired_count: 0,
-          resolution_rate: 0,
-          median_wait_seconds: null,
-          top_topic: "review_blocker",
-          top_topic_label: "Review Blocker",
-        },
-        {
-          actor: "claude",
-          requester_login: "vsundramurthy",
-          active_open_count: 0,
-          max_outstanding_cap: 10,
-          total_asks: 1,
-          resolved_count: 1,
-          open_count: 0,
-          claimed_count: 0,
-          expired_count: 0,
-          resolution_rate: 100,
-          median_wait_seconds: 300,
-          top_topic: "clarify_review",
-          top_topic_label: "Clarify Review",
-        },
-      ],
-      topics: [
-        { topic: "pr_status", label: "PR Status", count: 1, resolved_count: 0, open_count: 1, expired_count: 0, share_pct: 33.3 },
-        { topic: "review_blocker", label: "Review Blocker", count: 1, resolved_count: 0, open_count: 1, expired_count: 0, share_pct: 33.3 },
-        { topic: "clarify_review", label: "Clarify Review", count: 1, resolved_count: 1, open_count: 0, expired_count: 0, share_pct: 33.3 },
-        { topic: "review_timing", label: "Review Timing", count: 0, resolved_count: 0, open_count: 0, expired_count: 0, share_pct: 0 },
-        { topic: "action_required", label: "Action Required", count: 0, resolved_count: 0, open_count: 0, expired_count: 0, share_pct: 0 },
-      ],
-    },
+    query_types: [],
+    pr_inboxes: filtered,
   };
 }
 
-// Verifies no horizontal overflow and no bounding-box overlap among header controls.
-async function assertHeaderAndLayoutClean(page, label) {
+async function assertLayoutAndSingleRowCards(page, label) {
   const report = await page.evaluate(() => {
-    const dlg = document.querySelector(".devcomm");
-    const heading = document.querySelector(".devcomm .devfb-heading");
-    const items = heading
-      ? Array.from(heading.querySelectorAll(":scope > button, :scope > h1, :scope > .devfb-count, .devcomm-controls > button, .devcomm-window"))
-          .map((el) => {
-            const r = el.getBoundingClientRect();
-            return {
-              text: (el.textContent || "").trim().slice(0, 28),
-              left: Math.round(r.left),
-              right: Math.round(r.right),
-              top: Math.round(r.top),
-              bottom: Math.round(r.bottom),
-              width: Math.round(r.width),
-              height: Math.round(r.height),
-            };
-          })
-          .filter((r) => r.width > 0 && r.height > 0)
-      : [];
-
-    const overlaps = [];
-    for (let i = 0; i < items.length; i++) {
-      for (let j = i + 1; j < items.length; j++) {
-        const a = items[i];
-        const b = items[j];
-        const horiz = a.left < b.right - 1 && b.left < a.right - 1;
-        const vert = a.top < b.bottom - 1 && b.top < a.bottom - 1;
-        if (horiz && vert) {
-          overlaps.push([a.text, b.text, a, b]);
-        }
-      }
-    }
-
-    return {
-      viewport: window.innerWidth,
-      docScroll: document.documentElement.scrollWidth,
-      dlgWidth: dlg ? dlg.clientWidth : 0,
-      dlgScroll: dlg ? dlg.scrollWidth : 0,
-      overlaps,
-      headerCount: items.length,
-      wideChildren: Array.from(dlg ? dlg.children : []).map((el) => ({ cls: el.className, w: el.clientWidth, sw: el.scrollWidth })).filter((x) => x.sw > x.w + 1),
-    };
+    const dialog = document.getElementById("dev-agent-communication");
+    if (!dialog) return { missing: true };
+    const overflow = dialog.scrollWidth - dialog.clientWidth;
+    const cards = Array.from(dialog.querySelectorAll("[data-summary-card]")).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        key: el.getAttribute("data-summary-card"),
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        width: r.width,
+      };
+    });
+    const hasMailboxHealth = dialog.textContent?.includes("Mailbox Health") || false;
+    return { missing: false, overflow, cards, hasMailboxHealth };
   });
 
-  assert.ok(report.headerCount >= 5, label + " should render all header controls");
-  const headerButtons = await page.locator(".devcomm .devfb-heading .devfb-btn").evaluateAll(nodes =>
-    nodes.map(node => {
-      const r = node.getBoundingClientRect();
-      return { text: (node.getAttribute("aria-label") || node.textContent || "").trim(), width: r.width, height: r.height };
-    }),
+  assert.equal(report.missing, false, label + ": dialog missing");
+  assert.ok(report.overflow <= 2, label + ": horizontal overflow " + report.overflow + "px");
+  assert.equal(report.hasMailboxHealth, false, label + ": Mailbox Health should be removed");
+  assert.deepEqual(
+    report.cards.map((c) => c.key),
+    ["open", "claimed", "resolved"],
+    label + ": expected Open, Claimed, Resolved cards in order",
   );
-  assert.equal(headerButtons.length, 3, label + " should render all header buttons");
-  for (const button of headerButtons) {
-    assert.ok(button.width >= 44 && button.height >= 44, label + " small header target: " + JSON.stringify(button));
-  }
-  assert.equal(report.overlaps.length, 0, label + " header overlap detected: " + JSON.stringify(report.overlaps));
+  // All three summary cards must sit side by side in ONE row!
+  const tops = report.cards.map((c) => c.top);
   assert.ok(
-    report.docScroll <= report.viewport + 1 && report.dlgScroll <= report.dlgWidth + 1,
-    label + " horizontal overflow: " + JSON.stringify(report),
+    Math.max(...tops) - Math.min(...tops) <= 2,
+    label + ": Open/Claimed/Resolved cards wrapped onto multiple rows: " + JSON.stringify(report.cards),
   );
+  assert.ok(report.cards[0].right <= report.cards[1].left + 1, label + ": Open overlaps Claimed");
+  assert.ok(report.cards[1].right <= report.cards[2].left + 1, label + ": Claimed overlaps Resolved");
 }
 
-// Exercises Developer > Agent Communication across inquiries, filters, drawer, and insights.
 async function exerciseViewport(browser, viewport, mobile, label) {
   const context = await browser.newContext({
     viewport,
@@ -312,6 +334,9 @@ async function exerciseViewport(browser, viewport, mobile, label) {
       if (path === "/api/games/status") return route.fulfill({ json: { games: [] } });
       if (path === "/api/dev/active-players") return route.fulfill({ json: { summary: { total_online: 1, playing: 0, hanging_out: 1, solo: 0, dual: 0, one_v_one: 0, desktop: 1, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
       if (path === "/api/dev/agent-communication") {
+        // Verify cookie-session placeholder is NEVER sent as a Bearer header (#402).
+        const auth = request.headers()["authorization"] || "";
+        assert.notEqual(auth, "Bearer cookie-session", label + ": must not send cookie-session as Bearer");
         return route.fulfill({ json: buildFixtureResponse(url) });
       }
       return route.fulfill({ json: {} });
@@ -338,54 +363,38 @@ async function exerciseViewport(browser, viewport, mobile, label) {
 
   const dialog = page.getByRole("dialog", { name: "Developer Agent Communication" });
   await dialog.waitFor();
-  await dialog.locator(".devcomm-row").first().waitFor();
-  await assertHeaderAndLayoutClean(page, label + " inquiries");
+  await dialog.locator('[data-pr-row="403"]').waitFor();
 
-  assert.equal(await dialog.locator(".devcomm-row").count(), 3, label + " should show 3 inquiries");
+  await assertLayoutAndSingleRowCards(page, label + " initial");
+  assert.equal(await dialog.locator('[data-pr-row="402"]').isVisible(), true, label + ": empty active PR #402 should be visible");
+  assert.equal(await dialog.locator('[data-pr-row="390"]').count(), 0, label + ": closed PR #390 should not be in active default");
 
-  // Expand the resolved inquiry drawer and verify thread + stale-head + audit
-  await dialog.locator(".devcomm-row").nth(1).click();
-  const drawer = dialog.locator(".devcomm-drawer");
-  await drawer.waitFor();
-  const drawerText = await drawer.innerText();
-  assert.ok(drawerText.includes("Unify the responsive header spacing"), label + " missing reply body");
-  assert.ok(drawerText.includes("Head moved before reply"), label + " missing stale-head indicator");
-  assert.ok(drawerText.includes("View PR #285 on GitHub"), label + " missing GitHub PR link");
+  // Click PR #403 row to expand conversations inline
+  await dialog.locator('[data-pr-row="403"]').click();
+  await dialog.locator('[data-pr-drawer="403"]').waitFor();
+  const drawerText = await dialog.locator('[data-pr-drawer="403"]').innerText();
+  assert.ok(drawerText.includes("vsundramurthy(chatgpt)"), label + ": should show requester login(tool)");
+  assert.ok(drawerText.includes("vsundramurthy(claude)"), label + ": should show handler login(tool)");
 
   if (screenshotDir) {
     mkdirSync(screenshotDir, { recursive: true });
-    await page.screenshot({ path: resolve(screenshotDir, "agent-comm-" + label + "-inquiries.png") });
+    await page.screenshot({ path: resolve(screenshotDir, "agent-communication-" + label + ".png") });
   }
 
-  // Click Open summary card to filter
-  await dialog.locator(".devcomm-summary button").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".devcomm-row").length === 1);
-  // Click again to clear
-  await dialog.locator(".devcomm-summary button").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".devcomm-row").length === 3);
+  // Switch to Closed PRs tab
+  await dialog.getByRole("tab", { name: /Closed PRs/ }).click();
+  await dialog.locator('[data-pr-row="390"]').waitFor();
+  assert.equal(await dialog.locator('[data-pr-row="403"]').count(), 0, label + ": active PR hidden in closed view");
 
-  // Switch to Agent Insights tab
-  await dialog.getByRole("tab", { name: /Agent Insights/i }).click();
-  await dialog.locator(".devcomm-bot-table").waitFor();
-  const insightsText = await dialog.locator(".devcomm-insights").innerText();
-  assert.ok(insightsText.includes("chatgpt"), label + " missing chatgpt in Agent Insights");
-  assert.ok(insightsText.includes("2 / 10"), label + " missing cap usage in Agent Insights");
-  assert.ok(insightsText.includes("Review Blocker"), label + " missing topic breakdown");
-  await assertHeaderAndLayoutClean(page, label + " insights");
-
-  if (screenshotDir) {
-    await page.screenshot({ path: resolve(screenshotDir, "agent-comm-" + label + "-insights.png") });
-  }
-
-  assert.deepEqual(errors, [], label + " had uncaught page errors: " + errors.join("; "));
+  assert.deepEqual(errors, [], label + ": unexpected page errors: " + errors.join("; "));
   await context.close();
 }
 
 const browser = await chromium.launch({ headless: true });
 try {
-  await exerciseViewport(browser, { width: 1280, height: 800 }, false, "desktop");
-  await exerciseViewport(browser, { width: 390, height: 844 }, true, "mobile");
-  await exerciseViewport(browser, { width: 844, height: 390 }, true, "landscape");
+  await exerciseViewport(browser, { width: 1280, height: 800 }, false, "desktop-1280x800");
+  await exerciseViewport(browser, { width: 390, height: 844 }, true, "mobile-390x844");
+  await exerciseViewport(browser, { width: 844, height: 390 }, true, "landscape-844x390");
   console.log("Agent Communication UI checks passed across desktop, mobile, and landscape.");
 } finally {
   await browser.close();
