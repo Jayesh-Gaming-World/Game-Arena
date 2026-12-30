@@ -223,7 +223,9 @@ def has_active_mcp_owner(connection) -> bool:
 class ContributorCreate(BaseModel):
     github_login: str = Field(..., min_length=1, max_length=64)
     display_name: str | None = None
-    role: Literal["owner", "contributor"] = "contributor"
+    # "maintainer" and the legacy alias "owner" map to the same stored role,
+    # which preserves live authorization for every existing consumer.
+    role: Literal["maintainer", "owner", "contributor"] = "contributor"
     auto_merge_enabled: bool = True
     note: str | None = None
 
@@ -233,7 +235,11 @@ class ContributorUpdate(BaseModel):
     auto_merge_enabled: bool | None = None
     display_name: str | None = None
     note: str | None = None
-    role: Literal["owner", "contributor"] | None = None
+    role: Literal["maintainer", "owner", "contributor"] | None = None
+
+
+def _stored_role(role: str) -> str:
+    return "owner" if role == "maintainer" else role
 
 
 @router.get("/api/contributors/approved")
@@ -312,7 +318,7 @@ def create_or_reactivate_contributor(
                     status_code=409,
                     detail=f"@{existing['github_login']} is already an active contributor.",
                 )
-            next_role = "owner" if _is_protected(existing) else payload.role
+            next_role = "owner" if _is_protected(existing) else _stored_role(payload.role)
             row = connection.execute(
                 """
                 UPDATE approved_contributors
@@ -339,7 +345,7 @@ def create_or_reactivate_contributor(
                 headers=NO_STORE,
             )
 
-        role = "owner" if lowered == OWNER_LOGIN else payload.role
+        role = "owner" if lowered == OWNER_LOGIN else _stored_role(payload.role)
         row = connection.execute(
             """
             INSERT INTO approved_contributors (
@@ -395,11 +401,11 @@ def update_contributor(
 
         protected = _is_protected(existing)
         next_status = payload.status if "status" in fields_set and payload.status is not None else existing["status"]
-        next_role = payload.role if "role" in fields_set and payload.role is not None else existing["role"]
+        next_role = _stored_role(payload.role) if "role" in fields_set and payload.role is not None else existing["role"]
         if protected and next_status == "revoked":
-            raise HTTPException(status_code=400, detail="The owner cannot be revoked.")
+            raise HTTPException(status_code=400, detail="A maintainer cannot be revoked.")
         if protected and next_role != "owner":
-            raise HTTPException(status_code=400, detail="The owner role cannot be removed.")
+            raise HTTPException(status_code=400, detail="The maintainer role cannot be removed.")
 
         next_auto_merge = (
             payload.auto_merge_enabled
