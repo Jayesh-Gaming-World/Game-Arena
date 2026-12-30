@@ -41,7 +41,7 @@ import {
   type PlayerProfile,
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
-import { challengeQueue, type ClubGame } from "./src/challengeQueue";
+import { challengeQueue, type ClubGame, type Progress } from "./src/challengeQueue";
 import { startChallengeProgressSession } from "./src/gameFeatures/challengeProgressSession";
 import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
@@ -1169,9 +1169,15 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   const [syncNotice, setSyncNotice] = useState("");
+  type QueuedSideGame = "penalty" | "cricket" | "hyper_puck";
+  const [queuedSideWallets, setQueuedSideWallets] = useState<{
+    owner: string; base: string; wallets: Partial<Record<QueuedSideGame, WalletState>>;
+  } | null>(null);
   const progressQueue = useRef<ReturnType<typeof challengeQueue> | null>(null);
   const progressQueueOwner = useRef<{ base: string; owner: string } | null>(null);
   const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
+  const latestProgressOwner = useRef({ base: apiBase, owner, sessionToken });
+  latestProgressOwner.current = { base: apiBase, owner, sessionToken };
   useEffect(() => () => clearQueues(), [apiBase, sessionToken, guestId, owner]);
   useEffect(() => {
     if (authReady && walletReady) return resumeTable(apiBase, walletHeaders(sessionToken, guestId));
@@ -1187,10 +1193,27 @@ function Arena({ signOut }: { signOut: () => void }) {
     if (!owner || !authReady) return;
     const apply = { bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
       turbo: applyTurboWallet, bowling: applyBowlingWallet,
+      penalty: (next: WalletState) => applyQueuedSideWallet("penalty", next),
+      cricket: (next: WalletState) => applyQueuedSideWallet("cricket", next),
+      hyper_puck: (next: WalletState) => applyQueuedSideWallet("hyper_puck", next),
       "club/pool_masters": applySideWallet, "club/spin_clash": applySideWallet,
       "club/arrow_legends": applySideWallet, "club/mini_golf_paradise": applySideWallet };
+    function applyQueuedSideWallet(game: QueuedSideGame, next: WalletState) {
+      setQueuedSideWallets(current => ({
+        owner: owner!,
+        base: apiBase,
+        wallets: {
+          ...(current && current.owner === owner && current.base === apiBase ? current.wallets : {}),
+          [game]: next,
+        },
+      }));
+      applySideWallet(next);
+    }
     const session = startChallengeProgressSession({
-      owner, headers: walletHeaders(sessionToken, guestId), apply,
+      owner,
+      isCurrentOwner: () => latestProgressOwner.current.base === apiBase &&
+        latestProgressOwner.current.owner === owner && latestProgressOwner.current.sessionToken === sessionToken,
+      headers: walletHeaders(sessionToken, guestId), apply,
       request: (path, init) => apiRequest<WalletState>(apiBase, path, init),
       createQueue: (send, notify) => challengeQueue(ChallengeStorage, apiBase, owner, send, notify),
       notify: setSyncNotice,
@@ -1205,17 +1228,23 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
   }, [apiBase, authReady, owner, sessionToken, guestId]);
 
-  function reportClubResult(game: ClubGame, score: number) {
+  function reportQueuedProgress(report: Progress) {
     // A child can finish during a render that changes the active wallet,
     // before the effect has replaced its previous owner's queue.
     const target = progressQueueOwner.current;
     const queue = progressQueue.current;
     if (!queue || !owner || target?.owner !== owner || target.base !== apiBase) return false;
-    void queue.enqueue({
-      game: `club/${game}`,
-      data: { event_id: newShotEventId(), score },
-    });
+    void queue.enqueue(report);
     return true;
+  }
+
+  function reportClubResult(game: ClubGame, score: number) {
+    return reportQueuedProgress({ game: `club/${game}`, data: { event_id: newShotEventId(), score } });
+  }
+
+  function queuedSideWallet(game: QueuedSideGame) {
+    return queuedSideWallets && queuedSideWallets.owner === owner && queuedSideWallets.base === apiBase
+      ? queuedSideWallets.wallets[game] : undefined;
   }
 
   // Bullseye has its own daily challenges, separate from Fast Hoops's.
@@ -2094,8 +2123,11 @@ function Arena({ signOut }: { signOut: () => void }) {
           <GameGate key="hyperpuck" game="hyperpuck" active={visible} onExit={openArena}>
             {(loading) => (
               <HyperPuck
+                key={JSON.stringify([apiBase, owner])}
+                reportProgress={reportQueuedProgress}
+                progressWallet={queuedSideWallet("hyper_puck")}
                 name={profile?.display_name || savedName || "Guest"}
-                blocked={loading || blocked}
+                blocked={loading || blocked || !authReady || !owner}
                 onExit={openArena}
                 onSettings={() => setSettingsOpen(true)}
                 onFeedback={() => openFeedback("game")}
@@ -2119,8 +2151,11 @@ function Arena({ signOut }: { signOut: () => void }) {
           <GameGate key="penalty" game="penalty" active={visible} onExit={openArena}>
             {(loading) => (
               <PenaltyKings
+                key={JSON.stringify([apiBase, owner])}
+                reportProgress={reportQueuedProgress}
+                progressWallet={queuedSideWallet("penalty")}
                 name={profile?.display_name || savedName || "Guest"}
-                blocked={loading || blocked}
+                blocked={loading || blocked || !authReady || !owner}
                 onExit={openArena}
                 onFeedback={() => openFeedback("game")}
                 onSettings={() => setSettingsOpen(true)}
@@ -2131,7 +2166,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         ) : game?.screen === "cricket" ? (
           <GameGate key="cricket" game="cricket" active={visible} onExit={openArena}>
             {(loading) => (
-              <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={loading || blocked} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
+              <CricketSmash key={JSON.stringify([apiBase, owner])} reportProgress={reportQueuedProgress} progressWallet={queuedSideWallet("cricket")} name={profile?.display_name || savedName || "Guest"} blocked={loading || blocked || !authReady || !owner} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
             )}
           </GameGate>
         ) : visible && !pickingGuestName ? (
