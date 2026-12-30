@@ -102,9 +102,107 @@ export function trailingTitleFeedbackId(title = "") {
   return Number(trailing[1]);
 }
 
+/**
+ * Locate the PR's Lessons content. Supports a "## Lessons" heading (any level)
+ * and the single-line form "Lessons: none relevant (list_feedback ...)".
+ * A heading section ends at the next heading, a horizontal rule, or an
+ * unbulleted PR metadata line, so the PR's own Feedback line still counts.
+ */
+function parseLessons(body = "") {
+  const text = String(body ?? "");
+  const lines = text.split("\n");
+  // Hidden template guidance neither starts nor fills a Lessons section.
+  const visible = text
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, (m) => m.replace(/[^\r\n]/g, " "))
+    .split("\n")
+    .map((l) => l.replace(/\r$/, ""));
+  const inLessons = new Array(lines.length).fill(false);
+  const content = [];
+  let mode = null; // "section" or "list" (a Lessons: label followed by bullets)
+  let fence = null;
+
+  for (let i = 0; i < visible.length; i++) {
+    const line = visible[i];
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (mode === "section") {
+        inLessons[i] = true;
+      } else {
+        mode = null;
+      }
+      const closes = fenceMatch && fenceMatch[1][0] === fence[0] &&
+        fenceMatch[1].length >= fence.length && !fenceMatch[2].trim();
+      if (closes) fence = null;
+      else if (mode === "section") content.push(line);
+      continue;
+    }
+    if (fenceMatch) {
+      fence = fenceMatch[1];
+      if (mode === "section") inLessons[i] = true;
+      else mode = null;
+      continue;
+    }
+
+    const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*)|[ \t]*)$/.exec(line);
+    if (heading) {
+      const name = String(heading[1] ?? "")
+        .replace(/[ \t]+#+[ \t]*$/, "")
+        .replace(/[*_:`]/g, "")
+        .trim();
+      mode = /^lessons$/i.test(name) ? "section" : null;
+      if (mode) inLessons[i] = true;
+      continue;
+    }
+
+    if (
+      /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/.test(line) ||
+      /^ {0,3}<\/?h[1-6]\b/i.test(line) ||
+      /^ {0,3}(?:\*\*|__|`)?(?:Feedback|Lifecycle[- ]Owner|No-tests-reason)(?:\*\*|__|`)?[ \t]*:/i.test(line)
+    ) {
+      mode = null;
+      continue;
+    }
+
+    const label = /^ {0,3}(?:[-*+][ \t]+)?(?:\*\*|__)?Lessons(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(.*)$/i.exec(line);
+    if (label) {
+      inLessons[i] = true;
+      content.push(label[1]);
+      if (!label[1].trim()) mode = "list";
+      else if (mode !== "section") mode = null;
+      continue;
+    }
+
+    if (mode === "section") {
+      inLessons[i] = true;
+      content.push(line);
+    } else if (mode === "list") {
+      if (!line.trim()) continue;
+      if (/^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)/.test(line)) {
+        inLessons[i] = true;
+        content.push(line);
+      } else {
+        mode = null;
+      }
+    }
+  }
+
+  const filled = content.some((line) => /[^\s\-*+.]/.test(line));
+  return { lines, inLessons, filled };
+}
+
+/** Remove numbered references inside the Lessons section from the one-feedback rule. */
+function withoutLessonReferences(body = "") {
+  const text = body ?? "";
+  if (!/lessons/i.test(String(text))) return text;
+  const { lines, inLessons } = parseLessons(text);
+  return lines
+    .map((line, i) => (inLessons[i] ? line.replace(/#\s*\d+/g, "#lesson") : line))
+    .join("\n");
+}
+
 /** Explicit feedback labels in the PR body, such as "Feedback: #N". */
 export function bodyFeedbackIds(body = "") {
-  return explicitFeedbackIds(body);
+  return explicitFeedbackIds(withoutLessonReferences(body));
 }
 
 /**
@@ -114,7 +212,7 @@ export function bodyFeedbackIds(body = "") {
  * "pull/N", "pull request #N") are never feedback references.
  */
 export function findFeedbackIds({ title = "", body = "" } = {}) {
-  const ids = new Set(explicitFeedbackIds(`${title ?? ""}\n${body ?? ""}`));
+  const ids = new Set(explicitFeedbackIds(`${title ?? ""}\n${withoutLessonReferences(body)}`));
   const trailing = trailingTitleFeedbackId(title);
   if (trailing !== null) ids.add(trailing);
   return [...ids].sort((a, b) => a - b);
@@ -286,6 +384,21 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
+  // Lessons are advisory only. A missing or empty section never fails a PR.
+  let hasLessons = false;
+  try {
+    hasLessons = parseLessons(body).filled;
+  } catch {
+    hasLessons = false;
+  }
+  if (!hasLessons) {
+    warnings.push(
+      "PR body has no Lessons section or it is empty. Call list_feedback with has_learning: true, filtered by scope, game or tag, " +
+        'and list the lessons, or write "Lessons: none relevant (list_feedback <how called>)". ' +
+        "This warning does not block the PR.",
+    );
+  }
+
   // True when the only failure is a missing human maintainer approval. The
   // workflow then fails enforce-rules without the fail-fast cancellation, so
   // the other mandatory checks finish and a later approval can turn the head
@@ -306,6 +419,10 @@ export function formatSummary(result, input = {}) {
   if (result.errors.length) {
     lines.push("", "### Failures", "");
     for (const e of result.errors) lines.push(`- ${e}`);
+  }
+  if (result.warnings?.length) {
+    lines.push("", "### Warnings", "");
+    for (const w of result.warnings) lines.push("- " + w);
   }
   lines.push("");
   return lines.join("\n");
@@ -373,6 +490,10 @@ function main() {
     }
   }
   console.log(summary);
+  for (const w of result.warnings) {
+    const escaped = String(w).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+    console.log("::warning title=enforce-rules::" + escaped);
+  }
   if (!result.ok) {
     for (const e of result.errors) console.log(`::error title=enforce-rules::${e.replace(/\r?\n/g, " ")}`);
     if (result.approvalPending && process.env.GITHUB_OUTPUT) {
