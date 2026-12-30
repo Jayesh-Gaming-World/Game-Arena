@@ -11293,24 +11293,24 @@
           "test_name": "main and scheduled runs report PR problems without failing; PR runs fail",
           "description": "Main and scheduled runs report PR problems without failing; PR runs fail.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 527,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L527"
+          "line_number": 525,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L525"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::maintainer accounts enforce their configured maintainer_actor from the contributor table",
           "test_name": "maintainer accounts enforce their configured maintainer_actor from the contributor table",
           "description": "Maintainer accounts enforce their configured maintainer_actor from the contributor table.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 554,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L554"
+          "line_number": 552,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L552"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::GitHub collaborator permission API grants maintainer status to admin and maintain roles",
           "test_name": "GitHub collaborator permission API grants maintainer status to admin and maintain roles",
           "description": "GitHub collaborator permission API grants maintainer status to admin and maintain roles.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 586,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L586"
+          "line_number": 584,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L584"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
@@ -11485,16 +11485,16 @@
           "test_name": "enforce-rules still blocks non-maintainer protected-file changes",
           "description": "Enforce-rules still blocks non-maintainer protected-file changes.",
           "file_path": "tools/protected-files-docs.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L75"
+          "line_number": 74,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L74"
         },
         {
           "test_id": "tools/protected-files-docs.test.mjs::protected-file docs say a current-head approval from a maintainer passes enforce-rules",
           "test_name": "protected-file docs say a current-head approval from a maintainer passes enforce-rules",
           "description": "Protected-file docs say a current-head approval from a maintainer passes enforce-rules.",
           "file_path": "tools/protected-files-docs.test.mjs",
-          "line_number": 91,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L91"
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L90"
         },
         {
           "test_id": "tools/reload-ac.test.mjs::only whole amounts from 1 to 10,000 are accepted",
