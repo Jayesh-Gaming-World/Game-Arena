@@ -72,6 +72,9 @@ def initialize_feature_schemas() -> None:
     from app.bot_collaboration import init_bot_collaboration
 
     init_bot_collaboration()
+    from app.pr_inbox import init_pr_inbox
+
+    init_pr_inbox()
     from app.bot_actions import init_bot_actions
 
     init_bot_actions()
