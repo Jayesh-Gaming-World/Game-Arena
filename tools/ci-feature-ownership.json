@@ -59,7 +59,8 @@
         "backend/tests/test_close_feedback_claim.py",
         "backend/tests/test_pr_lifecycle.py",
         "backend/tests/test_pr_review_lifecycle.py",
-        "backend/tests/test_api.py"
+        "backend/tests/test_api.py",
+        "backend/tests/test_list_lessons.py"
       ],
       "nodeTests": [],
       "routeTests": [
@@ -223,7 +224,8 @@
         "ci-queue",
         "review-knowledge",
         "bot-collaboration",
-        "agent-actions"
+        "agent-actions",
+        "lesson-catalog"
       ],
       "browserChecks": [
         "Active Players UI",
@@ -238,7 +240,8 @@
         "backend/tests/test_feedback_actors.py",
         "backend/tests/test_feedback_reporter.py",
         "backend/tests/test_contributors.py",
-        "backend/tests/test_bot_actions.py"
+        "backend/tests/test_bot_actions.py",
+        "backend/tests/test_list_lessons.py"
       ],
       "nodeTests": [],
       "routeTests": [
@@ -582,6 +585,32 @@
       ],
       "routeTests": [],
       "full": true
+    },
+    {
+      "id": "lesson-catalog",
+      "paths": [
+        "backend/app/lesson_catalog.py",
+        "backend/app/lesson_failure_log.py",
+        "docs/review-knowledge-areas.json"
+      ],
+      "dependsOn": [
+        "core",
+        "feedback",
+        "workflow-monitor",
+        "review-knowledge"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_list_lessons.py",
+        "backend/tests/test_feedback_mcp.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
     },
     {
       "id": "ci-mandatory-cancellation",
