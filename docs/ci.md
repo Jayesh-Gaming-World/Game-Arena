@@ -106,8 +106,8 @@ pull request or push CI. Every other test still runs there.
   `multiplayer-browser.yml` (Multiplayer suites and `two-players`) and
   `isolated-preview.yml` (`preview`) workflows.
 - It runs on a nightly schedule at 10:00 UTC and on manual dispatch. It is
-  not a required check, is not part of `ci:admitted` admission, and posts
-  neither `ci:admitted` nor the `notify-green` callback. It uses its own
+  not a required check, is not part of pull request CI, and posts
+  no `notify-green` callback. It uses its own
   concurrency group, `browser-tests`, and never cancels a run.
 - A pull request is reviewed and merged on the checks that run on it: the
   four mandatory checks (`enforce-rules`, `security`, `game-performance` and
@@ -125,7 +125,7 @@ pull request or push CI. Every other test still runs there.
   on that issue if it is still open. It also sends one callback to the existing
   CI failure webhook (`GROK_FAILFAST_WEBHOOK_SECRET`). Successful and cancelled
   runs, and runs that test another revision, send nothing. This notification
-  does not change pull request admission.
+  does not change pull request CI.
 
 For manual dispatch commands, see [Run the browser tests manually](ci-commands.md#run-the-browser-tests-manually).
 
@@ -201,8 +201,7 @@ manual Lobby startup runs.
    matrix waits for `browser-build`, and each Lobby shard then waits for the
    shared web build that `browser-build` publishes.
 
-**Runner budget.** CI Agent admits up to 5 admitted pull requests running at once
-(a green admitted pull request waiting for review does not count toward the 5)
+**Runner budget.** The budget plans for up to 5 pull request runs at once
 and allows at most 5 concurrent jobs for each pull request run. Since
 feedback #371, neither pull requests nor pushes to `main` run browser jobs.
 GitHub Free allows 20 concurrent hosted jobs for the account; a GitHub
@@ -217,17 +216,16 @@ Worst-case concurrent jobs for one run:
 
 During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
 `game-performance` and `watchdog` start together. The shard phase waits for
-prepare, admission, game-performance and watchdog to finish; two backend jobs
+prepare, `ci-admission`, game-performance and watchdog to finish; two backend jobs
 and one Node job can then coexist with at most one enforce-rules or production
 alias job. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
-`main` and manual runs `ci-admission` always reports admitted and does not call
-the GitHub API. A failure watcher starts only after the job it watches fails.
+`ci-admission` is always green and calls no API. A failure watcher starts only after the job it watches fails.
 
-With up to 5 admitted pull requests running, the planned load is 5 × 5 = 25
+With up to 5 pull request runs going, the planned load is 5 × 5 = 25
 jobs. At most 20 of them run at once on the account, and the remaining jobs wait
 in GitHub's queue. `main` runs, the mandatory checks that run on every pull
-request push (admitted or not) and the separate Browser tests also share these
+request push and the separate Browser tests also share these
 20 slots.
 
 The separate Browser tests workflow keeps its own caps: the Lobby matrix
@@ -239,8 +237,8 @@ Lobby startup checks (including three Story views) and all 4 Multiplayer shards
 are retained, and `fail-fast: false` still applies.
 
 To resize this for another plan or project, check the jobs in each workflow,
-count how many can run together, and multiply by the number of admitted pull
-requests. Set each browser matrix's `max-parallel`, keep the shard count
+count how many can run together, and multiply by the number of pull
+request runs. Set each browser matrix's `max-parallel`, keep the shard count
 unchanged, and update `tools/ci-admission.test.mjs`, which checks both budgets.
 
 Browser checks that path scoping does not select are left out of the matrix,
@@ -265,62 +263,37 @@ job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (5 pull requests at a time)
+## Pull request CI without admission
 
-Feedback #305 replaces the priority lanes and the shared draft slots with label
-admission.
+Feedback #402 removes the CI admission label and the admission gate completely,
+because adding that label started a duplicate full CI run even after a run had
+passed on the same head.
 
+- Ready (non-draft) pull requests run Lobby startup on `opened`,
+  `synchronize`, `reopened` and `ready_for_review`.
+- Draft pull requests run no CI. Every Lobby startup job on a pull request
+  requires `github.event.pull_request.draft == false`, so a draft's jobs are
+  skipped until it is marked ready for review.
+- Lobby startup no longer runs on `labeled` or `unlabeled`, so no label
+  change starts, reruns or cancels CI.
 - `plan` and the four mandatory checks (`enforce-rules`, `security`,
-  `game-performance`, `watchdog`) run on every pull request push, admitted or
-  not, so authors see cheap failures quickly.
-- Since feedback #371 no browser job runs on a pull request, so admission no
-  longer starts heavy CI. `ci-admission` still records whether the pull
-  request has the `ci:admitted` label, and the admitted run is the one that
-  review and merge use.
-- The queue manager keeps up to 5 admitted pull requests running at once
-  (a green admitted pull request waiting for review does not count toward the 5),
-  chosen in priority order (feedback #316). Priority only decides which pull
-  request is admitted next. When an admitted pull request merges, closes, fails
-  or is waiting on its author, the queue manager removes `ci:admitted` and
-  admits the next eligible pull request, giving fresh work a chance to run.
-- **While `main` is red:** The CI Agent admits no new PRs except PRs that fix
-  the `main` failure, so all runners go to getting `main` green again.
-  Already-admitted PRs keep running. Normal admission resumes automatically once
-  the latest push run on `main` is green.
-- Lobby startup also runs on `labeled` and `unlabeled`, so adding or removing
-  `ci:admitted` starts a run that records the new admission state. Any other label change, such as adding
-  `actor:chatgpt`, starts no jobs and cancels nothing (feedback #315).
-- Marking a pull request ready for review does not trigger Lobby startup.
-  That change only asks for review through the separate review webhook; the
-  checks already completed on the same commit remain valid.
-- `ci-admission` is green with admitted yes/no (feedback #315). It reads the
-  pull request's current labels from the GitHub API (`GET /repos/{owner}/{repo}/pulls/{pull_number}`),
-  not from the event payload, and sets the job output `admitted` to `'true'`
-  or `'false'`. Its job summary says `Admitted: yes — heavy CI will run` or
-  `Admitted: no — heavy CI will skip`. Not being admitted is not a failure.
-- No Lobby startup job depends on the `ci-admission` output any more
-  (feedback #371).
-- If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
-  If it still cannot read the labels, it fails with an error and publishes no
-  admission output. Treat that as a real failure.
-- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
-  startup run on the current head whose `ci-admission` reported
-  `admitted=true`. GitHub treats skipped jobs as success, so a successful
-  workflow run, or a green `ci-admission` job, does not by itself mean that
-  the run was admitted. Job outputs and summaries are not exposed by the Actions REST
-  API; outside the workflow, read the `ci-admission` job's steps from
-  `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`. The successful step
-  named `Admitted: yes — heavy CI will run` or
-  `Admitted: no — heavy CI will skip` records the decision. The same text is
-  also a notice annotation on that job.
-- Pushes to `main` and manual runs are always admitted.
+  `game-performance`, `watchdog`) run on every ready pull request.
+- The `ci-admission` job stays as an always-green check, so a required check
+  named `ci-admission` never waits on a check that no longer runs. It reads no
+  labels and calls no API. `security-backend`, `security-node` and
+  `production-alias` still wait for it to succeed.
+- Before merging a pull request, find a successful Lobby startup run on the
+  current head and check that every selected check passed.
+- **While `main` is red:** a maintainer pauses normal merges, so all runners go
+  to getting `main` green again. Runs already going keep running. Normal
+  merges resume once the latest push run on `main` is green.
 
-**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
-and `labeled` or `unlabeled` on `ci:admitted` use the group `lobby-pr-<number>`
+**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`
+and `ready_for_review` use the group `lobby-pr-<number>`
 with `cancel-in-progress` enabled, so a new push cancels that pull request's
-older run. `edited` only re-runs `enforce-rules`, and other label changes run
-no jobs. Both of those use a separate group per run with `cancel-in-progress`
-disabled, so they neither cancel a full run nor replace a pending one. Pushes
+older run. `edited` only re-runs `enforce-rules` and uses a separate group per
+run with `cancel-in-progress` disabled, so it neither cancels a full run nor
+replaces a pending one. Pushes
 to `main` and manual runs use `lobby-run-<run_id>`, one group per run, and
 never cancel each other. `queue: max` is not used.
 
@@ -462,7 +435,7 @@ powers.
   [CI](agents/maintainer/ci.md) or [Code review](agents/maintainer/code-review.md).
   Admin agents follow those role rules. The CI role manages the CI queue and
   declines every `rerun-request:` (no reruns at all). The Code review role
-  reviews an admitted, ready pull request whose current head is all green.
+  reviews a ready pull request whose current head is all green.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and

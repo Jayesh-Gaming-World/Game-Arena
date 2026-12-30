@@ -4,7 +4,7 @@
 
 ## Before any PR work
 
-Before opening, pushing, reviewing, admitting or merging any PR, fetch the
+Before opening, pushing, reviewing or merging any PR, fetch the
 latest `main` and re-read the rule files: `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
 `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and `.github/**`
@@ -139,7 +139,7 @@ whoever owns it.
 
 | Maintainer agent | Stages |
 | --- | --- |
-| CI Agent | Admission (`ci:admitted`), CI notes (`ci-stopped`, `ci-conflict`, `ci-needs-main`), merge |
+| CI Agent | CI notes (`ci-stopped`, `ci-conflict`, `ci-needs-main`), merge |
 | Code Review Agent | Review (`pr_review`) and the review lesson catalog |
 
 ## Maintainer account actor
@@ -173,7 +173,7 @@ future dashboard will edit this file.
   order, when line 3 is not the current `Rules: <sha>`, and when the `Feedback:` line is not in the backticked form or
   contains any link.
 - It fails when the real GitHub author or head committer does not match the claimed owner, or when a pull request from anyone other than `jayeshVenkat`, CI Agent or Code Review Agent changes `AGENTS.md`.
-- The `pr-owner-labels` check blocks merge when it fails, but it does not block CI admission.
+- The `pr-owner-labels` check blocks merge when it fails, but it does not block CI.
 - When the header check fails, the owner note lists the problems and gives a
   copy-and-paste example of the three correct first lines. When the Rules line is missing or stale, the note gives the current rules commit. Fixing the body only
   needs an edit to the pull request description.

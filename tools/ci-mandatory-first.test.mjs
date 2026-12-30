@@ -58,7 +58,7 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   assert.match(job("security-backend"), /bash tools\/test-backend\.sh/);
   assert.match(job("security-node"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
-  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, labeled, unlabeled\]/);
+  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
   assert.match(job("enforce-rules"), /github\.event_name == 'pull_request'/);
 });
@@ -154,7 +154,7 @@ test("no workflow cancels superseded runs on main", () => {
       // Feedback #305: pull request runs may cancel that pull request's older
       // run, but only when the event is a pull_request event, so main never cancels.
       const cancel = loadYaml(text).concurrency["cancel-in-progress"].split(/\s+/).join(" ").trim();
-      assert.equal(cancel, "$" + "{{ github.event_name == 'pull_request' && ( github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened' || ( (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name == 'ci:admitted' ) ) }}", name);
+      assert.equal(cancel, "$" + "{{ github.event_name == 'pull_request' && ( github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened' || ( github.event.action == 'ready_for_review' ) ) }}", name);
       assert.match(top, /format\('lobby-run-\{0\}', github\.run_id\)/, name + " main and manual runs use one group per run");
       assert.doesNotMatch(top, /cancel-in-progress: true/, name + " must not cancel superseded runs on main");
       assert.doesNotMatch(top, /^\s*queue:/m, name + " must not combine queue with cancel-in-progress");

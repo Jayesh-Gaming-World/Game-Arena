@@ -49,7 +49,8 @@ test("waiting for agent: review, merge, post-merge check, expired claim, open fe
 test("waiting for CI: checks queued or running, or a ready PR not yet admitted", () => {
   assert.equal(state(pr({ running_checks: 2 })), "waiting_for_ci");
   assert.equal(state(pr({ queued_checks: 1 })), "waiting_for_ci");
-  assert.equal(state(pr({ labels: ["actor:grok-bot"] })), "waiting_for_ci");
+  // Feedback #402: admission is removed, so a ready PR with no running checks is not waiting for CI.
+  assert.equal(state(pr({ labels: ["actor:grok-bot"] })), "waiting_for_agent");
   assert.equal(state(pr({ stage: "pr_draft", pr_state: "draft", labels: [], running_checks: 1 })), "waiting_for_ci");
 });
 
@@ -89,7 +90,7 @@ test("agent log lists recent steps newest first with time and agent", () => {
     lease_expires_at: stamp(600), status: "active", last_renewed_at: stamp(-3000) });
   const log = deriveAgentLog(pr({ claims: [ready, review] }), now);
   assert.ok(log.length >= 6 && log.length <= AGENT_LOG_LIMIT);
-  assert.equal(log[0].step, "CI admitted");
+  assert.notEqual(log[0].step, "CI admitted");
   const timed = log.filter((entry) => entry.at).map((entry) => Date.parse(entry.at));
   assert.deepEqual(timed, [...timed].sort((a, b) => b - a));
   for (const entry of log) {

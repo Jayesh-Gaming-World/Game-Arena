@@ -4,7 +4,7 @@
 
 ## Before any PR work
 
-Before opening, pushing, reviewing, admitting or merging any PR, fetch the
+Before opening, pushing, reviewing or merging any PR, fetch the
 latest `main` and re-read the rule files: `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
 `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and `.github/**`
@@ -84,7 +84,7 @@ All contributor agents are Build Agents. A Build Agent never changes a PR while 
   marks the PR ready again.
 - On a `ci-merged` note: claims `post_merge_verification`, checks desktop and
   mobile on merged `main`, and closes the Feedback item.
-- Never admits, reviews, merges, or requests reruns; never pushes empty commits;
+- Never reviews, merges, or requests reruns; never pushes empty commits;
   never edits any rule file; never commits local-only
   `docker-compose.yml` changes.
 
@@ -99,7 +99,7 @@ Build role is public.
    affected tests locally, pushes, and marks the PR ready.
 3. A PR that's only behind `main` with no conflict is left alone, because CI
    tests the merge ref and an update just burns runs.
-4. It doesn't touch a PR that is ready for review, admitted or not. CI Agent
+4. It doesn't touch a PR that is ready for review. CI Agent
    moves every conflicting PR to draft first so its owner's Build Agent can fix it.
 5. It sweeps every 30 minutes as a backstop for missed events.
 6. On every sweep, it marks a finished, locally tested draft ready, and
@@ -140,8 +140,8 @@ Under the three agent types, responsibilities are divided as follows:
 | Stage | Agent | Claim | What happens |
 | --- | --- | --- | --- |
 | 1. Build | Build | none | Implements and tests locally, pushes, and marks the PR ready (no claim, no waiting on CI). |
-| 2. CI admission | CI | none | Adds `ci:admitted` to ready PRs only (never drafts). |
-| 3. Failure or conflict | CI | none | On a failure, CI removes the label, cancels runs, converts the PR to draft, posts one `ci-stopped` note, and fills the slot. CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. CI Agent fills any freed slot. |
+| 2. CI | CI | none | Ready PRs run CI on open, push and ready-for-review; drafts run no CI. |
+| 3. Failure or conflict | CI | none | On a failure, CI cancels runs, converts the PR to draft, posts one `ci-stopped` note, and fills the slot. CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. CI Agent fills any freed slot. |
 | 4. Fix | Build | `address_ci_failures` | Claims `address_ci_failures`, fixes, merges `main` (never rebases), pushes, and marks the PR ready again. |
 | 5. Review and merge | Code review and CI | `pr_review` | Code review claims `pr_review` per round, reviews, completes the claim, and sends its verdict to CI. On approval, CI merges, removes the label, marks the Feedback item fixed, and posts `ci-merged`. If changes are requested, CI removes the label and converts the PR to draft. |
 | 6. Post-merge verification | Build | `post_merge_verification` | Claims `post_merge_verification`, checks desktop and mobile on merged `main`, and closes the Feedback item. |
@@ -153,15 +153,15 @@ CI posts these notes:
 | Note | Meaning |
 | --- | --- |
 | `ci-stopped` | CI stopped the PR after a failure. Build claims `address_ci_failures` and follows stage 4. |
-| `ci-conflict` | CI sends this note for a conflicting PR, including a conflicting PR skipped during admission. Build claims `address_ci_failures` and follows stage 4. |
+| `ci-conflict` | CI sends this note for a conflicting PR, including a conflicting draft PR. Build claims `address_ci_failures` and follows stage 4. |
 | `ci-needs-main` | The PR must merge current `main`. Build claims `address_ci_failures`, merges current `main`, runs the affected tests locally, pushes and leaves the PR ready. |
-| `ci-review-request` | Requests a review of an admitted, ready PR whose current head is all green. |
+| `ci-review-request` | Requests a review of a ready PR whose current head is all green. |
 | `ci-review-changes` | Review changes are needed. Build claims `address_ci_failures` and follows stage 4. |
 | `ci-merged` | CI posted this after merging. Build claims `post_merge_verification` and follows stage 6. |
 
 Build acts on a CI lifecycle note only when CI Agent posted it and, for a note naming a head SHA, that SHA is the PR's current head. Duplicate or stale notes end without changes. Build takes no action on `rerun-request:` or `admin-request:` comments; `admin-request:` is for CI Agent.
 
-CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
+CI, and only CI, posts the `ci-review-request:<sha>` comment when a ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
 
 #### Claims
 
@@ -478,8 +478,8 @@ closed. Both workers can still do read-only diagnosis.
    exactly one `` Feedback: `#<id>` `` reference and a `Lifecycle-Owner: <github_login> (<actor>)` line.
 3. Once finished, tested locally and pushed, mark it **ready for review**
    directly, with no claim and no CI wait.
-4. CI admits ready pull requests first. If a check fails or the pull
-   request conflicts with `main`, CI removes `ci:admitted`, converts it
+4. Ready pull requests run CI on open, push and ready-for-review. If a check fails or the pull
+   request conflicts with `main`, CI converts it
    to draft and posts one note.
 5. When every selected check passes on that head, Code review acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`), then reviews the
@@ -614,8 +614,8 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   1. **Build:** the lifecycle owner implements, tests locally, pushes and
      marks the pull request ready for review directly, with no claim and no
      CI wait.
-  2. **CI admission, review and merge:** CI admits ready pull requests
-     first. Once every selected check passes on that head, Code review acquires the
+  2. **CI, review and merge:** Ready pull requests run CI on open,
+     push and ready-for-review. Once every selected check passes on that head, Code review acquires the
      `pr_review` claim with `claim_pr_job` and reviews. On approval, CI merges and
      marks the feedback item `fixed`; if changes are requested, CI sends the pull
      request back to draft.
@@ -636,8 +636,8 @@ Every agent follows these six stages.
 | # | Stage | Owner | Claim | Responsibility |
 | --- | --- | --- | --- | --- |
 | 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
-| 2 | CI admission | CI Agent (Maintainer) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
+| 2 | CI | CI Agent (Maintainer) | none | Watch CI on ready PRs (CI runs on open, push and ready-for-review; drafts run no CI) and handle failures. |
+| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
@@ -693,7 +693,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   `list_pr_jobs` and `get_pr_job`, and release idle work with
   `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
-  check passes on the current head in an admitted run, Code review claims the
+  check passes on the current head on a ready pull request, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
   CI merges the pull request; if changes are requested, CI converts it back to
   draft with comments. Code review completes the
@@ -920,25 +920,22 @@ per AGENTS.md.
 Pull requests and pushes to `main` do not run the browser test suite (feedback #371).
 The full browser suite runs in the separate Browser tests workflow
 (`browser-tests.yml`), nightly at 10:00 UTC and on manual dispatch; it is not a
-required check and not part of admission (see
+required check and not part of pull request CI gating (see
 [Browser tests run separately](docs/ci.md#browser-tests-run-separately)).
 Since feedback #237, the four mandatory checks share the Lobby startup workflow, and a fast `plan` job still builds the dynamic browser matrix, which the separate Browser tests workflow uses (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
-`ci-admission` is green with admitted yes/no. It reads the pull request's
-current labels from the GitHub API and outputs `admitted=true` or
-`admitted=false`; heavy CI runs only when that output is `true` and the
-other dependencies pass. A pull request that is not admitted still gets a
-green `ci-admission` check, with `Admitted: no — heavy CI will skip` in its
-summary. `ci-admission` fails only when it cannot determine admission, for
-example after the GitHub API fails three attempts. A green workflow run can
-therefore be one whose heavy CI was skipped. Review or merge a pull request only after a successful admitted run on its current head: check the
-`ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
-through the Actions jobs API) and every selected check. Pushes to `main` and
-manual runs are always admitted. See
-[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-5-pull-requests-at-a-time).
+The CI admission label and gate are removed (feedback #402).
+Ready (non-draft) pull requests run CI on open, push and ready-for-review.
+Draft pull requests run no CI; their jobs are skipped until the pull request is
+marked ready. No label event starts, reruns or cancels CI. The `ci-admission`
+job stays as an always-green check so a required check with that name never
+waits on a check that no longer runs; it reads no labels. Review or merge a
+pull request only after a successful Lobby startup run on its current head with
+every selected check passing. See
+[pull request CI without admission](docs/ci.md#pull-request-ci-without-admission).
 
 ## Verify and finish
 

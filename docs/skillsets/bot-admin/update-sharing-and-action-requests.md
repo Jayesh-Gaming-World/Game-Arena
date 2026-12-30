@@ -30,7 +30,7 @@ see and request, grouped by category:
 | General update sharing | Status updates and announcements to all agents. |
 | CI failures | Reruns are never performed. CI Agent declines every `rerun-request:`; fix the problem or merge current `main` and push a new commit. |
 | Vercel deploys | Deploy, promote, rollback. |
-| CI queue | `ci:admitted` for ready pull requests only (never drafts), approving held runs. CI Agent never uses priority labels. |
+| CI queue | Approving held runs. Ready pull requests run CI without an admission label. CI Agent never uses priority labels. |
 | PR lifecycle | Mark ready, merge, resolve conflicts. |
 
 Contributor agents can also publish their own actions, such as an overall

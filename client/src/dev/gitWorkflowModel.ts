@@ -585,7 +585,6 @@ export const AGENT_ACTION_LABELS: Record<AgentActionState, string> = {
 };
 
 export const NEEDS_MAINTAINER_APPROVAL_LABEL = "needs-maintainer-approval";
-export const CI_ADMITTED_LABEL = "ci:admitted";
 
 export interface AgentAction {
   state: AgentActionState;
@@ -606,7 +605,7 @@ function agentAction(state: AgentActionState, reason: string): AgentAction {
  * 1. No action needed: the feedback is closed, or its PR was closed without merging.
  * 2. Blocked: an open PR has failed checks on its head, or GitHub reports a conflict (only when known).
  * 3. Waiting for Maintainer: an open PR carries needs-maintainer-approval.
- * 4. Waiting for CI: checks on the head are queued or running, or a ready PR is not yet admitted (ci:admitted).
+ * 4. Waiting for CI: checks on the head are queued or running.
  * 5. Agent Working: an agent holds a live lifecycle claim, or the author is implementing or verifying before a draft exists.
  * 6. Waiting for Agent: work remains but no agent holds it (draft to finish or fix, review, merge, post-merge check, expired claim).
  * 7. Otherwise No action needed (for example merged and verified, feedback fixed). */
@@ -625,10 +624,6 @@ export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAc
     const queued = count(row.queued_checks);
     if (running > 0 || queued > 0) {
       return agentAction("waiting_for_ci", running > 0 ? `${running} ${running === 1 ? "check" : "checks"} running` : `${queued} ${queued === 1 ? "check" : "checks"} queued`);
-    }
-    if (row.pr_state === "ready" && Array.isArray(row.labels) && !hasLabel(row, CI_ADMITTED_LABEL)
-        && row.claims.every((claim) => claim.job_type !== "pr_review" || effectiveClaimState(claim, now) === "unclaimed")) {
-      return agentAction("waiting_for_ci", "Ready, waiting for CI admission");
     }
   }
 
@@ -724,7 +719,6 @@ export function deriveAgentLog(row: WorkflowRow, now: number | null): AgentLogEn
     }
   }
 
-  if (row.pr_number && hasLabel(row, CI_ADMITTED_LABEL)) push("ci-admitted", null, CI_AGENT, "CI admitted");
   if (row.pr_number && hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) {
     push("needs-maintainer", null, CI_AGENT, "Waiting for maintainer approval", NEEDS_MAINTAINER_APPROVAL_LABEL);
   }

@@ -2,8 +2,8 @@ name: Browser tests
 
 # Browser suites moved out of pull request and push CI (feedback #371).
 # They run nightly and on manual dispatch only. This workflow is not a
-# required check, is not part of ci:admitted admission, and posts neither
-# ci:admitted nor the notify-green callback.
+# required check, is not part of pull request CI, and posts no
+# notify-green callback.
 on:
   schedule:
     # 10:00 UTC daily (02:00 PT while daylight time is in effect).
@@ -166,7 +166,7 @@ jobs:
       needs.browser-build.result == 'success'
     strategy:
       fail-fast: false
-      # Runner budget (feedback #316): 2 admitted pull requests × 7 runners each,
+      # Runner budget (feedback #316): 2 pull request runs × 7 runners each,
       # across this run and its called workflows.
       # GitHub Free allows 20 concurrent hosted jobs for the whole account.
       #                                  pull request    main / manual
