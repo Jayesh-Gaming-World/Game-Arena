@@ -172,6 +172,8 @@ whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
 In App-only/shadow mode the Code Review Agent's verdict is posted by the GitHub App
 `game-arena-grok-bot[bot]`; in enforced mode the independent exact-head MCP
 verdict is authoritative for CI's review gate. Neither is human maintainer approval.
+
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 An App approval never counts as the human maintainer approval that
 rule-file changes need. Maintainers must not give agents tokens that can
 submit reviews as them.

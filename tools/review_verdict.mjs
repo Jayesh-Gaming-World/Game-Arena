@@ -1,5 +1,6 @@
 // Reads the Code Review Agent's verdict from pull request reviews
-// (feedback #365, decision of Dec 29, 2026).
+// (feedback #365, decision of Dec 29, 2026), and, in shadow_only mode, an
+// eligible human maintainer's GitHub review verdict (feedback #407).
 //
 // The Code Review Agent posts verdicts only as the GitHub App
 // game-arena-grok-bot[bot]:
@@ -8,9 +9,16 @@
 //     a COMMENTED review from the App (only when the PR author is the App) whose body carries
 //     <!-- review-approved:<full head sha> --> or
 //     <!-- review-changes:<full head sha> -->.
-// Reviews from any other account, including a maintainer login, are never
-// read as the Code Review Agent's verdict. A verdict counts only for the
-// pull request's current head SHA.
+// In shadow_only mode, an APPROVED or CHANGES_REQUESTED review on the exact
+// current head from an eligible human maintainer is also an accepted code
+// review verdict. Eligibility uses the same trusted-approver source as
+// tools/maintainer_approvers.mjs, and the reviewer must be independent of the
+// verified author, the Lifecycle-Owner and any repair delegates. If either
+// source requests changes on that head, changes win. Dismissed and stale
+// reviews and plain comments do not count. distributed_enforced mode is
+// unchanged: only the independent exact-head MCP verdict is authoritative.
+// Reviews from any other account are never read as a verdict. A verdict
+// counts only for the pull request's current head SHA.
 
 export const REVIEW_APP_LOGIN = "game-arena-grok-bot[bot]";
 
@@ -19,9 +27,17 @@ const MARKER = /<!--\s*review-(approved|changes):([0-9a-fA-F]{40})\s*-->/g;
 const loginOf = (review) => String(review?.user?.login ?? "").trim().toLowerCase();
 const sha = (v) => String(v ?? "").trim().toLowerCase();
 const time = (review) => Date.parse(review?.submitted_at ?? "") || 0;
+const logins = (values) => new Set((Array.isArray(values) ? values : [])
+  .map((v) => String(v ?? "").trim().toLowerCase()).filter(Boolean));
 
 export function isReviewApp(review) {
   return loginOf(review) === REVIEW_APP_LOGIN;
+}
+
+/** A bot account is never a human maintainer. */
+export function isBotReview(review) {
+  const type = String(review?.user?.type ?? "").trim().toLowerCase();
+  return type === "bot" || /\[bot\]$/i.test(loginOf(review));
 }
 
 /**
@@ -68,4 +84,63 @@ export function codeReviewVerdict(reviews, headSha, prAuthor = "") {
     else if ((state === "APPROVED" || state === "CHANGES_REQUESTED") && sha(review?.commit_id) !== sha(headSha)) verdict = null;
   }
   return verdict;
+}
+
+/**
+ * Human maintainer verdict on the current head in shadow_only mode, or null.
+ *
+ * context:
+ *   trustedApprovers: logins resolved as trusted by tools/maintainer_approvers.mjs
+ *     (tools/maintainer-approvers.json). Missing or empty means no human verdict.
+ *   authorLogin: the verified pull request author login.
+ *   ownerLogin: the Lifecycle-Owner login.
+ *   delegateLogins: logins of repair delegates on this pull request.
+ *
+ * Only each reviewer's latest decisive review (APPROVED, CHANGES_REQUESTED or
+ * DISMISSED) counts. It counts only when it is APPROVED or CHANGES_REQUESTED
+ * on the exact current head. Plain comments never count or cancel a verdict.
+ * If any eligible independent reviewer requests changes, the result is
+ * "changes"; otherwise "approved" if any approves.
+ */
+export function humanMaintainerVerdict(reviews, headSha, context = {}) {
+  const head = sha(headSha);
+  if (!/^[0-9a-f]{40}$/.test(head)) return null;
+  const trusted = logins(context?.trustedApprovers);
+  if (!trusted.size) return null;
+  const excluded = logins([context?.authorLogin, context?.ownerLogin, ...(Array.isArray(context?.delegateLogins) ? context.delegateLogins : [])]);
+  const latest = new Map();
+  for (const review of Array.isArray(reviews) ? reviews : []) {
+    const login = loginOf(review);
+    if (!login || isBotReview(review) || isReviewApp(review)) continue;
+    if (!trusted.has(login) || excluded.has(login)) continue;
+    const state = String(review?.state ?? "").toUpperCase();
+    if (!["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(state)) continue;
+    const key = [time(review), Number(review?.id ?? 0)];
+    const prev = latest.get(login);
+    if (!prev || key[0] > prev.key[0] || (key[0] === prev.key[0] && key[1] >= prev.key[1])) {
+      latest.set(login, { key, state, commit: sha(review?.commit_id) });
+    }
+  }
+  let approved = false;
+  for (const { state, commit } of latest.values()) {
+    if (commit !== head) continue;
+    if (state === "CHANGES_REQUESTED") return "changes";
+    if (state === "APPROVED") approved = true;
+  }
+  return approved ? "approved" : null;
+}
+
+/**
+ * Authoritative code review verdict for CI in shadow_only mode, or null.
+ * Combines the registered App verdict with the eligible human maintainer
+ * verdict. Changes requested by either source on the current head wins.
+ * Do not use this in distributed_enforced mode, where only the independent
+ * exact-head MCP verdict is authoritative.
+ */
+export function shadowReviewVerdict(reviews, headSha, prAuthor = "", context = {}) {
+  const app = codeReviewVerdict(reviews, headSha, prAuthor);
+  const human = humanMaintainerVerdict(reviews, headSha, { ...context, authorLogin: context?.authorLogin ?? prAuthor });
+  if (app === "changes" || human === "changes") return "changes";
+  if (app === "approved" || human === "approved") return "approved";
+  return null;
 }

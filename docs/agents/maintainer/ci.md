@@ -47,6 +47,8 @@ posted by the GitHub App `game-arena-grok-bot[bot]`. In distributed enforcement
 mode the verdict comes from the fenced MCP review protocol below. Neither
 an App approval nor a distributed approval counts as the human maintainer
 approval that rule-file changes need. Maintainers must not give agents tokens
+
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 that can submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
@@ -159,6 +161,7 @@ action and report why. Do not create new schedules.
 - **`shadow_only` (default):** CI requests the App review; the Code Review
   Agent uses the existing `pr_review` lifecycle claim. CI checks the
   current-head registered App verdict.
+  In `shadow_only` mode, an eligible independent human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head is also an accepted code review verdict alongside the registered App verdict; if either source requests changes on that head, changes win (feedback #407). `distributed_enforced` behavior is unchanged.
   Experimental MCP verdicts are independent observations only; they neither
   satisfy Review approval nor trigger merges or send-backs.
 - **`distributed_enforced` (opt-in):** Do not use App verdicts or the App

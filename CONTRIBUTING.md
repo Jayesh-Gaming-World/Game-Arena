@@ -701,6 +701,8 @@ Full lease, fencing, generation and reconciliation semantics are in
   claims review with `claim_pr_job` (`job_type: "pr_review"`) and records the
   App verdict; it completes `pr_review` with `complete_pr_job`
   (`outcome: "approved_merged"` or `"changes_requested"`).
+
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
   In `distributed_enforced`, use the independent fenced
   `claim_distributed_review` and `submit_distributed_review_verdict` instead;
   do not start a second authoritative legacy review or count a shadow verdict.
@@ -801,6 +803,8 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   is posted by the GitHub App `game-arena-grok-bot[bot]`; in enforced mode
   the independent exact-head MCP verdict is authoritative for CI's review
   gate. Neither is a human maintainer approval.
+
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
   An App approval never counts as the human maintainer approval that
   rule-file changes need. Maintainers must not give agents tokens
   that can submit reviews as them. Maintainers are the accounts with the
@@ -835,6 +839,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   MCP review. Neither substitutes for an independent human maintainer's
   `APPROVED` review on the current head. Only CI may merge, never its own
   PR or one owned by its own principal. All required checks, live policy,
+  In `shadow_only` mode, an eligible independent human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head is also an accepted code review verdict alongside the registered App verdict; if either source requests changes on that head, changes win (feedback #407). `distributed_enforced` behavior is unchanged.
   applicable merge reservations and GitHub branch protections still apply.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
