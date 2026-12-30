@@ -191,7 +191,9 @@ item and pull request.
 
 Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
-`.github/workflows/multiplayer-browser.yml`) add coverage. Every selected
+`.github/workflows/multiplayer-browser.yml`) add coverage. Since feedback #371
+they run only in `.github/workflows/browser-tests.yml`, nightly or on manual
+dispatch, not on pull requests or pushes. Every selected
 path-scoped check that runs on a pull request must pass before the pull
 request is merged.
 
@@ -199,11 +201,12 @@ The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
 
 **Mandatory-first CI (feedback #237).** `plan`, the four mandatory checks, the
-Lobby startup browser matrix and the `browser` startup check share
+Lobby startup browser matrix and the `browser` startup check run in
+`.github/workflows/browser-tests.yml` (feedback #371), not in
 `.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
 matrix with only the browser checks a pull request needs, so unneeded checks
-never boot a runner. The matrix starts alongside the four mandatory checks
-(`needs: [plan, manual-browser-build, ci-admission]`), and a `gate-fail-fast` watcher cancels the run if a mandatory check fails (feedback #317). It runs
+never boot a runner. The matrix waits for its build
+(`needs: [resolve-ref, plan, browser-build]`), and a `gate-fail-fast` watcher cancels the run if a mandatory check fails (feedback #317). It runs
 at most 4 browser checks at once on pull requests and 4 on `main`. At most 2
 pull requests are admitted, each using at most 7 concurrent jobs; each `main`
 run uses at most 8 (feedback #316). Pushes to `main` still
@@ -224,9 +227,9 @@ every selected path-scoped check that runs on the pull request must pass
 before it is reviewed or merged. See
 [CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
-Pull requests run **path-scoped** browser checks: only the browser checks that
-cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. If that post-merge run fails,
+Pull requests and pushes to `main` do not run browser checks (feedback #371);
+the full browser suite runs in `.github/workflows/browser-tests.yml`, nightly
+and on manual dispatch. If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).

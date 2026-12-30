@@ -12,6 +12,8 @@ import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, fullPlan, planOutputs } f
 const root = new URL("../", import.meta.url);
 const read = path => readFileSync(new URL(path, root), "utf8");
 const workflow = read(".github/workflows/lobby-smoke.yml");
+// Feedback #371: browser suites run in a separate workflow.
+const browserWorkflow = read(".github/workflows/browser-tests.yml");
 const loadYaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml").load;
 const MANDATORY = ["enforce-rules", "security", "game-performance", "watchdog"];
 
@@ -19,6 +21,14 @@ function job(name) {
   const start = workflow.search(new RegExp("\\n  " + name + ":\\n"));
   assert.ok(start >= 0, "missing job " + name);
   const rest = workflow.slice(start + 1);
+  const next = rest.slice(1).search(/\n  [A-Za-z][\w-]*:\n/);
+  return next < 0 ? rest : rest.slice(0, next + 1);
+}
+
+function browserJob(name) {
+  const start = browserWorkflow.search(new RegExp("\\n  " + name + ":\\n"));
+  assert.ok(start >= 0, "missing browser workflow job " + name);
+  const rest = browserWorkflow.slice(start + 1);
   const next = rest.slice(1).search(/\n  [A-Za-z][\w-]*:\n/);
   return next < 0 ? rest : rest.slice(0, next + 1);
 }
@@ -35,7 +45,10 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  assert.deepEqual(files.sort(), ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  assert.deepEqual(files.sort(), ["browser-tests.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  for (const name of ["lobby", "browser", "multiplayer", "preview", "manual-browser-build"]) {
+    assert.doesNotMatch(workflow, new RegExp("\n  " + name + ":\n"), name + " moved to browser-tests.yml");
+  }
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
@@ -55,10 +68,11 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 4 on pull requests and 4 on main, and starts alongside the four mandatory checks", () => {
-  const lobby = job("lobby");
+test("the browser matrix is dynamic, capped at 4, and runs in the separate browser workflow", () => {
+  const lobby = browserJob("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, manual-browser-build, ci-admission\]/);
+  assert.match(lobby, /needs: \[resolve-ref, plan, browser-build\]/);
+  assert.doesNotMatch(lobby, /ci-admission/);
   assert.match(lobby, /^      max-parallel: \$\{\{ github\.event_name == 'pull_request' && 4 \|\| 4 \}\}$/m);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
@@ -68,9 +82,10 @@ test("the browser matrix is dynamic, capped at 4 on pull requests and 4 on main,
   assert.doesNotMatch(lobby, /- check: /);
 });
 
-test("the browser startup check is planned and gated the same way", () => {
-  const browser = job("browser");
-  assert.match(browser, /needs: \[plan, ci-admission\]/);
+test("the browser startup check is planned and runs in the separate browser workflow", () => {
+  const browser = browserJob("browser");
+  assert.match(browser, /needs: \[resolve-ref, plan\]/);
+  assert.doesNotMatch(browser, /ci-admission/);
   for (const name of MANDATORY) assert.doesNotMatch(browser, new RegExp("needs\\." + name + "\\.result"), name);
   assert.match(browser, /needs\.plan\.outputs\.browser == 'true'/);
   assert.doesNotMatch(browser, /steps\.affected/);
@@ -80,6 +95,14 @@ test("the browser startup check is planned and gated the same way", () => {
 test("no workflow cancels superseded runs on main", () => {
   for (const name of readdirSync(new URL(".github/workflows/", root))) {
     const text = read(".github/workflows/" + name);
+    if (name === "browser-tests.yml") {
+      // Feedback #371: the browser workflow has its own group and never
+      // cancels a run, so it cannot cancel a main run.
+      const doc = loadYaml(text);
+      assert.equal(doc.concurrency.group, "browser-tests");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      continue;
+    }
     if (name === "pr-owner-labels.yml") {
       // The PR owner labeler has its own group, shared with no other
       // workflow, and never cancels a run, so it cannot cancel a main run.
@@ -155,17 +178,19 @@ function requireFs() {
 }
 
 test("browser jobs consume a successful same-revision artifact without rebuilding", () => {
-  const security = job("security"), manual = job("manual-browser-build"), lobby = job("lobby");
+  const security = job("security"), manual = browserJob("browser-build"), lobby = browserJob("lobby");
   assert.match(security, /npm run build/);
   assert.match(security, /PYTEST_ADDOPTS: --junitxml=/);
   assert.match(security, /tools\/verify-cache-header-results\.py/);
   for (const producer of [security, manual]) {
     assert.match(producer, /ci-web-artifact\.sh pack/);
     assert.match(producer, /actions\/upload-artifact@v4/);
-    assert.ok(producer.includes("arena-web-${{ github.sha }}-${{ github.run_attempt }}"));
+    assert.ok(producer.includes("arena-web-"));
   }
-  assert.match(manual, /github.event_name == 'workflow_dispatch'/);
-  assert.match(lobby, /needs.manual-browser-build.result == 'success'/);
+  assert.ok(security.includes("arena-web-${{ github.sha }}-${{ github.run_attempt }}"));
+  assert.ok(manual.includes("arena-web-${{ needs.resolve-ref.outputs.sha }}-${{ github.run_attempt }}"));
+  assert.match(manual, /needs.plan.outputs.has_suites == 'true'/);
+  assert.match(lobby, /needs.browser-build.result == 'success'/);
   assert.match(lobby, /actions\/download-artifact@v4/);
   assert.match(lobby, /ci-web-artifact\.sh unpack/);
   assert.match(lobby, /ci-browser-suites\.mjs --check/);
@@ -181,5 +206,5 @@ test("each mandatory check has a fail-fast watcher that cancels only this run", 
     assert.match(watcher, /actions\/runs\/\$\{GITHUB_RUN_ID\}\/cancel/);
     assert.doesNotMatch(watcher, /actions\/runs\?(?!\/\$\{GITHUB_RUN_ID\})/, "must not target other runs");
   }
-  assert.match(job("lobby"), /Wait for the shared browser build/);
+  assert.match(browserJob("lobby"), /Wait for the shared browser build/);
 });

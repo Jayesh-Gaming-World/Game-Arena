@@ -9,8 +9,8 @@ The same feedback and lifecycle owner protocol applies to every
 collaborator. These links are the canonical rules; this entry point does
 not define a different workflow or change maintainer permissions.
 
-Pull requests run path-scoped browser checks, and every push to `main` runs
-the full browser suite. See
+Pull requests and pushes to `main` do not run browser checks; the full
+browser suite runs separately, nightly and on manual dispatch (feedback #371). See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main)
 for the rules and for handling a post-merge failure on `main`.
 
