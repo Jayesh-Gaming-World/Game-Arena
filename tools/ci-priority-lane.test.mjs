@@ -11,6 +11,7 @@ import {
   isUnrelatedLabelEvent,
   isOlderDraftLaneRun,
   laneForPullRequest,
+  isRepoMaintainer,
   promote,
   readyForReviewTransitionMs,
   lastLabelAppliers,
@@ -50,18 +51,19 @@ test("maintainer check uses the last labeled event across pages", () => {
     { id: 4, event: "labeled", created_at: "2026-12-28T10:03:00Z", actor: { login: "jayeshVenkat" }, label: { name: "actor:chatgpt" } },
   ];
   assert.equal(lastLabelAppliers(events)[HIGH_LABEL], "vsundramurthy");
-  const bad = evaluatePriorityLabels({ labels: [HIGH_LABEL], events });
+  const bad = evaluatePriorityLabels({ labels: [HIGH_LABEL], events, maintainers: ["jayeshVenkat"] });
   assert.equal(bad.ok, false);
   assert.match(bad.errors[0], /applied by vsundramurthy/);
-  assert.match(bad.errors[0], /only jayeshvenkat may apply/i);
+  assert.match(bad.errors[0], /only a repository maintainer may apply/i);
 
   const ok = evaluatePriorityLabels({
+    maintainers: ["jayeshVenkat", "vsundramurthy"],
     labels: [CRITICAL_LABEL],
     events: [{ id: 9, event: "labeled", created_at: "2026-12-28T11:00:00Z", actor: { login: "JayeshVenkat" }, label: { name: CRITICAL_LABEL } }],
   });
   assert.equal(ok.ok, true);
 
-  const missing = evaluatePriorityLabels({ labels: [CRITICAL_LABEL], events: [] });
+  const missing = evaluatePriorityLabels({ maintainers: ["jayeshVenkat"], labels: [CRITICAL_LABEL], events: [] });
   assert.equal(missing.ok, false);
   assert.match(missing.errors[0], /no labeled event/);
 
@@ -136,6 +138,7 @@ function promotionClient({ pr, runs, promoteCreatedAt }) {
   const client = {
     log() {},
     async request(method, path, body) {
+      if (method === "GET" && path.startsWith("/collaborators/") && path.endsWith("/permission")) return { ok: true, status: 200, data: { permission: "admin" } };
       if (method === "GET" && path === `/pulls/${pr.number}`) return { ok: true, status: 200, data: pr };
       if (method === "GET" && path === "/actions/runs/900") {
         return { ok: true, status: 200, data: { id: 900, created_at: promoteCreatedAt } };
@@ -260,4 +263,27 @@ test("priority label promotion still cancels active runs of that draft before re
   assert.deepEqual(cancelled, [100]);
   assert.equal(result.restarted, true);
   assert.deepEqual(patches, [{ state: "closed" }, { state: "open" }]);
+});
+
+test("isRepoMaintainer treats GitHub admin and maintain permissions as maintainers", async () => {
+  const perms = { alice: "admin", bob: "maintain", carol: "write", dave: "read", eve: "none" };
+  const calls = [];
+  const client = {
+    request: async (method, path) => {
+      calls.push([method, path]);
+      const login = decodeURIComponent(path.split("/")[2]);
+      if (!(login in perms)) return { ok: false, status: 404, data: null };
+      return { ok: true, status: 200, data: { permission: perms[login] } };
+    },
+  };
+  const cache = new Map();
+  assert.equal(await isRepoMaintainer(client, "alice", cache), true);
+  assert.equal(await isRepoMaintainer(client, "bob", cache), true);
+  assert.equal(await isRepoMaintainer(client, "carol", cache), false);
+  assert.equal(await isRepoMaintainer(client, "dave", cache), false);
+  assert.equal(await isRepoMaintainer(client, "eve", cache), false);
+  assert.equal(await isRepoMaintainer(client, "unknown", cache), false);
+  // Cached lookup does not issue a duplicate request
+  assert.equal(await isRepoMaintainer(client, "ALICE", cache), true);
+  assert.equal(calls.length, 6);
 });

@@ -11,11 +11,9 @@
 
 import { readFileSync, appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contributor_gate.mjs";
+import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT, fetchApprovedContributors } from "./approved_contributor_gate.mjs";
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
-
-export const OWNER = "jayeshvenkat";
 
 export const PROTECTED_PATHS = [
   "AGENTS.md",
@@ -112,19 +110,34 @@ function noTestsReason(body) {
 /**
  * Evaluate all rules. Returns { ok, errors, warnings, feedbackIds, protectedChanges }.
  */
-export function evaluatePrRules({ author = "", title = "", body = "", files = [] } = {}) {
+function normalizeMaintainerSet(maintainers) {
+  const out = new Set();
+  if (!maintainers) return out;
+  if (maintainers instanceof Map) {
+    for (const k of maintainers.keys()) out.add(String(k).trim().toLowerCase());
+    return out;
+  }
+  for (const m of maintainers) {
+    const login = typeof m === "string" ? m : m?.login ?? m?.github_login ?? "";
+    if (String(login).trim()) out.add(String(login).trim().toLowerCase());
+  }
+  return out;
+}
+
+export function evaluatePrRules({ author = "", title = "", body = "", files = [], maintainers = [] } = {}) {
   const errors = [];
   const warnings = [];
   const paths = changedPaths(files);
   const who = String(author ?? "").trim();
 
-  // Rule 1: protected rule files may only be changed by jayeshVenkat.
+  // Rule 1: protected rule files may only be changed by repository maintainers.
+  const maintainerSet = normalizeMaintainerSet(maintainers);
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  if (protectedChanges.length && who.toLowerCase() !== OWNER) {
+  if (protectedChanges.length && !maintainerSet.has(who.toLowerCase())) {
     errors.push(
-      `Protected rule files are read-only for collaborators; only @jayeshVenkat may modify them. ` +
+      `Protected rule files are read-only for collaborators; only repository maintainers may modify them. ` +
         `Changed by "${who || "unknown"}": ${protectedChanges.join(", ")}. ` +
-        `Remove these files from the PR and propose the rule change to @jayeshVenkat instead.`,
+        `Remove these files from the PR and propose the rule change to a maintainer instead.`,
     );
   }
 
@@ -169,7 +182,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
         ? 'Invalid lifecycle owner line "' + lifecycleOwner.raw + '". '
         : "No lifecycle owner line found. ") +
         'Every PR body must include a line in the exact format "' + LIFECYCLE_OWNER_FORMAT + '", ' +
-        'for example "Lifecycle-Owner: jayeshVenkat (grok-bot)". <github_login> is the GitHub login that owns the PR lifecycle, ' +
+        'for example "Lifecycle-Owner: <github_login> (grok-bot)". <github_login> is the GitHub login that owns the PR lifecycle, ' +
         "and <actor> is who does the work, such as human, grok-bot, chatgpt, claude or gemini. " +
         '"Lifecycle owner:" is accepted as the header. See AGENTS.md.',
     );
@@ -241,7 +254,18 @@ export function loadInput(argv = process.argv.slice(2), env = process.env) {
   throw new Error("No PR input: pass a JSON file, pipe JSON on stdin, or set PR_AUTHOR/PR_TITLE/PR_BODY/PR_FILES.");
 }
 
-function main() {
+async function resolveMaintainers(input, env = process.env) {
+  if (input.maintainers) return input.maintainers;
+  if (env.MAINTAINERS) {
+    return env.MAINTAINERS.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  const paths = changedPaths(input.files);
+  if (!paths.some((p) => PROTECTED_PATHS.includes(p))) return [];
+  const res = await fetchApprovedContributors();
+  return res.reachable ? res.maintainers : [];
+}
+
+async function main() {
   let input;
   try {
     input = loadInput();
@@ -249,7 +273,8 @@ function main() {
     console.error(`enforce-rules: could not read PR input: ${err.message}`);
     process.exit(2);
   }
-  const result = evaluatePrRules(input);
+  const maintainers = await resolveMaintainers(input);
+  const result = evaluatePrRules({ ...input, maintainers });
   const summary = formatSummary(result, input);
   if (process.env.GITHUB_STEP_SUMMARY) {
     try {

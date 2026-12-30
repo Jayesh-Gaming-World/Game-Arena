@@ -120,7 +120,7 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     }
     if (!LOGIN.test(String(o.login ?? ""))) errors.push(`${where}: invalid login "${o.login ?? ""}"`);
     if (!ACTOR.test(String(o.actor ?? ""))) errors.push(`${where}: invalid actor "${o.actor ?? ""}"`);
-    // build_agent is optional: only the jayeshVenkat account's entry names Build Agent.
+    // build_agent is optional: maintainer entries may name a Build Agent.
     if (o.build_agent !== undefined && !String(o.build_agent ?? "").trim()) errors.push(`${where}: build_agent must not be empty`);
     if (o.roles !== undefined && (!Array.isArray(o.roles) || !o.roles.length || o.roles.some((r) => typeof r !== "string" || !r.trim()))) {
       errors.push(`${where}: roles must be a non-empty list`);
@@ -138,10 +138,10 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     if (!m || typeof m !== "object" || !String(m.agent ?? "").trim()) { errors.push(`${where}: agent is required`); continue; }
     if (seen.has(m.agent)) errors.push(`${where}: duplicate agent ${m.agent}`);
     seen.add(m.agent);
-    // Maintainer agents share the jayeshVenkat (grok-bot) owner, so they carry a
+    // Maintainer agents share their maintainer account's configured owner, so they carry a
     // role instead of their own login, actor or label.
     for (const key of Object.keys(m)) {
-      if (!["agent", "role", "stages"].includes(key)) errors.push(where + ": unknown key " + key + " (maintainer agents use the jayeshVenkat (grok-bot) owner)");
+      if (!["agent", "role", "stages"].includes(key)) errors.push(where + ": unknown key " + key + " (maintainer agents use their maintainer account's configured owner)");
     }
     if (!String(m.role ?? "").trim()) errors.push(where + ": role is required");
     if (!Array.isArray(m.stages) || !m.stages.length || m.stages.some((s) => typeof s !== "string" || !s.trim())) {
@@ -225,24 +225,84 @@ export function checkRulesLine(body, rulesSha) {
 
 const lower = (v) => String(v ?? "").toLowerCase();
 
-// Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
-// Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot).
-export const MAINTAINER_LOGIN = "jayeshvenkat";
-export const MAINTAINER_ACTOR = "grok-bot";
-const MAINTAINER_AUTHORS = new Set(["jayeshvenkat", "game-arena-grok-bot[bot]"]);
+/** Normalize a maintainers collection (Map, Array, or Set) to Map<lowerLogin, { login, actor }>. */
+export const MAINTAINER_PERMISSIONS = new Set(["admin", "maintain"]);
+
+/** Check GitHub collaborator permission API: admin or maintain counts as a maintainer. */
+export async function isRepoMaintainer(client, username, cache = new Map()) {
+  const login = String(username ?? "").trim();
+  if (!login || typeof client?.getCollaboratorPermission !== "function") return false;
+  const key = login.toLowerCase();
+  if (cache.has(key)) return cache.get(key);
+  try {
+    const data = await client.getCollaboratorPermission(login);
+    const perm = String(data?.permission ?? "").toLowerCase();
+    const ok = MAINTAINER_PERMISSIONS.has(perm);
+    cache.set(key, ok);
+    return ok;
+  } catch {
+    cache.set(key, false);
+    return false;
+  }
+}
+
+export function normalizeMaintainers(maintainers) {
+  const out = new Map();
+  if (!maintainers) return out;
+  if (maintainers instanceof Map) {
+    for (const [key, val] of maintainers.entries()) {
+      const login = typeof val === "object" && val?.login ? String(val.login) : String(key);
+      const actor = typeof val === "object" && val?.actor ? String(val.actor).trim().toLowerCase() : null;
+      if (login.trim()) out.set(login.trim().toLowerCase(), { login: login.trim(), actor: actor || null });
+    }
+    return out;
+  }
+  for (const item of maintainers) {
+    if (typeof item === "string") {
+      if (item.trim()) out.set(item.trim().toLowerCase(), { login: item.trim(), actor: null });
+    } else if (item && typeof item === "object") {
+      const login = String(item.login ?? item.github_login ?? "").trim();
+      const actor = String(item.actor ?? item.maintainer_actor ?? "").trim().toLowerCase() || null;
+      if (login) out.set(login.toLowerCase(), { login, actor });
+    }
+  }
+  return out;
+}
+
+function findMaintainerForAuthor(authorLower, maintainerMap, registry) {
+  if (!authorLower) return null;
+  if (maintainerMap.has(authorLower)) return maintainerMap.get(authorLower);
+  const owners = registry?.owners;
+  if (owners instanceof Map) {
+    for (const entry of owners.values()) {
+      const key = lower(entry?.login);
+      if (!maintainerMap.has(key)) continue;
+      if ((entry?.identities ?? []).some((id) => lower(id) === authorLower)) {
+        return maintainerMap.get(key);
+      }
+    }
+  }
+  return null;
+}
 
 /**
- * A pull request from the jayeshVenkat account, or one whose Lifecycle-Owner
- * names jayeshVenkat, must use actor grok-bot. Contributor actor names stay free-form.
+ * A pull request from a maintainer account with a configured maintainer_actor
+ * in the private contributor table, or one whose Lifecycle-Owner names that
+ * maintainer, must use that configured actor. Contributor actor names stay free-form.
  */
-export function checkMaintainerActor({ pr, owner }) {
+export function checkMaintainerActor({ pr, owner, maintainers = new Map(), registry = null }) {
   if (!owner?.ok) return [];
-  const author = lower(pr?.user?.login);
-  const fromAccount = MAINTAINER_AUTHORS.has(author);
-  const claimsAccount = lower(owner.login) === MAINTAINER_LOGIN;
-  if (!fromAccount && !claimsAccount) return [];
-  if (claimsAccount && lower(owner.actor) === MAINTAINER_ACTOR) return [];
-  return ["every agent on the jayeshVenkat account uses Lifecycle-Owner: jayeshVenkat (grok-bot), but this pull request says " + owner.login + " (" + owner.actor + ")"];
+  const maintainerMap = normalizeMaintainers(maintainers);
+  if (!maintainerMap.size) return [];
+  const claimedKey = lower(owner.login);
+  const matched = maintainerMap.get(claimedKey) ?? findMaintainerForAuthor(lower(pr?.user?.login), maintainerMap, registry);
+  if (!matched || !matched.actor) return [];
+  if (claimedKey === lower(matched.login) && lower(owner.actor) === lower(matched.actor)) return [];
+  return [
+    "every agent on the " + matched.login + " maintainer account uses Lifecycle-Owner: " +
+    matched.login + " (" + matched.actor + "), but this pull request says " +
+    owner.login + " (" + owner.actor + ")",
+  ];
 }
 
 /**
@@ -277,12 +337,14 @@ export function checkIdentity({ pr, owner, commit }) {
 }
 
 /** Only maintainer agents may change AGENTS.md. */
-export function checkAgentsChange({ files = [], pr, owner, identityProblems = [] }) {
+export function checkAgentsChange({ files = [], pr, owner, identityProblems = [], maintainers = new Map() }) {
   const touches = files.some((f) => [f?.filename, f?.previous_filename].some((p) => lower(p) === "agents.md"));
   const truncated = Number(pr?.changed_files ?? 0) > files.length;
   if (!touches && !truncated) return [];
-  // Every maintainer agent uses the jayeshVenkat (grok-bot) owner.
-  const allowed = owner?.ok && lower(owner.login) === MAINTAINER_LOGIN && lower(owner.actor) === MAINTAINER_ACTOR;
+  const maintainerMap = normalizeMaintainers(maintainers);
+  const entry = owner?.ok ? maintainerMap.get(lower(owner.login)) : null;
+  const actorOk = !entry?.actor || lower(owner.actor) === lower(entry.actor);
+  const allowed = Boolean(entry) && actorOk;
   if (allowed && !identityProblems.length) return [];
   if (!touches && truncated) return ["could not read every changed file to check for changes to AGENTS.md"];
   return ["this pull request changes AGENTS.md; only CI Agent and Code Review Agent may write AGENTS.md"];
@@ -369,11 +431,11 @@ const REASON_TEXT = {
   "rules": "its Rules line is missing or out of date",
   "identity": "its Lifecycle-Owner does not match the real GitHub author or committer",
   "agents": "it makes an unauthorized change to AGENTS.md",
-  "account": "it is from the jayeshVenkat account but does not use Lifecycle-Owner: jayeshVenkat (grok-bot)",
+  "account": "it is from a maintainer account but does not use that maintainer's configured Lifecycle-Owner actor",
   "header": "its description does not start with the two required lines in the correct form",
 };
 
-export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], rulesProblems = [], rulesSha = "", securityProblems = [], prBody = "", title = "" }) {
+export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], rulesProblems = [], rulesSha = "", securityProblems = [], accountProblems = [], prBody = "", title = "" }) {
   const who = owner.ok
     ? `${owner.login} (${owner.actor})` + (owner.entry.build_agent ? `, ${owner.entry.build_agent}` : "")
     : "unassigned (missing or malformed Lifecycle-Owner)";
@@ -407,8 +469,8 @@ export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], r
   if (reasons.includes("account")) {
     extra.push(
       "**Fix the Lifecycle-Owner line:**", "",
-      "Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot), with the label actor:grok-bot. Edit this pull request's description so line 2 is:", "",
-      "```text", "Lifecycle-Owner: jayeshVenkat (grok-bot)", "```", "",
+      ...(accountProblems.length ? [...accountProblems.map((p) => "- " + p), ""] : []),
+      "Edit this pull request's description so line 2 uses this maintainer account's configured actor from the private contributor table.", "",
     );
   }
   if (securityProblems.length) {
@@ -484,6 +546,7 @@ export function createGitHubClient({ token, repository, fetchImpl = fetch, apiBa
     },
     listFiles: (n) => pages(base + "/pulls/" + n + "/files"),
     getCommit: (sha) => call("GET", base + "/commits/" + encodeURIComponent(sha)),
+    getCollaboratorPermission: (username) => call("GET", base + "/collaborators/" + encodeURIComponent(username) + "/permission"),
     createComment: (n, body) => call("POST", `${base}/issues/${n}/comments`, { body }),
     updateComment: (id, body) => call("PATCH", `${base}/issues/comments/${id}`, { body }),
   };
@@ -511,13 +574,15 @@ async function mergeableState(client, pr, { delays = [2000, 4000, 8000], wait = 
  * prNumber set: handle only that pull request (pull_request events).
  * canWrite false: read and check only (fork pull requests get a read-only token).
  */
-export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false }) {
+export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false, maintainers = new Map() }) {
   const result = { checked: 0, labeled: [], notes: [], problems: [], writeErrors: [] };
   if (!registry.ok) {
     result.problems.push(...registry.errors.map((e) => `registry: ${e}`));
     return result;
   }
   const owners = registry.owners;
+  const permCache = new Map();
+  const baseMaintainers = normalizeMaintainers(maintainers);
   let prs;
   if (prNumber) {
     prs = [await client.getPullRequest(prNumber)];
@@ -544,10 +609,14 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
       const identityProblems = verifyIdentity
         ? checkIdentity({ pr: detail, owner, commit: await client.getCommit(detail.head.sha) })
         : [];
+      const effectiveMaintainers = new Map(baseMaintainers);
+      if (owner.ok && !effectiveMaintainers.has(lower(owner.login)) && await isRepoMaintainer(client, owner.login, permCache)) {
+        effectiveMaintainers.set(lower(owner.login), { login: owner.login, actor: null });
+      }
       const agentProblems = verifyIdentity
-        ? checkAgentsChange({ files: await client.listFiles(n), pr: detail, owner, identityProblems })
+        ? checkAgentsChange({ files: await client.listFiles(n), pr: detail, owner, identityProblems, maintainers: effectiveMaintainers })
         : [];
-      const accountProblems = checkMaintainerActor({ pr: detail, owner });
+      const accountProblems = checkMaintainerActor({ pr: detail, owner, maintainers: effectiveMaintainers, registry });
       // A missing or malformed owner already fails on its own.
       const shownIdentity = owner.ok ? identityProblems : [];
       for (const problem of [...rulesProblems, ...shownIdentity, ...agentProblems, ...accountProblems]) {
@@ -580,7 +649,7 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
       // Update an earlier note once its header problem has been fixed.
       const headerFixed = !reasons.length && existing && ["**Fix the pull request description:**", "**Fix the Rules line:**", "**Fix the pull request ownership or protected files:**", "**Fix the Lifecycle-Owner line:**"].some((m) => String(existing.body).includes(m));
       if (reasons.length || headerFixed) {
-        const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons, headerProblems, rulesProblems, rulesSha: rulesSha ?? "", securityProblems: [...shownIdentity, ...agentProblems], prBody: detail.body ?? "", title: detail.title ?? "" });
+        const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons, headerProblems, rulesProblems, rulesSha: rulesSha ?? "", securityProblems: [...shownIdentity, ...agentProblems], accountProblems, prBody: detail.body ?? "", title: detail.title ?? "" });
         if (!canWrite) {
           log(`#${n}: read-only run; note (${reasons.join(", ")}) left to the schedule or main-push run`);
         } else if (!existing) {
@@ -645,7 +714,9 @@ if (isMain) {
     console.log("::error title=PR owner labeler::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
     process.exit(1);
   }
-  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true });
+  const approved = await fetchApprovedContributors();
+  const maintainers = approved.reachable ? approved.maintainers : new Map();
+  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true, maintainers });
   process.exitCode = reportOwnerLabels(result, {
     eventName: process.env.EVENT_NAME ?? "",
     summaryPath: process.env.GITHUB_STEP_SUMMARY ?? "",

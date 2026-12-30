@@ -77,6 +77,22 @@ export function approvedLoginsFromPayload(payload) {
   return out;
 }
 
+/** Active maintainers (role === "owner") keyed by lowercased login -> { login, actor }. */
+export function maintainersFromPayload(payload) {
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.contributors)) return null;
+  const out = new Map();
+  for (const c of payload.contributors) {
+    if (!c || typeof c !== "object") continue;
+    const login = typeof c.github_login === "string" ? c.github_login.trim() : "";
+    if (!login) return null;
+    if (c.status && String(c.status).toLowerCase() !== "active") continue;
+    if (String(c.role ?? "").toLowerCase() !== "owner") continue;
+    const rawActor = typeof c.maintainer_actor === "string" ? c.maintainer_actor.trim().toLowerCase() : "";
+    out.set(login.toLowerCase(), { login, actor: rawActor || null });
+  }
+  return out;
+}
+
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -105,7 +121,8 @@ export async function fetchApprovedContributors({
       } else {
         const payload = await res.json();
         const logins = approvedLoginsFromPayload(payload);
-        if (logins) return { reachable: true, logins, attempts: i + 1 };
+        const maintainers = maintainersFromPayload(payload);
+        if (logins && maintainers) return { reachable: true, logins, maintainers, attempts: i + 1 };
         lastError = "unexpected response shape";
       }
     } catch (err) {
@@ -193,7 +210,7 @@ export function unapprovedComment(author) {
     `Thanks for your interest in Game Arena, @${author || "contributor"}.`,
     "",
     "Only approved Private Contributors can submit pull requests to this repository, so this pull request has been closed automatically.",
-    "If you believe this is a mistake, please contact the maintainer (@jayeshVenkat).",
+    "If you believe this is a mistake, please contact a repository maintainer.",
   ].join("\n");
 }
 

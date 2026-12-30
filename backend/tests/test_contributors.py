@@ -33,6 +33,10 @@ def _clear_all():
 @pytest.fixture()
 def client(disposable_database, monkeypatch):
     monkeypatch.setenv("DEV_MODE_EMAILS", DEV_EMAIL)
+    monkeypatch.setenv(
+        "APPROVED_CONTRIBUTORS_SEED",
+        "jayeshVenkat:owner:grok-bot,vsundramurthy:contributor,y3shw8nth:contributor",
+    )
     monkeypatch.setattr(auth, "google_client_id", lambda: "google-test-id")
     db.init_db()
     _clear_all()
@@ -142,7 +146,7 @@ def test_seeded_contributors_and_public_endpoint(client):
     assert all(c["auto_merge_enabled"] is True for c in items)
     # Public endpoint must never leak notes, audit metadata, or secrets
     for item in items:
-        assert set(item.keys()) == {"github_login", "role", "auto_merge_enabled", "updated_at"}
+        assert set(item.keys()) == {"github_login", "role", "auto_merge_enabled", "maintainer_actor", "updated_at"}
 
 
 def test_dev_endpoints_require_trusted_dev_and_stay_separate_from_contributors(client, monkeypatch):
@@ -286,3 +290,70 @@ def test_feedback_mcp_enforces_active_contributor_and_instant_403_on_revoke(clie
     assert restored.status_code == 200
     ok_again = _mcp_ping(client, active_token)
     assert ok_again.status_code == 200, ok_again.text
+
+
+def test_empty_db_has_no_hardcoded_seed_contributors(disposable_database, monkeypatch):
+    monkeypatch.delenv("APPROVED_CONTRIBUTORS_SEED", raising=False)
+    db.init_db()
+    _clear_all()
+    db.init_db()
+    with TestClient(app, base_url=ORIGIN) as test_client:
+        res = test_client.get("/api/contributors/approved")
+        assert res.status_code == 200
+        assert res.json()["contributors"] == []
+
+
+def test_maintainer_role_alias_and_maintainer_actor_and_owner_identity_status(client, monkeypatch):
+    from app import contributors
+
+    _, dev_headers = _sign_in_google(client, monkeypatch, DEV_EMAIL, "Dev")
+
+    # Accepting role="maintainer" normalizes to stored "owner" and validates maintainer_actor
+    created = client.post(
+        "/api/dev/contributors",
+        headers=dev_headers,
+        json={"github_login": "second-maint", "role": "maintainer", "maintainer_actor": "claude"},
+    )
+    assert created.status_code == 201, created.text
+    row = created.json()["contributor"]
+    assert row["role"] == "owner"
+    assert row["maintainer_actor"] == "claude"
+    assert row["is_protected"] is True
+
+    # Non-owner cannot configure maintainer_actor
+    bad_contrib = client.post(
+        "/api/dev/contributors",
+        headers=dev_headers,
+        json={"github_login": "regular-dev", "role": "contributor", "maintainer_actor": "grok-bot"},
+    )
+    assert bad_contrib.status_code == 422
+
+    # Invalid actor slug rejected
+    bad_slug = client.patch(
+        "/api/dev/contributors/second-maint",
+        headers=dev_headers,
+        json={"maintainer_actor": "Not Valid!"},
+    )
+    assert bad_slug.status_code == 422
+
+    # PATCH accepts role="maintainer" and updates maintainer_actor on active owners
+    updated = client.patch(
+        "/api/dev/contributors/vsundramurthy",
+        headers=dev_headers,
+        json={"role": "maintainer", "maintainer_actor": "gemini"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["contributor"]["role"] == "owner"
+    assert updated.json()["contributor"]["maintainer_actor"] == "gemini"
+
+    # Public endpoint exposes maintainer_actor
+    public = {c["github_login"].lower(): c for c in client.get("/api/contributors/approved").json()["contributors"]}
+    assert public["second-maint"]["maintainer_actor"] == "claude"
+    assert public["vsundramurthy"]["maintainer_actor"] == "gemini"
+
+    # owner_identity_status (PR #368 compatible) checks role='owner' and configured maintainer_actor
+    assert contributors.owner_identity_status("second-maint", "claude") == {"approved": True, "maintainer": True}
+    assert contributors.owner_identity_status("second-maint", "grok-bot") == {"approved": True, "maintainer": False}
+    assert contributors.owner_identity_status("vsundramurthy", "gemini") == {"approved": True, "maintainer": True}
+    assert contributors.owner_identity_status("y3shw8nth", "grok-bot") == {"approved": True, "maintainer": False}
+    assert contributors.owner_identity_status("unknown-user", "grok-bot") == {"approved": False, "maintainer": False}

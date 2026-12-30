@@ -65,6 +65,10 @@ def client(disposable_database, monkeypatch, github):
     monkeypatch.delenv("FEEDBACK_MCP_PUBLIC_ORIGIN", raising=False)
     monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
     monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
+    monkeypatch.setenv(
+        "APPROVED_CONTRIBUTORS_SEED",
+        "jayeshVenkat:owner,vsundramurthy:contributor,y3shw8nth:contributor",
+    )
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(

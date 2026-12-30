@@ -264,7 +264,7 @@ FIXER_STATUSES = ("in_progress", "fixed", "closed")
 
 
 def actor_label(name: str | None, provider: str) -> str:
-    """The signed-in developer as stored for fixers, e.g. "jayeshVenkat (GitHub)" or "Ada (Google)"."""
+    """The signed-in developer as stored for fixers, e.g. "octocat (GitHub)" or "Ada (Google)"."""
     allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")
     base = "".join(char for char in split_provider(" ".join((name or "").split()))[0] if char in allowed)
     base = " ".join(base.split())[:NAME_MAX].strip()
@@ -888,8 +888,8 @@ def filter_feedback(
 ) -> list[FeedbackOut]:
     """Apply the list_feedback filters, keeping newest-first order.
 
-    fixer matches case-insensitively: the full stored value ("jayeshVenkat (GitHub)") or just the
-    name before the account tag ("jayeshvenkat").
+    fixer matches case-insensitively: the full stored value ("octocat (GitHub)") or just the
+    name before the account tag ("octocat").
     """
     wanted_tag = (clean_tags([tag]) or [""])[0] if tag and tag.strip() else None
     wanted_fixer = " ".join((fixer or "").split()).casefold()

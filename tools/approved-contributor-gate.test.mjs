@@ -9,6 +9,7 @@ import {
   parseLifecycleOwner,
   runGate,
   unapprovedComment,
+  maintainersFromPayload,
 } from "./approved_contributor_gate.mjs";
 import { evaluatePrRules } from "./check_pr_rules.mjs";
 
@@ -351,4 +352,20 @@ test("docs describe the Private Contributors contract and handoff lifecycle", ()
     assert.match(text, /Lifecycle-Owner: <login> \(human\)/, doc);
     assert.match(text, /actor:chatgpt-qe/, doc);
   }
+});
+
+test("maintainersFromPayload extracts active owner logins and their configured maintainer_actor", () => {
+  const m = maintainersFromPayload({
+    contributors: [
+      { github_login: "AliceOwner", role: "owner", status: "active", maintainer_actor: "grok-bot" },
+      { github_login: "BobMaintainer", role: "owner", status: "active", maintainer_actor: null },
+      { github_login: "RevokedOwner", role: "owner", status: "revoked", maintainer_actor: "claude" },
+      { github_login: "CarolContrib", role: "contributor", status: "active", maintainer_actor: null },
+    ],
+  });
+  assert.equal(m.size, 2);
+  assert.deepEqual(m.get("aliceowner"), { login: "AliceOwner", actor: "grok-bot" });
+  assert.deepEqual(m.get("bobmaintainer"), { login: "BobMaintainer", actor: null });
+  assert.equal(m.has("revokedowner"), false);
+  assert.equal(m.has("carolcontrib"), false);
 });

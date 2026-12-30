@@ -14,7 +14,7 @@
 //           queue: max, Lobby max-parallel 20. Yields while tier 1 is active.
 //
 // Subcommands (all use the GitHub REST API with GITHUB_TOKEN):
-//   node tools/ci-priority-lane.mjs check-labels   enforce-rules: priority labels must be applied by jayeshVenkat
+//   node tools/ci-priority-lane.mjs check-labels   enforce-rules: priority labels must be applied by a maintainer
 //   node tools/ci-priority-lane.mjs gate           tier 2/3 runs cancel themselves while a tier 1 run is active
 //   node tools/ci-priority-lane.mjs promote        priority label added: verify maintainer, cancel older runs of this PR, preempt for tier 1
 //   node tools/ci-priority-lane.mjs preempt        a tier 1 pull request started: preempt lower-tier drafts
@@ -31,7 +31,6 @@ import { pathToFileURL } from "node:url";
 export const CRITICAL_LABEL = "priority:critical";
 export const HIGH_LABEL = "priority:high";
 export const PRIORITY_LABELS = [CRITICAL_LABEL, HIGH_LABEL];
-export const MAINTAINER = "jayeshvenkat";
 export const CI_WORKFLOWS = ["lobby-smoke.yml", "multiplayer-browser.yml", "isolated-preview.yml"];
 export const ACTIVE_STATUSES = ["queued", "in_progress", "pending", "waiting", "requested"];
 // Preempted runs carry this marker in their display title so resume can find
@@ -87,13 +86,64 @@ export function lastLabelAppliers(events, labels = PRIORITY_LABELS) {
   return result;
 }
 
+function normalizeMaintainers(maintainers) {
+  const out = new Set();
+  if (!maintainers) return out;
+  if (typeof maintainers === "string") {
+    if (maintainers.trim()) out.add(maintainers.trim().toLowerCase());
+    return out;
+  }
+  if (maintainers instanceof Map) {
+    for (const k of maintainers.keys()) out.add(String(k).trim().toLowerCase());
+    return out;
+  }
+  for (const m of maintainers) {
+    const login = typeof m === "string" ? m : m?.login ?? m?.github_login ?? "";
+    if (String(login).trim()) out.add(String(login).trim().toLowerCase());
+  }
+  return out;
+}
+
+export const MAINTAINER_PERMISSIONS = new Set(["admin", "maintain"]);
+
+/** Check GitHub collaborator permission API: admin or maintain counts as a maintainer. */
+export async function isRepoMaintainer(client, username, cache = new Map()) {
+  const login = String(username ?? "").trim();
+  if (!login) return false;
+  const key = login.toLowerCase();
+  if (cache.has(key)) return cache.get(key);
+  try {
+    const res = await client.request("GET", `/collaborators/${encodeURIComponent(login)}/permission`);
+    const perm = String(res?.data?.permission ?? "").toLowerCase();
+    const ok = Boolean(res?.ok) && MAINTAINER_PERMISSIONS.has(perm);
+    cache.set(key, ok);
+    return ok;
+  } catch {
+    cache.set(key, false);
+    return false;
+  }
+}
+
+async function resolveMaintainersForActors(client, actors, env = process.env) {
+  if (env.MAINTAINERS) {
+    return normalizeMaintainers(env.MAINTAINERS.split(",").map((s) => s.trim()).filter(Boolean));
+  }
+  const cache = new Map();
+  const allowed = new Set();
+  for (const actor of new Set(actors.filter(Boolean))) {
+    if (await isRepoMaintainer(client, actor, cache)) allowed.add(String(actor).toLowerCase());
+  }
+  return allowed;
+}
+
 /**
  * Maintainer-only rule: every priority label currently on the PR must have
- * been applied last by jayeshVenkat.
+ * been applied last by an active repository maintainer.
  */
-export function evaluatePriorityLabels({ labels, events, maintainer = MAINTAINER }) {
+export function evaluatePriorityLabels({ labels, events, maintainers = [] }) {
   const present = (labels ?? []).map((l) => (typeof l === "string" ? l : l?.name)).filter((n) => PRIORITY_LABELS.includes(n));
   const appliers = lastLabelAppliers(events);
+  const maintainerSet = normalizeMaintainers(maintainers);
   const errors = [];
   const checked = [];
   for (const label of PRIORITY_LABELS) {
@@ -103,12 +153,12 @@ export function evaluatePriorityLabels({ labels, events, maintainer = MAINTAINER
     if (!actor) {
       errors.push(
         `The ${label} label is on this pull request, but no labeled event shows who applied it. ` +
-          `Only ${maintainer} may apply ${PRIORITY_LABELS.join(" or ")}. Remove the label, or ask ${maintainer} to apply it.`,
+          `Only a repository maintainer may apply ${PRIORITY_LABELS.join(" or ")}. Remove the label, or ask a maintainer to apply it.`,
       );
-    } else if (actor.toLowerCase() !== maintainer.toLowerCase()) {
+    } else if (!maintainerSet.has(actor.toLowerCase())) {
       errors.push(
-        `The ${label} label was applied by ${actor}, but only ${maintainer} may apply ${PRIORITY_LABELS.join(" or ")}. ` +
-          `Remove the ${label} label; ${maintainer} can add it if this pull request should use the priority lane.`,
+        `The ${label} label was applied by ${actor}, but only a repository maintainer may apply ${PRIORITY_LABELS.join(" or ")}. ` +
+          `Remove the ${label} label; a maintainer can add it if this pull request should use the priority lane.`,
       );
     }
   }
@@ -269,7 +319,9 @@ export async function checkLabels(client, prNumber, eventLabels) {
     return { ok: true, errors: [], checked: [], skipped: true };
   }
   const events = await client.paginate(`/issues/${prNumber}/events`);
-  return evaluatePriorityLabels({ labels, events });
+  const appliers = Object.values(lastLabelAppliers(events)).filter(Boolean);
+  const maintainers = await resolveMaintainersForActors(client, appliers, env);
+  return evaluatePriorityLabels({ labels, events, maintainers });
 }
 
 /** Tier 2/3 gate: returns true when this run yielded (cancelled itself). */
@@ -357,8 +409,9 @@ export async function promote(client, env) {
   const label = ready ? "ready_for_review" : env.LABEL_NAME;
   if (!ready && !PRIORITY_LABELS.includes(label)) return { promoted: false, reason: `label ${label} is not a priority label` };
   const sender = String(env.SENDER ?? "");
-  if (!ready && sender.toLowerCase() !== MAINTAINER) {
-    return { promoted: false, reason: `${label} was applied by ${sender || "unknown"}, not ${MAINTAINER}; enforce-rules reports the violation` };
+  const maintainers = ready ? new Set() : await resolveMaintainersForActors(client, [sender], env);
+  if (!ready && !maintainers.has(sender.toLowerCase())) {
+    return { promoted: false, reason: `${label} was applied by ${sender || "unknown"}, not a repository maintainer; enforce-rules reports the violation` };
   }
   const prNumber = Number(env.PR_NUMBER);
   const prRes = await client.request("GET", `/pulls/${prNumber}`);

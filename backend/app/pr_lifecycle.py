@@ -7,9 +7,13 @@ generation can reconcile that exact action and may consume one retry only
 after checking that the external mutation definitely did not apply.
 """
 from datetime import datetime, timedelta, timezone
+import json
+import logging
 import re
 
 from app.contributors import is_mcp_owner
+from psycopg.types.json import Jsonb
+
 from app.db import get_connection
 from tools.feedback import normalize_actor_slug
 
@@ -54,8 +58,86 @@ class LifecycleError(Exception):
     """A sanitized validation or coordination error."""
 
 
+ACTOR_MIGRATION = "maintainer-role-actors-to-configured-actor-v1"
+LEGACY_ROLE_ACTORS = ("review", "ci", "code-review", "build")
+
+
+def _actor_counts(connection) -> dict:
+    rows = connection.execute(
+        """
+        SELECT j.actor, COUNT(*) AS count
+        FROM pr_lifecycle_jobs j
+        JOIN approved_contributors c
+          ON lower(j.owner_login) = c.github_login_lower
+        WHERE c.role = 'owner'
+          AND c.status = 'active'
+          AND c.maintainer_actor IS NOT NULL
+          AND c.maintainer_actor <> ''
+          AND (j.actor = ANY(%s) OR j.actor = c.maintainer_actor)
+        GROUP BY j.actor
+        """,
+        (list(LEGACY_ROLE_ACTORS),),
+    ).fetchall()
+    counts = {actor: 0 for actor in LEGACY_ROLE_ACTORS}
+    for row in rows:
+        counts[row["actor"]] = int(row["count"])
+    return counts
+
+
+def _migrate_role_actors(connection) -> dict | None:
+    """One-time correction of legacy role names stored as maintainer claim actors."""
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS pr_lifecycle_migrations (
+            name TEXT PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+            migrated INTEGER NOT NULL,
+            before_counts JSONB NOT NULL,
+            after_counts JSONB NOT NULL
+        )
+    """)
+    if connection.execute(
+        "SELECT 1 FROM pr_lifecycle_migrations WHERE name = %s", (ACTOR_MIGRATION,)
+    ).fetchone():
+        return None
+    # Skip until at least one active maintainer has a configured maintainer_actor,
+    # or record 0 if approved_contributors has no configured actors yet?
+    # Record cleanly whenever approved_contributors exists.
+    has_contributors = connection.execute(
+        "SELECT to_regclass('approved_contributors') IS NOT NULL AS ok"
+    ).fetchone()["ok"]
+    if not has_contributors:
+        return None
+    before = _actor_counts(connection)
+    changed = connection.execute(
+        """
+        UPDATE pr_lifecycle_jobs j
+        SET actor = c.maintainer_actor
+        FROM approved_contributors c
+        WHERE lower(j.owner_login) = c.github_login_lower
+          AND c.role = 'owner'
+          AND c.status = 'active'
+          AND c.maintainer_actor IS NOT NULL
+          AND c.maintainer_actor <> ''
+          AND j.actor = ANY(%s)
+          AND j.actor <> c.maintainer_actor
+        """,
+        (list(LEGACY_ROLE_ACTORS),),
+    ).rowcount
+    after = _actor_counts(connection)
+    connection.execute(
+        """
+        INSERT INTO pr_lifecycle_migrations (name, migrated, before_counts, after_counts)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (ACTOR_MIGRATION, changed, Jsonb(before), Jsonb(after)),
+    )
+    return {"migrated": changed, "before": before, "after": after}
+
+
 def init_pr_lifecycle() -> None:
     with get_connection() as connection:
+        # Same lock order as lifecycle mutations: advisory lock, then table locks.
+        connection.execute("SELECT pg_advisory_xact_lock(%s, %s)", (LOCK_NAMESPACE, LOCK_KEY))
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pr_lifecycle_jobs (
                 pr_number INTEGER NOT NULL CHECK (pr_number > 0),
@@ -171,6 +253,28 @@ def init_pr_lifecycle() -> None:
                 END IF;
             END $$;
         """)
+        migration = _migrate_role_actors(connection)
+        recorded = connection.execute(
+            "SELECT migrated, before_counts, after_counts FROM pr_lifecycle_migrations WHERE name = %s",
+            (ACTOR_MIGRATION,),
+        ).fetchone()
+    if recorded is not None:
+        before = recorded["before_counts"]
+        after = recorded["after_counts"]
+        logger = logging.getLogger("uvicorn.error")
+        if migration is not None:
+            logger.warning(
+                "PR lifecycle actor migration %s: status=applied migrated=%s before=%s after=%s",
+                ACTOR_MIGRATION, recorded["migrated"],
+                json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True),
+            )
+        else:
+            logger.info(
+                "PR lifecycle actor migration %s: status=already_applied migrated=0 original_migrated=%s "
+                "original_before=%s original_after=%s",
+                ACTOR_MIGRATION, recorded["migrated"],
+                json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True),
+            )
 
 
 def _field(kind: str, **kwargs) -> dict:

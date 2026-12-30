@@ -20,20 +20,45 @@ from app.db import get_connection
 router = APIRouter()
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-OWNER_LOGIN = "jayeshvenkat"
 GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+ACTOR_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+MAX_ACTOR_LEN = 40
 MAX_DISPLAY_NAME = 80
 MAX_NOTE = 240
 
-SEED_CONTRIBUTORS: tuple[tuple[str, Literal["owner", "contributor"], bool], ...] = (
-    ("jayeshVenkat", "owner", True),
-    ("vsundramurthy", "contributor", True),
-    ("y3shw8nth", "contributor", True),
-)
+
+def _parse_seed_contributors() -> list[tuple[str, Literal["owner", "contributor"], bool, str | None]]:
+    """Optional env-driven bootstrap rows for fresh databases.
+
+    Format: comma-separated `login[:role[:maintainer_actor]]` entries, e.g.
+    `alice:owner:grok-bot,bob:contributor`. Empty by default; Neon Postgres is
+    the source of truth and no usernames are hardcoded in code.
+    """
+    raw = os.environ.get("APPROVED_CONTRIBUTORS_SEED", "").strip()
+    if not raw:
+        return []
+    entries: list[tuple[str, Literal["owner", "contributor"], bool, str | None]] = []
+    for item in raw.split(","):
+        part = item.strip()
+        if not part:
+            continue
+        pieces = [p.strip() for p in part.split(":")]
+        login = pieces[0].lstrip("@").strip()
+        if not GITHUB_LOGIN_RE.fullmatch(login):
+            continue
+        raw_role = pieces[1].lower() if len(pieces) > 1 and pieces[1] else "contributor"
+        role: Literal["owner", "contributor"] = "owner" if raw_role in ("owner", "maintainer") else "contributor"
+        actor: str | None = None
+        if role == "owner" and len(pieces) > 2 and pieces[2]:
+            candidate = pieces[2].lower()
+            if len(candidate) <= MAX_ACTOR_LEN and ACTOR_SLUG_RE.fullmatch(candidate):
+                actor = candidate
+        entries.append((login, role, True, actor))
+    return entries
 
 
 def init_contributors() -> None:
-    """Create the approved_contributors table and seed initial contributors idempotently."""
+    """Create the approved_contributors table and apply idempotent schema migrations."""
     with get_connection() as connection:
         connection.execute(
             """
@@ -57,31 +82,51 @@ def init_contributors() -> None:
             "CREATE INDEX IF NOT EXISTS idx_approved_contributors_status "
             "ON approved_contributors (status, github_login_lower)"
         )
-        for login, role, auto_merge in SEED_CONTRIBUTORS:
-            connection.execute(
-                """
-                INSERT INTO approved_contributors (
-                    github_login, github_login_lower, role, auto_merge_enabled, status, added_by
-                )
-                VALUES (%s, %s, %s, %s, 'active', 'system')
-                ON CONFLICT (github_login_lower) DO NOTHING
-                """,
-                (login, login.lower(), role, auto_merge),
-            )
-        # Keep the immutable GitHub account binding separate from the role.
-        # Backfill only the original owner's known legacy ID; never grant a role
-        # from configuration. Other owners bind on their first authenticated use.
+        # Keep the immutable GitHub account binding and configured maintainer actor
+        # separate from the role. Never grant a role from configuration.
         connection.execute(
             "ALTER TABLE approved_contributors ADD COLUMN IF NOT EXISTS mcp_github_user_id TEXT"
         )
+        connection.execute(
+            "ALTER TABLE approved_contributors ADD COLUMN IF NOT EXISTS maintainer_actor TEXT"
+        )
+        for login, role, auto_merge, actor in _parse_seed_contributors():
+            connection.execute(
+                """
+                INSERT INTO approved_contributors (
+                    github_login, github_login_lower, role, auto_merge_enabled,
+                    status, added_by, maintainer_actor
+                )
+                VALUES (%s, %s, %s, %s, 'active', 'system', %s)
+                ON CONFLICT (github_login_lower) DO NOTHING
+                """,
+                (login, login.lower(), role, auto_merge, actor),
+            )
+        # Optional legacy ID backfill: bind only when explicitly targeted by login
+        # or when there is unambiguously a single unbound active maintainer row.
         legacy_id = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_ID", "").strip()
         if re.fullmatch(r"[1-9][0-9]{0,19}", legacy_id):
-            connection.execute(
-                """UPDATE approved_contributors SET mcp_github_user_id = %s
-                   WHERE github_login_lower = %s AND role = 'owner'
-                     AND status = 'active' AND mcp_github_user_id IS NULL""",
-                (legacy_id, OWNER_LOGIN),
-            )
+            legacy_login = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_LOGIN", "").strip().lstrip("@").lower()
+            if legacy_login:
+                connection.execute(
+                    """UPDATE approved_contributors SET mcp_github_user_id = %s
+                       WHERE github_login_lower = %s AND role = 'owner'
+                         AND status = 'active' AND mcp_github_user_id IS NULL""",
+                    (legacy_id, legacy_login),
+                )
+            else:
+                unbound = connection.execute(
+                    """SELECT github_login_lower FROM approved_contributors
+                       WHERE role = 'owner' AND status = 'active' AND mcp_github_user_id IS NULL
+                       LIMIT 2"""
+                ).fetchall()
+                if len(unbound) == 1:
+                    connection.execute(
+                        """UPDATE approved_contributors SET mcp_github_user_id = %s
+                           WHERE github_login_lower = %s AND role = 'owner'
+                             AND status = 'active' AND mcp_github_user_id IS NULL""",
+                        (legacy_id, unbound[0]["github_login_lower"]),
+                    )
         connection.commit()
 
 
@@ -108,6 +153,35 @@ def _clean_optional_text(value: str | None, max_len: int, field: str) -> str | N
     return cleaned
 
 
+def _normalize_role(role: str | None) -> Literal["owner", "contributor"]:
+    """Normalize display role 'maintainer' to the stored 'owner' role (reconciled with PR #383)."""
+    cleaned = (role or "contributor").strip().lower()
+    if cleaned in ("owner", "maintainer"):
+        return "owner"
+    if cleaned == "contributor":
+        return "contributor"
+    raise HTTPException(status_code=422, detail="Role must be 'owner', 'maintainer', or 'contributor'.")
+
+
+def _clean_maintainer_actor(value: str | None, role: str) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip().lower()
+    if not cleaned:
+        return None
+    if _normalize_role(role) != "owner":
+        raise HTTPException(
+            status_code=422,
+            detail="Only maintainer (owner) rows may configure a maintainer_actor.",
+        )
+    if len(cleaned) > MAX_ACTOR_LEN or not ACTOR_SLUG_RE.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=422,
+            detail="Enter a valid kebab-case actor slug (1-40 lowercase letters, numbers, or single hyphens).",
+        )
+    return cleaned
+
+
 def _iso(value: Any) -> str | None:
     if value is None:
         return None
@@ -115,7 +189,7 @@ def _iso(value: Any) -> str | None:
 
 
 def _is_protected(row: dict[str, Any]) -> bool:
-    return row["role"] == "owner" or str(row["github_login_lower"]).lower() == OWNER_LOGIN
+    return row["role"] == "owner"
 
 
 def _public_item(row: dict[str, Any]) -> dict[str, Any]:
@@ -123,6 +197,7 @@ def _public_item(row: dict[str, Any]) -> dict[str, Any]:
         "github_login": row["github_login"],
         "role": row["role"],
         "auto_merge_enabled": bool(row["auto_merge_enabled"]),
+        "maintainer_actor": row.get("maintainer_actor"),
         "updated_at": _iso(row["updated_at"]),
     }
 
@@ -134,6 +209,7 @@ def _admin_item(row: dict[str, Any]) -> dict[str, Any]:
         "display_name": row["display_name"],
         "role": row["role"],
         "auto_merge_enabled": bool(row["auto_merge_enabled"]),
+        "maintainer_actor": row.get("maintainer_actor"),
         "status": row["status"],
         "note": row["note"],
         "added_by": row["added_by"],
@@ -161,6 +237,73 @@ def is_approved_contributor(github_login: str) -> bool:
     return row is not None
 
 
+def is_active_maintainer_login(github_login: str, *, connection=None) -> bool:
+    """True only when github_login has an active maintainer (role='owner') row."""
+    lowered = (github_login or "").strip().lstrip("@").lower()
+    if not lowered or not GITHUB_LOGIN_RE.fullmatch(lowered):
+        return False
+    sql = """
+        SELECT 1 FROM approved_contributors
+        WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+        LIMIT 1
+    """
+    if connection is not None:
+        return connection.execute(sql, (lowered,)).fetchone() is not None
+    with get_connection() as conn:
+        return conn.execute(sql, (lowered,)).fetchone() is not None
+
+
+def get_maintainer_actor(github_login: str, *, connection=None) -> str | None:
+    """Return the configured actor slug for an active maintainer login, or None."""
+    lowered = (github_login or "").strip().lstrip("@").lower()
+    if not lowered or not GITHUB_LOGIN_RE.fullmatch(lowered):
+        return None
+    sql = """
+        SELECT maintainer_actor FROM approved_contributors
+        WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+        LIMIT 1
+    """
+    if connection is not None:
+        row = connection.execute(sql, (lowered,)).fetchone()
+    else:
+        with get_connection() as conn:
+            row = conn.execute(sql, (lowered,)).fetchone()
+    if not row:
+        return None
+    actor = (row["maintainer_actor"] or "").strip().lower()
+    if not actor or len(actor) > MAX_ACTOR_LEN or not ACTOR_SLUG_RE.fullmatch(actor):
+        return None
+    return actor
+
+
+def owner_identity_status(github_login: str, actor: str, *, connection=None) -> dict[str, bool]:
+    """Return {approved, maintainer} for a GitHub login plus actor slug.
+
+    approved: the login has an active approved_contributors row.
+    maintainer: approved, the row has role 'owner' (maintainer), and the actor
+    matches that maintainer's configured maintainer_actor in the table.
+    """
+    login = (github_login or "").strip().lstrip("@")
+    slug = (actor or "").strip().lower()
+    if not login or not GITHUB_LOGIN_RE.fullmatch(login) or not slug or not ACTOR_SLUG_RE.fullmatch(slug):
+        return {"approved": False, "maintainer": False}
+    sql = """
+        SELECT role, maintainer_actor FROM approved_contributors
+        WHERE github_login_lower = %s AND status = 'active'
+        LIMIT 1
+    """
+    if connection is not None:
+        row = connection.execute(sql, (login.lower(),)).fetchone()
+    else:
+        with get_connection() as conn:
+            row = conn.execute(sql, (login.lower(),)).fetchone()
+    if row is None:
+        return {"approved": False, "maintainer": False}
+    configured_actor = (row["maintainer_actor"] or "").strip().lower()
+    is_maintainer = row["role"] == "owner" and bool(configured_actor) and slug == configured_actor
+    return {"approved": True, "maintainer": is_maintainer}
+
+
 def _owner_role(connection, login: str, user_id: str) -> bool:
     # The role is looked up on each privileged call. A row lock serializes
     # the first account binding and protects the check within the transaction.
@@ -185,7 +328,7 @@ def _owner_role(connection, login: str, user_id: str) -> bool:
 
 
 def is_mcp_owner(identity, *, connection=None) -> bool:
-    """Authorize an authenticated OAuth writer, using the live active Owner row.
+    """Authorize an authenticated OAuth writer, using the live active Maintainer (owner) row.
 
     The numeric ID and login come from the server-verified OAuth identity,
     never from tool arguments. First use pins the immutable ID to the row.
@@ -209,8 +352,11 @@ def is_mcp_owner(identity, *, connection=None) -> bool:
         return False
 
 
+is_mcp_maintainer = is_mcp_owner
+
+
 def has_active_mcp_owner(connection) -> bool:
-    """Whether the mailbox has an active owner to handle new requests."""
+    """Whether the mailbox has an active maintainer (owner) to handle new requests."""
     return connection.execute(
         "SELECT 1 FROM approved_contributors WHERE role = 'owner' AND status = 'active' LIMIT 1"
     ).fetchone() is not None
@@ -219,8 +365,9 @@ def has_active_mcp_owner(connection) -> bool:
 class ContributorCreate(BaseModel):
     github_login: str = Field(..., min_length=1, max_length=64)
     display_name: str | None = None
-    role: Literal["owner", "contributor"] = "contributor"
+    role: Literal["owner", "maintainer", "contributor"] = "contributor"
     auto_merge_enabled: bool = True
+    maintainer_actor: str | None = None
     note: str | None = None
 
 
@@ -229,7 +376,8 @@ class ContributorUpdate(BaseModel):
     auto_merge_enabled: bool | None = None
     display_name: str | None = None
     note: str | None = None
-    role: Literal["owner", "contributor"] | None = None
+    role: Literal["owner", "maintainer", "contributor"] | None = None
+    maintainer_actor: str | None = None
 
 
 @router.get("/api/contributors/approved")
@@ -239,7 +387,7 @@ def list_public_approved_contributors(response: Response) -> dict[str, Any]:
     with get_connection() as connection:
         rows = connection.execute(
             """
-            SELECT github_login, role, auto_merge_enabled, updated_at
+            SELECT github_login, role, auto_merge_enabled, maintainer_actor, updated_at
             FROM approved_contributors
             WHERE status = 'active'
             ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, github_login_lower ASC
@@ -259,7 +407,7 @@ def list_dev_contributors(
         rows = connection.execute(
             """
             SELECT id, github_login, github_login_lower, display_name, role,
-                   auto_merge_enabled, status, note, added_by,
+                   auto_merge_enabled, maintainer_actor, status, note, added_by,
                    created_at, updated_at, revoked_at
             FROM approved_contributors
             ORDER BY
@@ -293,7 +441,7 @@ def create_or_reactivate_contributor(
         existing = connection.execute(
             """
             SELECT id, github_login, github_login_lower, display_name, role,
-                   auto_merge_enabled, status, note, added_by,
+                   auto_merge_enabled, maintainer_actor, status, note, added_by,
                    created_at, updated_at, revoked_at
             FROM approved_contributors
             WHERE github_login_lower = %s
@@ -308,7 +456,14 @@ def create_or_reactivate_contributor(
                     status_code=409,
                     detail=f"@{existing['github_login']} is already an active contributor.",
                 )
-            next_role = "owner" if _is_protected(existing) else payload.role
+            next_role = "owner" if _is_protected(existing) else _normalize_role(payload.role)
+            next_actor = (
+                _clean_maintainer_actor(payload.maintainer_actor, next_role)
+                if "maintainer_actor" in payload.model_fields_set
+                else existing["maintainer_actor"]
+            )
+            if next_role != "owner":
+                next_actor = None
             row = connection.execute(
                 """
                 UPDATE approved_contributors
@@ -316,6 +471,7 @@ def create_or_reactivate_contributor(
                     display_name = COALESCE(%s, display_name),
                     role = %s,
                     auto_merge_enabled = %s,
+                    maintainer_actor = %s,
                     status = 'active',
                     note = COALESCE(%s, note),
                     added_by = %s,
@@ -323,10 +479,10 @@ def create_or_reactivate_contributor(
                     updated_at = NOW()
                 WHERE id = %s
                 RETURNING id, github_login, github_login_lower, display_name, role,
-                          auto_merge_enabled, status, note, added_by,
+                          auto_merge_enabled, maintainer_actor, status, note, added_by,
                           created_at, updated_at, revoked_at
                 """,
-                (login, display_name, next_role, payload.auto_merge_enabled, note, added_by, existing["id"]),
+                (login, display_name, next_role, payload.auto_merge_enabled, next_actor, note, added_by, existing["id"]),
             ).fetchone()
             connection.commit()
             return JSONResponse(
@@ -335,19 +491,20 @@ def create_or_reactivate_contributor(
                 headers=NO_STORE,
             )
 
-        role = "owner" if lowered == OWNER_LOGIN else payload.role
+        role = _normalize_role(payload.role)
+        maintainer_actor = _clean_maintainer_actor(payload.maintainer_actor, role)
         row = connection.execute(
             """
             INSERT INTO approved_contributors (
                 github_login, github_login_lower, display_name, role,
-                auto_merge_enabled, status, note, added_by
+                auto_merge_enabled, maintainer_actor, status, note, added_by
             )
-            VALUES (%s, %s, %s, %s, %s, 'active', %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
             RETURNING id, github_login, github_login_lower, display_name, role,
-                      auto_merge_enabled, status, note, added_by,
+                      auto_merge_enabled, maintainer_actor, status, note, added_by,
                       created_at, updated_at, revoked_at
             """,
-            (login, lowered, display_name, role, payload.auto_merge_enabled, note, added_by),
+            (login, lowered, display_name, role, payload.auto_merge_enabled, maintainer_actor, note, added_by),
         ).fetchone()
         connection.commit()
     return JSONResponse(
@@ -378,7 +535,7 @@ def update_contributor(
         existing = connection.execute(
             """
             SELECT id, github_login, github_login_lower, display_name, role,
-                   auto_merge_enabled, status, note, added_by,
+                   auto_merge_enabled, maintainer_actor, status, note, added_by,
                    created_at, updated_at, revoked_at
             FROM approved_contributors
             WHERE github_login_lower = %s
@@ -391,7 +548,7 @@ def update_contributor(
 
         protected = _is_protected(existing)
         next_status = payload.status if "status" in fields_set and payload.status is not None else existing["status"]
-        next_role = payload.role if "role" in fields_set and payload.role is not None else existing["role"]
+        next_role = _normalize_role(payload.role) if "role" in fields_set and payload.role is not None else existing["role"]
         if protected and next_status == "revoked":
             raise HTTPException(status_code=400, detail="The owner cannot be revoked.")
         if protected and next_role != "owner":
@@ -412,6 +569,10 @@ def update_contributor(
             if "note" in fields_set
             else existing["note"]
         )
+        if "maintainer_actor" in fields_set:
+            next_actor = _clean_maintainer_actor(payload.maintainer_actor, next_role)
+        else:
+            next_actor = existing["maintainer_actor"] if next_role == "owner" else None
 
         if next_status == "revoked" and existing["status"] != "revoked":
             revoked_clause = "NOW()"
@@ -426,16 +587,17 @@ def update_contributor(
             SET status = %s,
                 role = %s,
                 auto_merge_enabled = %s,
+                maintainer_actor = %s,
                 display_name = %s,
                 note = %s,
                 revoked_at = {revoked_clause},
                 updated_at = NOW()
             WHERE id = %s
             RETURNING id, github_login, github_login_lower, display_name, role,
-                      auto_merge_enabled, status, note, added_by,
+                      auto_merge_enabled, maintainer_actor, status, note, added_by,
                       created_at, updated_at, revoked_at
             """,
-            (next_status, next_role, next_auto_merge, next_display_name, next_note, existing["id"]),
+            (next_status, next_role, next_auto_merge, next_actor, next_display_name, next_note, existing["id"]),
         ).fetchone()
         connection.commit()
 

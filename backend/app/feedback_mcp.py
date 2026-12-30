@@ -14,7 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from app import bot_collaboration, ci_queue, mcp_oauth, pr_lifecycle, review_knowledge
+from app import bot_collaboration, ci_queue, contributors, mcp_oauth, pr_lifecycle, review_knowledge
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
@@ -163,8 +163,8 @@ TOOLS = [
             "has_learning": {"type": "boolean", "description":
                              "True for reports with a learning, false for reports without one."},
             "fixer": {"type": "string", "maxLength": PLAYER_NAME_MAX, "description":
-                      "Reports whose fixer matches, case-insensitively, e.g. 'jayeshVenkat' or "
-                      "'jayeshVenkat (GitHub)'."},
+                      "Reports whose fixer matches, case-insensitively, e.g. 'octocat' or "
+                      "'octocat (GitHub)'."},
             "reporter_actor": {**ACTOR_PROPERTY, "description":
                                "Reports whose reporter_actor matches this actor slug, case-insensitively. "
                                + ACTOR_PROPERTY["description"]},
@@ -223,7 +223,7 @@ TOOLS = [
             "status": {"type": "string", "enum": ["open", "in_progress", "deployed"]},
             "fixer": FIXER_PROPERTY,
             "reporter": {"type": "string", "minLength": 1, "maxLength": PLAYER_NAME_MAX, "description":
-                         "Who filed the report, e.g. 'jayeshVenkat (GitHub)' or 'Venkat Sundramurthy (Google)'. "
+                         "Who filed the report, e.g. 'octocat (GitHub)' or 'Ada (Google)'. "
                          "Up to 24 letters, numbers, spaces, _ and -, plus an optional (Google), (Facebook), "
                          "(GitHub) or (Apple) tag. Omit to keep the stored reporter; blank or null is rejected."},
             "reported_game": {"type": ["string", "null"], "maxLength": 80, "description":
@@ -451,11 +451,44 @@ def _require_fixer_actor(name: str, feedback_id: int, changes: dict) -> None:
     raise ToolError(fixer_actor_required_message(status))
 
 
+FEEDBACK_WRITE_ACTORS = {
+    "create_feedback": ("reporter_actor",),
+    "triage_feedback": ("reporter_actor", "fixer_actor"),
+    "close_feedback": ("fixer_actor",),
+}
+
+
+def _enforce_account_actor(name: str, arguments: dict, identity: Identity) -> None:
+    """Enforce a maintainer account's configured actor from approved_contributors."""
+    if name in LIFECYCLE_TOOL_NAMES:
+        fields = ("actor",)
+    else:
+        fields = FEEDBACK_WRITE_ACTORS.get(name, ())
+    if not fields:
+        return
+    required_actor = contributors.get_maintainer_actor(identity.login)
+    if not required_actor:
+        return
+    for field in fields:
+        if field not in arguments and name != "create_feedback":
+            continue  # Omitted optional actors retain their stored values.
+        value = arguments.get(field)
+        if (name == "triage_feedback" and field == "fixer_actor"
+                and (value is None or (isinstance(value, str) and not value.strip()))):
+            continue  # Clearing a fixer actor records no other actor.
+        if value != required_actor:
+            raise ToolError(
+                f"{field} must be {required_actor} when signed in as maintainer {identity.login}. "
+                f"Use {required_actor}."
+            )
+
+
 def _call(name: str, arguments: dict, identity: Identity) -> object:
     schema = TOOLS_BY_NAME[name]["inputSchema"]
     unknown = sorted(set(arguments) - set(schema["properties"]))
     if unknown:
         raise ToolError("Unknown argument: " + ", ".join(unknown))
+    _enforce_account_actor(name, arguments, identity)
     if name in LIFECYCLE_TOOL_NAMES:
         try:
             return pr_lifecycle.dispatch(name, arguments, identity.login, identity=identity)

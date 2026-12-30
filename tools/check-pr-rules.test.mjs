@@ -11,6 +11,7 @@ const CLI = fileURLToPath(new URL("./check_pr_rules.mjs", import.meta.url));
 
 const base = (over = {}) => ({
   author: "jayeshVenkat",
+  maintainers: ["jayeshVenkat", "vsundramurthy"],
   title: "Add collaborator rule enforcement (#93)",
   body: "Feedback: #93\nLifecycle-Owner: jayeshVenkat (grok-bot)\n\nAdds the enforce-rules check.",
   files: ["tools/check_pr_rules.mjs", "tools/check-pr-rules.test.mjs"],
@@ -39,15 +40,15 @@ test("protected path list matches CODEOWNERS scope", () => {
 
 for (const p of PROTECTED_PATHS) {
   test(`collaborator cannot modify protected file ${p}`, () => {
-    const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p, "README.md"] }));
+    const r = evaluatePrRules(base({ author: "y3shw8nth", files: [p, "README.md"] }));
     assert.equal(r.ok, false);
     assert.match(r.errors.join(" "), /read-only for collaborators/);
-    assert.match(r.errors.join(" "), /@jayeshVenkat/);
+    assert.match(r.errors.join(" "), /repository maintainers/);
     assert.deepEqual(r.protectedChanges, [p]);
   });
 
-  test(`owner may modify protected file ${p}`, () => {
-    const r = evaluatePrRules(base({ author: "jayeshVenkat", files: [p] }));
+  test(`maintainer may modify protected file ${p}`, () => {
+    const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p] }));
     assert.equal(r.ok, true, r.errors.join("\n"));
   });
 }
@@ -309,7 +310,7 @@ test("CLI reads stdin and exits 1 on failure with annotations", () => {
 test("CLI reads PR_* environment variables", () => {
   const res = runCli([], {
     input: "",
-    env: { ...process.env, PR_AUTHOR: "vsundramurthy", PR_TITLE: "Docs (#93)", PR_BODY: "", PR_FILES: "AGENTS.md\nREADME.md" },
+    env: { ...process.env, PR_AUTHOR: "y3shw8nth", MAINTAINERS: "jayeshVenkat,vsundramurthy", PR_TITLE: "Docs (#93)", PR_BODY: "", PR_FILES: "AGENTS.md\nREADME.md" },
   });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /read-only for collaborators/);

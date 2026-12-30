@@ -19,6 +19,7 @@ import {
   buildOwnerNote,
   findOwnerNote,
   noteMarker,
+  isRepoMaintainer,
   runOwnerLabels,
   reportOwnerLabels,
 } from "./pr-owner-labels.mjs";
@@ -457,10 +458,11 @@ test("ownership matches the real GitHub author and committer", async () => {
 });
 
 test("only registered maintainer agents may change AGENTS.md", async () => {
+  const maintainers = new Map([["jayeshvenkat", { login: "jayeshVenkat", actor: "grok-bot" }]]);
   const run = async (claimed, files, extra = {}) => {
     const p = pr(11, claimed, { user: { login: "jayeshVenkat" }, body: hdr(claimed) + "\nRules: " + RULES, ...extra });
     return runOwnerLabels({
-      client: verifiedClient(p, { files }), registry, log: quiet, wait: noWait,
+      client: verifiedClient(p, { files }), registry, maintainers, log: quiet, wait: noWait,
       rulesSha: RULES, verifyIdentity: true,
     });
   };
@@ -549,26 +551,67 @@ test("main and scheduled runs report PR problems without failing; PR runs fail",
   assert.equal(reportOwnerLabels({ ...sweep, writeErrors: ["#13: write failed"] }, { eventName: "push", log: quiet }), 1);
 });
 
-test("the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)", async () => {
+test("maintainer accounts enforce their configured maintainer_actor from the contributor table", async () => {
+  const maintainers = new Map([
+    ["jayeshvenkat", { login: "jayeshVenkat", actor: "grok-bot" }],
+    ["second-maintainer", { login: "second-maintainer", actor: "claude" }],
+  ]);
   for (const claimed of ["jayeshVenkat (ci)", "jayeshVenkat (review)", "jayeshVenkat (claude)"]) {
     const p = pr(20, claimed, { draft: true, user: { login: "jayeshVenkat" }, body: hdr(claimed) + "\nRules: " + RULES });
     const client = verifiedClient(p);
-    const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
-    assert.ok(r.problems.some((x) => /#20: every agent on the jayeshVenkat account/.test(x)), claimed);
+    const r = await runOwnerLabels({ client, registry, maintainers, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+    assert.ok(r.problems.some((x) => /#20: every agent on the jayeshVenkat maintainer account/.test(x)), claimed);
     assert.equal(client.calls.filter((c) => c[0] === "add").length, 0, claimed);
     assert.match(client.store[20][0].body, /Lifecycle-Owner: jayeshVenkat \(grok-bot\)/);
   }
   const app = pr(21, "jayeshVenkat (review)", { user: { login: "game-arena-grok-bot[bot]" }, body: hdr("jayeshVenkat (review)") + "\nRules: " + RULES });
   const appClient = verifiedClient(app);
-  const ra = await runOwnerLabels({ client: appClient, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
-  assert.ok(ra.problems.some((x) => /#21: every agent on the jayeshVenkat account/.test(x)));
+  const ra = await runOwnerLabels({ client: appClient, registry, maintainers, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  assert.ok(ra.problems.some((x) => /#21: every agent on the jayeshVenkat maintainer account/.test(x)));
   const ok = pr(22, "jayeshVenkat (grok-bot)", { user: { login: "game-arena-grok-bot[bot]" }, body: hdr("jayeshVenkat (grok-bot)") + "\nRules: " + RULES });
   const okClient = verifiedClient(ok);
-  assert.deepEqual((await runOwnerLabels({ client: okClient, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true })).problems, []);
+  assert.deepEqual((await runOwnerLabels({ client: okClient, registry, maintainers, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true })).problems, []);
+  const m2Bad = pr(24, "second-maintainer (grok-bot)", { user: { login: "second-maintainer" }, body: hdr("second-maintainer (grok-bot)") + "\nRules: " + RULES });
+  const m2BadClient = verifiedClient(m2Bad, { committer: "second-maintainer" });
+  const rm2 = await runOwnerLabels({ client: m2BadClient, registry, maintainers, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  assert.ok(rm2.problems.some((x) => /#24: every agent on the second-maintainer maintainer account/.test(x)));
   // Contributors keep free-form actor names.
   const c = pr(23, "vsundramurthy (gemini)", { user: { login: "vsundramurthy" }, body: hdr("vsundramurthy (gemini)") + "\nRules: " + RULES });
   const cc = verifiedClient(c, { committer: "vsundramurthy" });
-  const rc = await runOwnerLabels({ client: cc, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  const rc = await runOwnerLabels({ client: cc, registry, maintainers, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
   assert.deepEqual(rc.problems, []);
   assert.deepEqual(cc.calls.filter((x) => x[0] === "add"), [["add", 23, "actor:gemini"]]);
+});
+
+test("GitHub collaborator permission API grants maintainer status to admin and maintain roles", async () => {
+  const perms = { adminUser: "admin", maintUser: "maintain", writeUser: "write", readUser: "read" };
+  const client = {
+    getCollaboratorPermission: async (u) => {
+      if (!(u in perms)) throw Object.assign(new Error("404"), { status: 404 });
+      return { permission: perms[u] };
+    },
+  };
+  const cache = new Map();
+  assert.equal(await isRepoMaintainer(client, "adminUser", cache), true);
+  assert.equal(await isRepoMaintainer(client, "maintUser", cache), true);
+  assert.equal(await isRepoMaintainer(client, "writeUser", cache), false);
+  assert.equal(await isRepoMaintainer(client, "readUser", cache), false);
+  assert.equal(await isRepoMaintainer(client, "outsider", cache), false);
+
+  // Maintainer with GitHub 'maintain' permission can edit AGENTS.md even without Neon maintainers map.
+  const p = pr(25, "vsundramurthy (claude)", { user: { login: "vsundramurthy" }, body: hdr("vsundramurthy (claude)") + "\nRules: " + RULES });
+  const cMaint = {
+    ...verifiedClient(p, { committer: "vsundramurthy", files: [{ filename: "AGENTS.md", status: "modified" }] }),
+    getCollaboratorPermission: async () => ({ permission: "maintain" }),
+  };
+  const rMaint = await runOwnerLabels({ client: cMaint, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  assert.deepEqual(rMaint.problems, []);
+
+  // Collaborator with only 'write' permission cannot edit AGENTS.md.
+  const cWrite = {
+    ...verifiedClient(p, { committer: "vsundramurthy", files: [{ filename: "AGENTS.md", status: "modified" }] }),
+    getCollaboratorPermission: async () => ({ permission: "write" }),
+  };
+  const rWrite = await runOwnerLabels({ client: cWrite, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  assert.ok(rWrite.problems.some((x) => /changes AGENTS\.md/.test(x)));
 });
