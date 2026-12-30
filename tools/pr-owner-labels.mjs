@@ -14,8 +14,8 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
-import { bodyFeedbackIds, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
-import { remoteRulesSha } from "./rules-sha.mjs";
+import { bodyFeedbackIds, changedPaths, PROTECTED_PATHS, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
+import { remoteRulesSha, RULE_FILES } from "./rules-sha.mjs";
 
 export const REGISTRY_PATH = "docs/agents/owners.yml";
 export const ACTOR_LABEL_PREFIX = "actor:";
@@ -225,6 +225,77 @@ export function checkRulesLine(body, rulesSha) {
 
 const lower = (v) => String(v ?? "").toLowerCase();
 
+export const REPAIR_PROVENANCE_REPOSITORY = "Jayesh-Gaming-World/Game-Arena";
+export const REPAIR_PROVENANCE_URL = "https://game-arena-live.vercel.app/api/pr-repair-provenance";
+const ID_SHA = /^[0-9a-f]{40}$/;
+const GITHUB_ID = /^[1-9][0-9]{0,15}$/;
+
+function repairScope(pr) {
+  return lower(pr?.base?.repo?.full_name) === lower(REPAIR_PROVENANCE_REPOSITORY) &&
+    pr?.base?.ref === "main" && lower(pr?.head?.repo?.full_name) === lower(REPAIR_PROVENANCE_REPOSITORY) &&
+    Boolean(pr?.head?.ref) && pr.head.ref !== "main";
+}
+
+/** Delegating a CI repair does not confer rule-file or protected-file authority. */
+function repairFilesAllowed(pr, files) {
+  if (!Array.isArray(files) || !Number.isInteger(pr?.changed_files) || pr.changed_files !== files.length ||
+      files.some((f) => !f?.filename)) return false;
+  const protectedPaths = [...PROTECTED_PATHS, ...RULE_FILES, "tools/pr-owner-labels.mjs"];
+  return !changedPaths(files).some((p) => protectedPaths.some((rule) =>
+    lower(p) === lower(rule) || lower(p).startsWith(lower(rule) + "/")));
+}
+
+function githubUserID(value) {
+  const id = typeof value === "number" && Number.isSafeInteger(value) ? String(value) :
+    typeof value === "string" ? value : "";
+  return GITHUB_ID.test(id) && Number.isSafeInteger(Number(id)) ? id : "";
+}
+
+/** Fetch a minimal exact-head delegation attestation from the trusted service.
+ * Never follow a redirect or take a URL from a PR body. Existing owner commits
+ * do not call this endpoint. Missing, malformed or unavailable evidence is a
+ * denial, not a reason to relax the original identity checks.
+ */
+export async function lookupDelegatedRepair({ pr, owner, fetchImpl = globalThis.fetch, timeoutMs = 10000 }) {
+  const number = pr?.number;
+  const head = pr?.head?.sha;
+  if (!owner?.ok || !Number.isInteger(number) || number < 1 || number > 2147483647 ||
+      !ID_SHA.test(String(head ?? "")) || !repairScope(pr)) return null;
+  try {
+    const response = await fetchImpl(`${REPAIR_PROVENANCE_URL}/${number}/${head}`, {
+      headers: { accept: "application/json", "cache-control": "no-cache" },
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response?.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+/** The server attestations only cover the delegated candidate head. Independently
+ * require the real linked GitHub author and committer to be the attested
+ * delegate (GitHub web-flow uses its linked author, as in the owner path).
+ * Authorization for the original PR author remains a separate check.
+ */
+export function matchesDelegatedRepair({ pr, owner, commit, delegatedRepair }) {
+  const evidence = delegatedRepair;
+  if (!owner?.ok || !evidence || typeof evidence !== "object" || Array.isArray(evidence) ||
+      !repairScope(pr) ||
+      lower(evidence.repository) !== lower(REPAIR_PROVENANCE_REPOSITORY) ||
+      !Number.isInteger(pr?.number) || pr.number < 1 || evidence.pr_number !== pr.number ||
+      !ID_SHA.test(String(pr?.head?.sha ?? "")) || evidence.head_sha !== pr.head.sha ||
+      commit?.sha !== pr.head.sha || lower(evidence.owner_login) !== lower(owner.login) ||
+      evidence.owner_actor !== owner.actor || !LOGIN.test(String(evidence.delegate_login ?? "")) ||
+      lower(evidence.delegate_login) === lower(owner.login)) return false;
+  const delegateID = githubUserID(evidence.delegate_github_user_id);
+  if (!delegateID) return false;
+  const linkedToDelegate = (account) => githubUserID(account?.id) === delegateID &&
+    lower(account?.login) === lower(evidence.delegate_login);
+  return linkedToDelegate(commit.author) && (lower(commit.committer?.login) === "web-flow" ||
+    linkedToDelegate(commit.committer));
+}
+
 // Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
 // Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot).
 export const MAINTAINER_LOGIN = "jayeshvenkat";
@@ -249,7 +320,7 @@ export function checkMaintainerActor({ pr, owner }) {
  * Match the claimed owner against GitHub's own account data: the pull request
  * author and the account linked to the head commit.
  */
-export function checkIdentity({ pr, owner, commit }) {
+export function checkIdentity({ pr, owner, commit, delegatedRepair = null }) {
   if (!owner.ok) return ["the pull request author cannot be matched to a Lifecycle-Owner because the line is missing or malformed"];
   const allowed = new Set((owner.entry.identities ?? []).map(lower));
   const problems = [];
@@ -267,10 +338,11 @@ export function checkIdentity({ pr, owner, commit }) {
   const commitAuthor = commit.author?.login ?? "";
   // GitHub (web-flow) commits edits made in the web interface or through the API.
   const pusher = lower(committer) === "web-flow" ? commitAuthor : committer;
-  if (!pusher || !allowed.has(lower(pusher))) {
+  const delegated = matchesDelegatedRepair({ pr, owner, commit, delegatedRepair });
+  if ((!pusher || !allowed.has(lower(pusher))) && !delegated) {
     problems.push("head committer " + (pusher || "(unknown)") + " is not a registered identity for " + who);
   }
-  if (commitAuthor && commitAuthor !== pusher && !allowed.has(lower(commitAuthor))) {
+  if (commitAuthor && commitAuthor !== pusher && !allowed.has(lower(commitAuthor)) && !delegated) {
     problems.push("head commit author " + commitAuthor + " is not a registered identity for " + who);
   }
   return problems;
@@ -511,7 +583,7 @@ async function mergeableState(client, pr, { delays = [2000, 4000, 8000], wait = 
  * prNumber set: handle only that pull request (pull_request events).
  * canWrite false: read and check only (fork pull requests get a read-only token).
  */
-export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false }) {
+export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false, delegationLookup = null }) {
   const result = { checked: 0, labeled: [], notes: [], problems: [], writeErrors: [] };
   if (!registry.ok) {
     result.problems.push(...registry.errors.map((e) => `registry: ${e}`));
@@ -541,11 +613,23 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
         log(`#${n}: ${problem}`);
       }
       const rulesProblems = rulesSha ? checkRulesLine(detail.body, rulesSha) : [];
-      const identityProblems = verifyIdentity
-        ? checkIdentity({ pr: detail, owner, commit: await client.getCommit(detail.head.sha) })
-        : [];
+      let identityProblems = [];
+      let files = [];
+      if (verifyIdentity) {
+        const commit = await client.getCommit(detail.head.sha);
+        files = await client.listFiles(n);
+        identityProblems = checkIdentity({ pr: detail, owner, commit });
+        // Never use delegation to excuse a malformed owner, unregistered PR
+        // author, missing commit or head mismatch. Only look up the exact head
+        // when the commit identities are the sole remaining problem.
+        if (delegationLookup && repairFilesAllowed(detail, files) && identityProblems.length && identityProblems.every((p) =>
+          p.startsWith("head committer ") || p.startsWith("head commit author "))) {
+          const delegatedRepair = await delegationLookup({ pr: detail, owner });
+          identityProblems = checkIdentity({ pr: detail, owner, commit, delegatedRepair });
+        }
+      }
       const agentProblems = verifyIdentity
-        ? checkAgentsChange({ files: await client.listFiles(n), pr: detail, owner, identityProblems })
+        ? checkAgentsChange({ files, pr: detail, owner, identityProblems })
         : [];
       const accountProblems = checkMaintainerActor({ pr: detail, owner });
       // A missing or malformed owner already fails on its own.
@@ -645,7 +729,7 @@ if (isMain) {
     console.log("::error title=PR owner labeler::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
     process.exit(1);
   }
-  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true });
+  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true, delegationLookup: lookupDelegatedRepair });
   process.exitCode = reportOwnerLabels(result, {
     eventName: process.env.EVENT_NAME ?? "",
     summaryPath: process.env.GITHUB_STEP_SUMMARY ?? "",

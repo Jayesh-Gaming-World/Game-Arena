@@ -76,6 +76,103 @@ def test_monitor_auth_checked_before_db_or_github(client, dev, monkeypatch, moni
     assert client.get(PATH, headers=dev).status_code == 403
 
 
+def test_repair_delegation_uses_trusted_developer_control_plane(client, dev, monkeypatch, monitor_db):
+    """A Google developer administrator can control policy, not claim a GitHub repair lease."""
+    owner = "repair-policy-owner"
+    pr = 39201
+    second_pr = 39202
+    feedback_id = report(pr, login=owner)
+    second_feedback = report(second_pr, login=owner)
+
+    def repair_pull(number, feedback):
+        return pull(number, feedback, "ready", login=owner,
+                    body=f"Feedback: `#{feedback}`\nLifecycle-Owner: {owner} ({ACTOR})") | {
+            "user": {"login": owner, "id": 72392, "type": "User"},
+            "head": {"sha": "a" * 40, "ref": "repair-policy", "repo": {"full_name": REPO}},
+        }
+
+    raw = repair_pull(pr, feedback_id)
+    second = repair_pull(second_pr, second_feedback)
+    target = {"raw": raw}
+    fetched = []
+    with get_connection() as conn:
+        conn.execute("TRUNCATE pr_repair_delegations")
+        conn.execute(
+            """INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by, mcp_github_user_id)
+               VALUES (%s, %s, 'owner', 'active', 'test', '72392')""", (owner, owner)
+        )
+        developer_id = conn.execute("SELECT id FROM users").fetchone()["id"]
+
+    def fetch(number):
+        fetched.append(number)
+        assert number == pr
+        return target["raw"]
+
+    monkeypatch.setattr(pr_lifecycle, "_fetch_repair_pr", fetch)
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(raw, second))
+    endpoint = f"{PATH}/{pr}/repair-delegation"
+
+    def persisted():
+        with get_connection() as conn:
+            return conn.execute("SELECT * FROM pr_repair_delegations ORDER BY pr_number").fetchall()
+
+    try:
+        assert client.put(endpoint, json={"enabled": True}).status_code == 401
+        other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
+        assert client.put(endpoint, headers=other, json={"enabled": True}).status_code == 403
+        for payload in ({}, {"enabled": None}, {"enabled": 1}, {"enabled": "true"},
+                        {"enabled": True, "actor": owner}):
+            assert client.put(endpoint, headers=dev, json=payload).status_code == 422
+        assert fetched == []
+        assert persisted() == []
+        rows = {r["pr_number"]: r for r in read(client, dev)["rows"]}
+        assert rows[pr]["repair_delegation_enabled"] is False
+        assert rows[second_pr]["repair_delegation_enabled"] is False
+
+        response = client.put(endpoint, headers=dev, json={"enabled": True})
+        assert response.status_code == 200, response.text
+        assert response.json()["pr_number"] == pr and response.json()["enabled"] is True
+        assert response.headers["cache-control"] == "private, no-store"
+        assert len(persisted()) == 1
+        assert persisted()[0]["enabled"] is True
+        assert persisted()[0]["changed_by"] == f"developer:{developer_id}"
+        rows = {r["pr_number"]: r for r in read(client, dev)["rows"]}
+        assert rows[pr]["repair_delegation_enabled"] is True
+        assert rows[second_pr]["repair_delegation_enabled"] is False
+
+        # The monitor distinguishes the immutable owner from the lease executor.
+        # The lifecycle suite covers the authenticated delegation transition;
+        # this inserts a synthetic claim solely to exercise monitor projection.
+        assert attempt(args(pr, feedback_id), login=owner)["acquired"]
+        with get_connection() as conn:
+            conn.execute("""UPDATE pr_lifecycle_jobs SET executor_login = 'other-maintainer',
+                         executor_actor = 'claude', executor_github_user_id = '72393'
+                         WHERE pr_number = %s""", (pr,))
+        claim = read(client, dev, feedback_id=feedback_id)["rows"][0]["claims"][0]
+        assert claim["owner_login"] == owner
+        assert claim["executor_login"] == "other-maintainer"
+        assert claim["executor_actor"] == "claude"
+        assert "executor_github_user_id" not in claim
+
+        # A cached ready PR is not sufficient for a mutation; verify the live PR.
+        target["raw"] = raw | {"state": "closed"}
+        assert client.put(endpoint, headers=dev, json={"enabled": True}).status_code == 409
+        assert persisted()[0]["enabled"] is True
+        # Revoking permission is safe even when the PR has since closed.
+        assert client.put(endpoint, headers=dev, json={"enabled": False}).json()["enabled"] is False
+        assert persisted()[0]["enabled"] is False
+
+        monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(raw, status="stale"))
+        assert read(client, dev, feedback_id=feedback_id)["rows"][0]["repair_delegation_enabled"] is None
+        monkeypatch.setenv("DEV_MODE_EMAILS", "different@example.test")
+        assert client.put(endpoint, headers=dev, json={"enabled": True}).status_code == 403
+        assert persisted()[0]["enabled"] is False
+    finally:
+        with get_connection() as conn:
+            conn.execute("TRUNCATE pr_repair_delegations")
+            conn.execute("DELETE FROM approved_contributors WHERE github_login_lower = %s", (owner,))
+
+
 @pytest.mark.parametrize("params", [
     {"feedback_id": 0}, {"feedback_id": "invalid"}, {"feedback_id": 2_147_483_648},
     {"limit": 0}, {"limit": 201}, {"offset": -1}, {"offset": 2_147_483_648},

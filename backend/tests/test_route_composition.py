@@ -70,6 +70,7 @@ def test_dev_control_router_registration_preserves_order_and_metadata():
         dev_control_routes.review_knowledge_router,
         dev_control_routes.ci_queue_router,
         dev_control_routes.dev_agent_skillset_router,
+        dev_control_routes.pr_repair_provenance_router,
     )
     # No duplicate registrations or changed status, auth dependencies, response
     # schema or operation visibility from the composed module.

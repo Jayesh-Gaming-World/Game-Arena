@@ -37,7 +37,7 @@ EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
-    "publish_ci_queue_observation",
+    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action",
     # Bot action catalog admin tools are visible to the live database Owner.
     "add_action_category", "update_admin_action_request",
 }
@@ -511,6 +511,26 @@ def test_tools_end_to_end(client, github):
     assert "reporter" not in str(rule) and "Moved the bat hitbox." not in str(rule)
     assert call(client,token,"triage_feedback",id=first,learning=None)["isError"] is False
     assert not call(client,token,"get_review_knowledge",q="Stabilize the bat collision check.")["structuredContent"]["rules"]
+
+
+def test_repair_delegations_require_active_owner(client, github):
+    _, owner = sign_in(client, github, "jayeshvenkat")
+    visible = call(client, owner["access_token"], "list_repair_delegations", actor="chatgpt")
+    assert visible["isError"] is False
+    assert isinstance(visible["structuredContent"]["delegations"], list)
+
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    token = contributor["access_token"]
+    me = call(client, token, "who_am_i")["structuredContent"]
+    assert me["role"] == "writer"
+    assert me["maintainer_authorized"] is False
+    names = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert not {"list_repair_delegations", "cancel_pr_action"} & names
+    denied = call(client, token, "list_repair_delegations", actor="chatgpt")
+    assert denied["isError"] is True
+    assert "active Owner" in denied["content"][0]["text"]
+    assert "structuredContent" not in denied
 
 
 def test_reader_cannot_write(client, github):

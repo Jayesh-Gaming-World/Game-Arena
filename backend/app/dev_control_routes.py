@@ -15,6 +15,7 @@ from app.dev_git_workflow import webhook_router as workflow_webhook_router
 from app.review_knowledge import router as review_knowledge_router
 from app.ci_queue import router as ci_queue_router
 from app.dev_agent_skillset import router as dev_agent_skillset_router
+from app.pr_repair_provenance import router as pr_repair_provenance_router
 from app.feedback_mcp import router as feedback_mcp_router
 from app.mcp_oauth import router as mcp_oauth_router
 from tools import feedback_router
@@ -35,3 +36,4 @@ def register_dev_control_routes(app: FastAPI) -> None:
     app.include_router(review_knowledge_router)
     app.include_router(ci_queue_router)
     app.include_router(dev_agent_skillset_router)
+    app.include_router(pr_repair_provenance_router)

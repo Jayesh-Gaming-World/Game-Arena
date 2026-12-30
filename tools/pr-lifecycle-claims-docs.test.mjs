@@ -160,7 +160,15 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   const server = read("backend/app/pr_lifecycle.py");
   const jobs = server.match(/^JOB_TYPES\s*=.*$/m);
   assert.ok(jobs, "server should define JOB_TYPES");
-  assert.match(server, /"address_ci_failures": \("mark_ready",\)/);
+  // Delegated exact-head pushes are stage-4 repair actions only. Keep the
+  // original owner mark-ready action and the other scopes strictly bounded.
+  assert.match(server, /^PUSH_REPAIR = "push_delegated_head"$/m);
+  assert.match(server, /"address_ci_failures": \("mark_ready", PUSH_REPAIR\),/);
+  assert.match(server, /"pr_review": \(\),/);
+  const cancel = server.match(/_tool\("cancel_pr_action",[\s\S]*?\n\s*\(\*PROOF, "action", "verified_not_applied"\)\)/);
+  assert.ok(cancel, "delegated push cancellation requires the existing fencing proof and verified outcome");
+  assert.match(cancel[0], /"action": _field\("string", const=PUSH_REPAIR\)/);
+  assert.match(cancel[0], /"verified_not_applied": _field\("boolean", const=True,/);
   assert.match(server, /"post_merge_verification": \("mark_fixed", "sync_fork", "close_feedback"\)/);
   for (const job of ["address_ci_failures", "post_merge_verification", "pr_review"]) {
     assert.ok(server.includes('= "' + job + '"'), "server should define job type " + job);

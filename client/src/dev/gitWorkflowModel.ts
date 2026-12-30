@@ -25,6 +25,8 @@ export interface WorkflowClaim {
   pr_number?: number;
   actor?: string | null;
   owner_login?: string | null;
+  executor_login?: string | null;
+  executor_actor?: string | null;
   job_type: string;
   worker_id: string | null;
   generation: number;
@@ -101,6 +103,8 @@ export interface WorkflowRow {
   pr_number: number | null;
   pr_state: string | null;
   pr_url: string | null;
+  /** null/absent when no current verified open PR is available. */
+  repair_delegation_enabled?: boolean | null;
   owner_login: string | null;
   actor: string | null;
   labels?: string[];
@@ -352,7 +356,7 @@ export function workflowRowKey(row: WorkflowRow) {
 function workflowRowSignature(row: WorkflowRow) {
   const claims = row.claims.map(claim => JSON.stringify([
     claim.pr_number ?? row.pr_number, claim.job_type, claim.actor ?? row.actor,
-    claim.owner_login ?? row.owner_login, claim.worker_id, claim.generation,
+    claim.owner_login ?? row.owner_login, claim.executor_login ?? null, claim.executor_actor ?? null, claim.worker_id, claim.generation,
     claim.head_sha, claim.status, claim.active_action,
     claim.action_started_generation, claim.action_retry_granted,
     claim.last_verified_action, Boolean(claim.completed_at),
@@ -362,7 +366,7 @@ function workflowRowSignature(row: WorkflowRow) {
   const preSig = pre ? [pre.summary_key, pre.summary_label, pre.author_phase ?? null, pre.pass_count,
     pre.ci?.passed ?? null, pre.ci?.failed ?? null, pre.ci?.total ?? null] : null;
   return JSON.stringify([row.feedback_status, row.stage, row.pr_number, row.pr_state,
-    row.owner_login, row.actor, claims, preSig]);
+    row.owner_login, row.actor, row.repair_delegation_enabled ?? null, claims, preSig]);
 }
 
 export function workflowRowChanged(previous: WorkflowRow, next: WorkflowRow) {
@@ -413,7 +417,7 @@ export function filterWorkflowRows(rows: readonly WorkflowRow[], filters: Workfl
     }
     // All claim-level filters must match the SAME claim, not different jobs.
     return row.claims.some((claim) =>
-      (!filters.actor || (claim.actor ?? row.actor) === filters.actor) &&
+      (!filters.actor || (claim.actor ?? row.actor) === filters.actor || claim.executor_actor === filters.actor) &&
       // A completed job has no worker because it is finished, not because it needs one.
       (!filters.worker || (claim.worker_id ?? (effectiveClaimState(claim, now) === "completed" ? "" : "unclaimed")) === filters.worker) &&
       (!filters.claim || effectiveClaimState(claim, now) === filters.claim));
@@ -665,7 +669,7 @@ export interface AgentLogEntry {
 const CI_AGENT = "CI Agent";
 
 function claimAgent(claim: WorkflowClaim, row: WorkflowRow) {
-  return ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor);
+  return claim.executor_login ? ownerActorLabel(claim.executor_login, claim.executor_actor) : ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor);
 }
 
 /** Recent agent steps for one row, newest first, from feedback timestamps, PR
