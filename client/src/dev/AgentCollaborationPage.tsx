@@ -2,6 +2,7 @@ export interface AgentCollaborationPageProps {
   apiBase: string;
   token: string;
   onBack: () => void;
+  onOpenManagement?: () => void;
   onClose: () => void;
 }
 

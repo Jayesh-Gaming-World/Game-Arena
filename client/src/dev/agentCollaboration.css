@@ -59,7 +59,20 @@
 .devac-check[data-pass="true"] { color: #a8f0c6; }
 .devac-empty { padding: 20px; text-align: center; color: var(--muted); }
 .devac-readonly { margin: 0 0 8px; }
+
+.devac-section-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.devac-manage-link { min-height: 44px; font-size: 12.5px; padding: 8px 13px; }
+.devac-blocked-row dd { color: #ffe0a3; }
+.devac-perm-matrix { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 9px; background: var(--field); overflow: hidden; }
+.devac-perm-row { display: grid; grid-template-columns: minmax(46px, 1fr) repeat(3, minmax(0, 1fr)); align-items: center; gap: 6px; padding: 7px 10px; font-size: 12px; }
+.devac-perm-row + .devac-perm-row { border-top: 1px solid var(--line); }
+.devac-perm-head { font-size: 11px; font-weight: 800; color: var(--muted); background: rgba(255, 226, 170, 0.05); }
+.devac-perm-name { font-weight: 700; color: var(--text); }
+.devac-perm-state { font-weight: 800; color: #ffc2be; }
+.devac-perm-state[data-allowed="true"], .devac-perm-state[data-effective="true"] { color: #a8f0c6; }
+
 @media (max-width: 640px) {
+  .devac-perm-row { grid-template-columns: minmax(60px, auto) repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; font-size: 11px; }
   .devac { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
   .devac-header { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .devac-header h1 { order: -1; grid-column: 1 / -1; font-size: 19px; }

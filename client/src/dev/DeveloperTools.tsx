@@ -252,7 +252,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
   if (tool === "agent-collaboration") {
     return (
       <Suspense fallback={null}>
-        <AgentCollaborationPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+        <AgentCollaborationPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onOpenManagement={() => setTool("agent-management")} onClose={onClose} />
       </Suspense>
     );
   }

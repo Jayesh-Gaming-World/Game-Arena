@@ -152,13 +152,20 @@ def test_ci_pause_limit_revision_and_audit(management_db):
 
 
 def test_new_a2a_claim_checks_management_but_active_claim_can_finish(management_db):
-    # Contributor's registration is capable of testing but configuration can
-    # deliberately withhold that role. Existing work uses its fenced proof.
+    # Contributor's registration is capable of testing; targeting while disabled
+    # is rejected, an already-assigned request stays visible with a blocked reason
+    # and cannot be claimed or renewed when revoked, while an existing fenced
+    # claim can still report progress and submit its result.
     agent_work.dispatch("register_agent",{**ACTOR,**CHECKS,"docker_access":True},CONTRIBUTOR)
-    configure(management_db,CONTRIBUTOR,roles=["build"],enabled=False)
+    target_id = management_db[CONTRIBUTOR.login]["agent_id"]
     request=agent_work.dispatch("create_agent_request",{**ACTOR,"title":"Validate branch","instructions":"Run isolated tests",
-                  "capability":"test","target_agent_id":management_db[CONTRIBUTOR.login]["agent_id"],
+                  "capability":"test","target_agent_id":target_id,
                   "idempotency_key":"policy-claim"},OWNER)["request"]
+    configure(management_db,CONTRIBUTOR,roles=["build"],enabled=False)
+    with pytest.raises(agent_work.AgentWorkError,match="effective Test capability"):
+        agent_work.dispatch("create_agent_request",{**ACTOR,"title":"New targeted work","instructions":"Should reject",
+                      "capability":"test","target_agent_id":target_id,
+                      "idempotency_key":"policy-target-denied"},OWNER)
     args={**ACTOR,"request_id":request["request_id"],"invocation_id":"policy-run"}
     with pytest.raises(agent_work.AgentWorkError,match="management policy"):
         agent_work.dispatch("claim_agent_request",args,CONTRIBUTOR)
@@ -166,6 +173,8 @@ def test_new_a2a_claim_checks_management_but_active_claim_can_finish(management_
     claim=agent_work.dispatch("claim_agent_request",args,CONTRIBUTOR)
     proof={**args,"generation":claim["generation"]}
     configure(management_db,CONTRIBUTOR,roles=[],enabled=False,revision=2)
+    with pytest.raises(agent_work.AgentWorkError,match="management policy"):
+        agent_work.dispatch("renew_agent_claim",proof,CONTRIBUTOR)
     result=agent_work.dispatch("update_agent_request",{**proof,"progress":"Isolated tests running"},CONTRIBUTOR)
     assert result["request"]["progress"]=="Isolated tests running"
     result=agent_work.dispatch("submit_agent_result",{**proof,"result":"Passed","outcome":"passed"},CONTRIBUTOR)

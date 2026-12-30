@@ -4,7 +4,8 @@ import { getAgentCollaboration } from "./agentCollaborationApi";
 import {
   AVAILABILITY_LABELS, CAPABILITY_LABELS, ENVIRONMENT_LABELS, PREFLIGHT_CHECKS,
   REQUEST_FILTERS, REQUEST_STATUS_LABELS, RESULT_LABELS,
-  agentLabel, formatAgentAge, formatAgentTime, hasExpiredLease, matchesRequestFilter,
+  agentCapabilityMatrix, agentEffectiveCapabilities, agentLabel,
+  formatAgentAge, formatAgentTime, hasExpiredLease, matchesRequestFilter, requestBlockedReason,
   type AgentCollaborationSnapshot, type AgentWorkRequest, type RegisteredAgent, type RequestFilter,
 } from "./agentCollaborationModel";
 import "./feedbacks.css";
@@ -14,6 +15,7 @@ interface AgentCollaborationPageProps {
   apiBase: string;
   token: string;
   onBack: () => void;
+  onOpenManagement?: () => void;
   onClose: () => void;
 }
 
@@ -28,6 +30,7 @@ function WorkCard({ work, agents, serverTime }: {
 }) {
   const label = (id: number) => agentLabel(agents.get(id), id);
   const expired = hasExpiredLease(work, serverTime);
+  const blockedReason = requestBlockedReason(work);
   return (
     <article className="devac-work-card" data-work-request={work.request_id}>
       <div className="devac-card-head">
@@ -36,6 +39,7 @@ function WorkCard({ work, agents, serverTime }: {
       </div>
       <div className="devac-chips">
         <span className="devac-kind">{CAPABILITY_LABELS[work.capability]}</span>
+        {blockedReason && <span className="devac-pill" data-tone="blocked">Blocked</span>}
         {work.feedback_id !== null && <span className="devac-kind">Feedback #{work.feedback_id}</span>}
         {work.pr_number !== null && <a className="devac-pr-link" href={`${PR_ROOT}${work.pr_number}`} target="_blank" rel="noopener noreferrer">PR #{work.pr_number} ↗</a>}
         {work.head_sha && <code className="devac-kind" title={work.head_sha}>Head {work.head_sha.slice(0, 7)}</code>}
@@ -44,6 +48,7 @@ function WorkCard({ work, agents, serverTime }: {
       <dl className="devac-request-meta">
         <div><dt>Requester</dt><dd>{label(work.requester_agent_id)}</dd></div>
         <div><dt>Target</dt><dd>{work.target_agent_id === null ? `Any qualified ${CAPABILITY_LABELS[work.capability]} agent` : label(work.target_agent_id)}</dd></div>
+        {blockedReason && <div className="devac-blocked-row" data-blocked-reason><dt>Blocked</dt><dd>{blockedReason}</dd></div>}
         {!expired && work.executor_agent_id !== null && <div><dt>Executor</dt><dd>{label(work.executor_agent_id)}</dd></div>}
         {(work.status === "in_progress" || expired) && <div><dt>Claim</dt><dd>{expired ? `Previous generation ${work.generation} expired — reconcile before retrying` : work.lease_expires_at ? `Generation ${work.generation} · expires ${formatAgentTime(work.lease_expires_at)}` : `Generation ${work.generation}`}</dd></div>}
       </dl>
@@ -65,6 +70,10 @@ function WorkCard({ work, agents, serverTime }: {
 }
 
 function RegistryCard({ agent, serverTime }: { agent: RegisteredAgent; serverTime: string }) {
+  const effective = agentEffectiveCapabilities(agent);
+  const matrix = agentCapabilityMatrix(agent);
+  const disabled = agent.enabled === false;
+  const revoked = agent.approved === false;
   return (
     <article className="devac-agent-card" data-agent-id={agent.agent_id}>
       <div className="devac-card-head">
@@ -74,9 +83,24 @@ function RegistryCard({ agent, serverTime }: { agent: RegisteredAgent; serverTim
         </div>
         <span className="devac-pill" data-tone={agent.availability}>{AVAILABILITY_LABELS[agent.availability]}</span>
       </div>
-      <div className="devac-chips" aria-label="Qualified capabilities">
-        {agent.capabilities.length === 0 ? <span className="devac-muted">No qualified capabilities</span> : agent.capabilities.map(cap => (
+      <div className="devac-chips" aria-label="Effective capabilities">
+        {revoked && <span className="devac-pill" data-tone="failed">Revoked</span>}
+        {!revoked && disabled && <span className="devac-pill" data-tone="warning">Disabled</span>}
+        {effective.length === 0 ? <span className="devac-muted">No effective capabilities</span> : effective.map(cap => (
           <span className="devac-pill" data-tone="available" key={cap}>{CAPABILITY_LABELS[cap]}</span>
+        ))}
+      </div>
+      <div className="devac-perm-matrix" aria-label="Effective capability permissions">
+        <div className="devac-perm-row devac-perm-head">
+          <span>Capability</span><span>Detected</span><span>Allowed</span><span>Effective</span>
+        </div>
+        {matrix.map(row => (
+          <div className="devac-perm-row" key={row.capability} data-capability-row={row.capability}>
+            <span className="devac-perm-name">{row.label}</span>
+            <span className="devac-check" data-pass={row.detected}>{row.detected ? "✓ Passed" : "× Failed"}</span>
+            <span className="devac-perm-state" data-allowed={row.allowed}>{row.allowedLabel}</span>
+            <span className="devac-perm-state" data-effective={row.effective}>{row.effective ? "Active" : "Blocked"}</span>
+          </div>
         ))}
       </div>
       <ul className="devac-preflight" aria-label="Preflight checks">
@@ -89,7 +113,7 @@ function RegistryCard({ agent, serverTime }: { agent: RegisteredAgent; serverTim
   );
 }
 
-export function AgentCollaborationPage({ apiBase, token, onBack, onClose }: AgentCollaborationPageProps) {
+export function AgentCollaborationPage({ apiBase, token, onBack, onOpenManagement, onClose }: AgentCollaborationPageProps) {
   const [view, setView] = useState<View>("requests");
   const [filter, setFilter] = useState<RequestFilter>("all");
   const [snapshot, setSnapshot] = useState<AgentCollaborationSnapshot | null>(null);
@@ -137,6 +161,7 @@ export function AgentCollaborationPage({ apiBase, token, onBack, onClose }: Agen
   const filteredRequests = requests.filter(work => matchesRequestFilter(work, filter));
   const registeredAgents = snapshot?.agents ?? [];
   const activeCount = registeredAgents.filter(agent => agent.availability !== "inactive").length;
+  const canOpenManagement = Boolean(snapshot?.can_manage_agents && onOpenManagement);
 
   return (
     <Modal visible animationType="none" transparent onRequestClose={onClose}>
@@ -184,14 +209,24 @@ export function AgentCollaborationPage({ apiBase, token, onBack, onClose }: Agen
             {!filteredRequests.length && <p className="devac-empty">{filter === "all" ? "No agent work requests yet." : "No work requests match this filter."}</p>}
           </section>
           <section className="devac-panel" role="tabpanel" id="devac-panel-agents" aria-labelledby="devac-tab-agents" hidden={view !== "agents"}>
-            <div className="devac-section-title"><h2>Registered Agents</h2><span className="devac-pill" data-tone="available">{activeCount} active</span></div>
+            <div className="devac-section-title">
+              <h2>Registered Agents</h2>
+              <div className="devac-section-actions">
+                <span className="devac-pill" data-tone="available">{activeCount} active</span>
+                {canOpenManagement && (
+                  <button type="button" className="devfb-btn devac-manage-link" data-open-agent-management onClick={onOpenManagement}>
+                    Manage permissions →
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="devac-agent-grid">
               {registeredAgents.map(agent => <RegistryCard key={agent.agent_id} agent={agent} serverTime={snapshot.server_time} />)}
             </div>
             {!registeredAgents.length && <p className="devac-empty">No agents have registered yet.</p>}
-            <p className="devac-muted">Capabilities are derived from reported preflight checks; they do not grant repository or maintainer permissions.</p>
+            <p className="devac-muted">Effective capabilities require both passed preflight checks and allowed permission in Agent Management; they do not grant repository or maintainer permissions.</p>
           </section>
-          <p className="devac-muted devac-readonly">Read-only view. Agents create, claim and update work through Feedback MCP.</p>
+          <p className="devac-muted devac-readonly">Read-only view. Edit capability permissions in Agent Management; agents create, claim and update work through Feedback MCP.</p>
         </>}
       </div>
     </Modal>
