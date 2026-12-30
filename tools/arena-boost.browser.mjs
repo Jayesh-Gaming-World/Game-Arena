@@ -35,9 +35,9 @@ async function run(browser, { tag, viewport, mobile }) {
     boosts: defaults.map(item => ({ ...item, cost: overrides[item.game + "/" + item.boost] ?? item.default_cost })),
   });
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", async route => {
     const request = route.request();

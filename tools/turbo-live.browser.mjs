@@ -29,8 +29,8 @@ async function player(browser, name, viewport, touch) {
     page.lastPoll = { at: new Date().toISOString().slice(11, 19), status: reply.status(), phase, seconds, waitingForLoad, cancelled, gone, left, rivalCar: !!rivalCar };
   });
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
-    localStorage.setItem("mini-basketball-name", "Racer");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-name", "Racer");
     localStorage.setItem("arena-continue-as-guest", "1");
     localStorage.setItem("arena_graphics_quality", "low");
   });
@@ -201,8 +201,8 @@ async function streakHud(browser, label, [viewport, touch]) {
   page.setDefaultTimeout(30000);
   page.on("pageerror", error => errors.push(label + ": " + error.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
-    localStorage.setItem("mini-basketball-name", "Racer");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-name", "Racer");
     localStorage.setItem("arena-continue-as-guest", "1");
     localStorage.setItem("arena_graphics_quality", "low");
   });

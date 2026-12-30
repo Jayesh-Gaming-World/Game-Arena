@@ -34,8 +34,8 @@ async function lobby(width, height, { lowGraphics = false, tableHttpFallback = f
   });
   await page.addInitScript((low) => {
     if (low) localStorage.setItem("arena_graphics_quality", "low");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
   }, lowGraphics);
   // Install the interception before the document captures the native WebSocket constructor.
   if (tableHttpFallback) await page.routeWebSocket("**/ws/club", socket => socket.close());

@@ -145,9 +145,9 @@ async function check(browser, { name, viewport, touch, account }) {
     });
   }
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ShopTester");
+    localStorage.setItem("Game-Arena-name", "ShopTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
   });
   const press = locator => touch ? locator.tap() : locator.click();

@@ -54,9 +54,9 @@ async function exercise({ name, viewport, touch, layoutOnly }) {
   await context.routeWebSocket("**/*", ws => ws.close());
   await page.route("**/*", route => routeRequest(route, catalog));
   await page.addInitScript(quality => {
-    localStorage.setItem("mini-basketball-name", "StoryTester");
+    localStorage.setItem("Game-Arena-name", "StoryTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", quality);
     // Fixed synthetic guest identity, not an existing account; preserves ownership across reloads.
     localStorage.setItem("arena-guest-id", "af4da7e5-db1f-4a83-9c11-23f1be829100");

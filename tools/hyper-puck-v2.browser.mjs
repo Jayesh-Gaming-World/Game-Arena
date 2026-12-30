@@ -61,9 +61,9 @@ async function newPage(browser, view, state) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", serve(state));
   return { context, page, errors };
@@ -116,7 +116,6 @@ try {
   for (const view of views.filter(v => v.name !== "small-phone")) {
     const state = { developer: true, statuses: {}, scores: [], reports: [] };
     const { context, page, errors } = await newPage(browser, view, state);
-    await page.addInitScript(() => localStorage.setItem("mini-basketball-session:https://arena.test", "dev-token"));
     await page.goto(site);
     await page.locator("#arena-tile-hyper-puck").waitFor({ state: "attached" });
     assert.equal(await page.locator("#arena-tile-hyper-puck-v2").count(), 0, "archived V2 is not in the lobby");

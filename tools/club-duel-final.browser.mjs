@@ -31,9 +31,9 @@ async function player(who, size) {
     }
   });
   await page.addInitScript((name) => {
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
-    localStorage.setItem("mini-basketball-name", name);
+    localStorage.setItem("Game-Arena-name", name);
   }, who);
   await page.goto(site.href, { waitUntil: "domcontentloaded" });
   return page;

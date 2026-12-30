@@ -14,7 +14,8 @@ GAME_SCORE_LIMITS.update({"bullseye": 250, "galaxy_blitz": 10_000_000, "turbo_ru
 CLUB_LIMITS = {"pool_masters": 2000, "spin_clash": 15000, "arrow_legends": 120, "mini_golf_paradise": 3600}
 GAME_SCORE_LIMITS.update(CLUB_LIMITS)
 
-# Older names some clients may send.
+# Older clients use the original Fast Hoops identifier for scores and leaderboards.
+# Game-Arena names the entire project and cannot identify a single leaderboard.
 GAME_ALIASES: dict[str, str] = {"strike": "strike_zone", "bowling": "strike_zone", "mini_basketball": "basketball"}
 
 

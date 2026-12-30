@@ -18,7 +18,7 @@ async function check(browser, game, slug, selector) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   try {
     await page.addInitScript(() => {
-      localStorage.setItem("mini-basketball-name", "ArenaTester");
+      localStorage.setItem("Game-Arena-name", "ArenaTester");
       localStorage.setItem("arena-continue-as-guest", "1");
     });
     await page.goto(site.origin, { waitUntil: "domcontentloaded" });

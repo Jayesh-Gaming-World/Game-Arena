@@ -65,9 +65,9 @@ async function play(browser, { name, viewport, touch }) {
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => { if (recordsPlay(request)) recordedPlays++; });
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
   });
   await page.route("**/*", serve);

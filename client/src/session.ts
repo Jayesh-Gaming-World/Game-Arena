@@ -2,9 +2,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { apiRequest } from "./api";
+import { COOKIE_CHOICE_KEY, LEGACY_WEB_SESSION, prepareStorage, SESSION_KEY } from "./storageKeys";
 
-const SESSION_KEY = "mini-basketball-session";
-const COOKIE_CHOICE_KEY = "mini-basketball-cookie-choice";
+export function prepareSession(): Promise<boolean> {
+  return prepareStorage(AsyncStorage, Platform.OS === "web" ? undefined : {
+    getItem: SecureStore.getItemAsync,
+    setItem: SecureStore.setItemAsync,
+    removeItem: SecureStore.deleteItemAsync,
+  });
+}
 
 // Whether the person agreed to cookies that remember their sign-in. null means they have not chosen yet.
 export type CookieChoice = "accepted" | "declined" | null;
@@ -60,45 +66,22 @@ export async function applyCookieChoice(apiBase: string, remember: boolean): Pro
 // cannot read. This marker means "signed in through the cookie" and is never sent as a token.
 export const COOKIE_SESSION = "cookie-session";
 
-async function readValue(): Promise<string | null> {
-  if (Platform.OS === "web") {
-    return AsyncStorage.getItem(SESSION_KEY);
-  }
-  return SecureStore.getItemAsync(SESSION_KEY);
-}
-
-async function writeValue(value: string | null): Promise<void> {
-  if (Platform.OS === "web") {
-    if (value === null) {
-      await AsyncStorage.removeItem(SESSION_KEY);
-      return;
-    }
-    await AsyncStorage.setItem(SESSION_KEY, value);
-    return;
-  }
-  if (value === null) {
-    await SecureStore.deleteItemAsync(SESSION_KEY);
-    return;
-  }
-  await SecureStore.setItemAsync(SESSION_KEY, value);
-}
-
 export async function loadSessionToken(apiBase = ""): Promise<string> {
   if (Platform.OS !== "web") {
-    return (await readValue()) ?? "";
+    return (await SecureStore.getItemAsync(SESSION_KEY)) ?? "";
   }
   // A session saved by an earlier version moves into the cookie once.
-  const legacy = await readValue();
+  const legacy = await AsyncStorage.getItem(LEGACY_WEB_SESSION);
   if (legacy) {
     try {
       await apiRequest(apiBase, "/api/auth/cookie", {
         method: "POST",
         headers: { Authorization: `Bearer ${legacy}`, ...(await cookieRememberHeaders()) },
       });
-      await writeValue(null);
+      await clearSessionToken();
       return COOKIE_SESSION;
     } catch {
-      await writeValue(null);
+      await clearSessionToken();
     }
   }
   // The cookie, if any, is checked by asking the server for the profile.
@@ -108,12 +91,16 @@ export async function loadSessionToken(apiBase = ""): Promise<string> {
 export async function saveSessionToken(token: string): Promise<void> {
   if (Platform.OS === "web") {
     // The server already set the cookie on login.
-    await writeValue(null);
+    await clearSessionToken();
     return;
   }
-  await writeValue(token);
+  await SecureStore.setItemAsync(SESSION_KEY, token);
 }
 
 export async function clearSessionToken(): Promise<void> {
-  await writeValue(null);
+  if (Platform.OS === "web") {
+    await AsyncStorage.removeItem(LEGACY_WEB_SESSION);
+    return;
+  }
+  await SecureStore.deleteItemAsync(SESSION_KEY);
 }

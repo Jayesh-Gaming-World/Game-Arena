@@ -294,9 +294,9 @@ async function exercise(browser, mobile) {
   let workflowDelay = 0;
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", async route => {
     const request = route.request();

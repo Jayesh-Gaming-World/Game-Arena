@@ -145,9 +145,9 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());

@@ -59,9 +59,9 @@ async function exercise(browser, mobile) {
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(tagStartupHeartbeats);
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "StartupTester");
+    localStorage.setItem("Game-Arena-name", "StartupTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await context.addCookies([{name: "mb_session", value: "startup-fixture", url: site, httpOnly: true}]);
   const cold = phase();

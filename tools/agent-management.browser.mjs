@@ -82,9 +82,9 @@ async function exercise(browser, viewport, mobile, label) {
   page.on("dialog", async dialog => { errors.push("Untrusted review executed a dialog"); await dialog.dismiss(); });
   try {
     await page.addInitScript(() => {
-      localStorage.setItem("mini-basketball-name", "ArenaTester");
+      localStorage.setItem("Game-Arena-name", "ArenaTester");
       localStorage.setItem("arena-continue-as-guest", "1");
-      localStorage.setItem("mini-basketball-cookie-choice", "declined");
+      localStorage.setItem("Game-Arena-cookie-choice", "declined");
     });
     await page.route("**/*", async route => {
       const request = route.request(); const url = new URL(request.url()); const path = url.pathname;

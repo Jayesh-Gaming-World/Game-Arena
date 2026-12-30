@@ -68,6 +68,21 @@ def test_create_score_and_leaderboard(client: TestClient) -> None:
     assert stats.json()["average_score"] == 8
 
 
+def test_legacy_fast_hoops_scores_stay_on_the_basketball_leaderboard(client: TestClient) -> None:
+    legacy = "mini_basketball"
+    response = client.post("/api/scores", json={
+        "game": legacy, "player_name": "Riley", "score": 4, "platform": "ios",
+        "shots_made": 4, "shots_taken": 10,
+    })
+    assert response.status_code == 201
+    assert response.json()["game"] == "basketball"
+    board = client.get("/api/leaderboard", params={"game": legacy})
+    assert board.status_code == 200
+    assert board.json() == client.get("/api/leaderboard?game=basketball").json()
+    assert board.json()[0]["score"] == 4
+    assert client.get("/api/leaderboard?game=Game-Arena").status_code == 422
+
+
 def test_accepts_android_and_ios(client: TestClient) -> None:
     for platform, name in (("android", "Casey"), ("ios", "Riley")):
         created = client.post(

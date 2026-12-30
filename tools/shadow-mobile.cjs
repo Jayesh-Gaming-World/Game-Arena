@@ -16,7 +16,7 @@ async function run() {
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' });
         await context.addInitScript(origin => {
             if (location.origin === origin) {
-                localStorage.setItem('mini-basketball-name', 'ArenaTester');
+                localStorage.setItem('Game-Arena-name', 'ArenaTester');
                 localStorage.setItem('arena-continue-as-guest', '1');
             }
         }, url);

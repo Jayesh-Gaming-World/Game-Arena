@@ -117,9 +117,9 @@ async function exercise(browser, mobile) {
   let stallCatalog = false;
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", async route => {
     const request = route.request();
@@ -729,7 +729,7 @@ async function exercise(browser, mobile) {
         writeFileSync("failure-" + name + "-cookies-after.png", afterGame);
         assert.fail("Cookie prompt changed after returning from a game");
       }
-      const savedChoice = () => page.evaluate(() => localStorage.getItem("mini-basketball-cookie-choice"));
+      const savedChoice = () => page.evaluate(() => localStorage.getItem("Game-Arena-cookie-choice"));
       assert.equal(await savedChoice(), "declined");
       await press(button("Accept cookies"));
       await visible(button("Cookie settings"));
@@ -853,9 +853,9 @@ async function checkWalletDock(browser, viewport, signedIn, balance, settingsOnl
   const press = target => mobile ? target.tap() : target.click();
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());

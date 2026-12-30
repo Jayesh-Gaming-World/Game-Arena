@@ -25,7 +25,7 @@ import {
 import Svg, { Path } from "react-native-svg";
 import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, feedbackSubmitErrorMessage, resolveApiBase } from "./src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
+import { finishSignOut } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { LazyArenaShop as ArenaShop } from "./src/shop/LazyArenaShop";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
@@ -77,6 +77,7 @@ import {
   COOKIE_SESSION,
   loadCookieChoice,
   loadSessionToken,
+  prepareSession,
   saveCookieChoice,
   saveSessionToken,
   type CookieChoice,
@@ -356,7 +357,7 @@ export default function App() {
     try {
       if (!signingOut) {
         setState("checking");
-        signingOut = (await AsyncStorage.getItem(PENDING_SIGN_OUT)) === "1";
+        signingOut = await prepareSession();
       }
       if (signingOut) {
         setState("pending");

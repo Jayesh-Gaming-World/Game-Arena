@@ -68,9 +68,9 @@ async function test(view) {
   await context.routeWebSocket("**/*", ws => ws.close());
   await page.route("**/*", routeRequest);
   await page.addInitScript(q => {
-    localStorage.setItem("mini-basketball-name", "HoopsIdleTester");
+    localStorage.setItem("Game-Arena-name", "HoopsIdleTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", q);
     window.qeHoopsDraws = 0;
     window.qeHoopsInputs = [];

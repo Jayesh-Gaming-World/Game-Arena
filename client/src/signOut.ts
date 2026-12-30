@@ -1,5 +1,6 @@
 // This flag contains no credentials. Native tokens stay in SecureStore until revocation.
-export const PENDING_SIGN_OUT = "mini-basketball-sign-out-pending";
+import { PENDING_SIGN_OUT } from "./storageKeys.ts";
+export { PENDING_SIGN_OUT };
 
 type Storage = {
   setItem(key: string, value: string): Promise<void>;

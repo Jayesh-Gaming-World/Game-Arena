@@ -10,6 +10,14 @@ import { promisify } from "node:util";
 const yaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml");
 const { app, db } = yaml.load(readFileSync(new URL("../docker-compose.yml", import.meta.url), "utf8")).services;
 
+test("new and existing databases use one name for initialization, readiness and app connections", () => {
+  const database = "${ARENA_POSTGRES_DB:-Game-Arena}";
+  assert.equal(db.environment.POSTGRES_DB, database);
+  const probe = db.healthcheck.test;
+  assert.equal(probe[probe.indexOf("-d") + 1], database);
+  assert.equal(app.environment.DATABASE_URL, `postgres://mini:mini@db:5432/${database}`);
+});
+
 test("Compose waits for Postgres to accept TCP connections before starting the app", () => {
   assert.equal(app.depends_on.db.condition, "service_healthy");
   assert.match(db.healthcheck.test.join(" "), /\bpg_isready\b.*-h 127\.0\.0\.1\b/);

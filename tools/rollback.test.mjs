@@ -71,7 +71,7 @@ for (const [repository, host] of sites) {
 }
 
 for (const [reason, modify] of Object.entries({
-  "previous fork name": f => f.env.GITHUB_REPOSITORY = "vsundramurthy/Mini-Basketball",
+  "wrong repository on the same account": f => f.env.GITHUB_REPOSITORY = "vsundramurthy/Game-Arena-Archive",
   "non-main branch": f => f.env.GITHUB_REF = "refs/heads/feature",
   "manual run": f => f.env.GITHUB_EVENT_NAME = "workflow_dispatch",
   "unlisted fork": f => f.env.GITHUB_REPOSITORY = "another-owner/Game-Arena",

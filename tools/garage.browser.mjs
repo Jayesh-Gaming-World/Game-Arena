@@ -84,9 +84,9 @@ async function check(browser, { name, viewport, touch }) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await page.route("**/*", serve(wallet));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "GarageTester");
+    localStorage.setItem("Game-Arena-name", "GarageTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
   });
   const press = locator => touch ? locator.tap() : locator.click();

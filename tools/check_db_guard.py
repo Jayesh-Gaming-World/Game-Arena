@@ -23,7 +23,7 @@ class DatabaseGuardTests(unittest.TestCase):
                         self.assertIn("disposable_database", [arg.arg for arg in node.args.args])
 
     def test_refuses_unsafe_targets(self):
-        for url in ("", LOCAL.replace("arena_test", "minibasketball"),
+        for url in ("", LOCAL.replace("arena_test", "Game-Arena"),
                     LOCAL.replace("127.0.0.1", "remote.example"),
                     LOCAL.replace("5432", "65536"), LOCAL + "?host=remote",
                     LOCAL + "?dbname=production", LOCAL + "\n"):

@@ -35,9 +35,9 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
   const errors = [];
   page.on("pageerror", error => errors.push(String(error)));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaGuest");
+    localStorage.setItem("Game-Arena-name", "ArenaGuest");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   if (signedIn) await context.addCookies([{ name: "mb_session", value: "account-info-fixture", url: site, httpOnly: true }]);
 

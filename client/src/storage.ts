@@ -1,8 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { NAME_KEY, API_KEY, SHOT_QUEUE_KEY } from "./storageKeys";
 
-const NAME_KEY = "mini-basketball-name";
 const GUEST_CHOICE_KEY = "arena-continue-as-guest";
-const API_KEY = "mini-basketball-api";
 
 export async function loadPreferences(): Promise<{ name: string; guestChosen: boolean; apiBase: string | null }> {
   const [name, apiBase, guestChoice] = await Promise.all([
@@ -31,8 +30,6 @@ export async function savePreferences(name: string, apiBase: string): Promise<vo
     AsyncStorage.setItem(API_KEY, apiBase),
   ]);
 }
-
-const SHOT_QUEUE_KEY = "mini-basketball-pending-shots";
 
 export async function loadPendingShots<T>(): Promise<T[]> {
   try {

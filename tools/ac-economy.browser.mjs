@@ -104,9 +104,9 @@ async function run(browser, { tag, viewport, mobile }) {
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce", serviceWorkers: "block" });
   await context.addCookies([{ name: "mb_session", value: "developer", url: site }]);
   await context.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   const page = await context.newPage();
   const errors = [], periods = [], taps = [], spends = [];

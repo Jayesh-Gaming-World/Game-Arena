@@ -22,8 +22,8 @@ async function player(width, height) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     // Record every loading gate that appears, even for a single frame.
     window.__loadingSeen = 0;
     new MutationObserver(() => {

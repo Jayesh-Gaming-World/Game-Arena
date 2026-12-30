@@ -100,9 +100,9 @@ async function open(browser, { viewport, touch }, saved, errors, slowPlayback = 
   page.setDefaultTimeout(30000);
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
   });
   if (slowPlayback === "turbo") await page.addInitScript(() => {

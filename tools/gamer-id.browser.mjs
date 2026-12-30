@@ -32,7 +32,7 @@ async function run(browser, { tag, viewport, mobile }) {
   };
   const saves = [];
   let generated = 0;
-  await page.addInitScript(() => localStorage.setItem("mini-basketball-cookie-choice", "declined"));
+  await page.addInitScript(() => localStorage.setItem("Game-Arena-cookie-choice", "declined"));
   await page.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());

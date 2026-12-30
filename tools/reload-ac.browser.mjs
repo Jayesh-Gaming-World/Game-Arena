@@ -32,9 +32,9 @@ async function run(browser, { tag, viewport, mobile, whitelisted }) {
     { user_id: 12, display_name: "Rim Rattler With A Long Name", email: "a.very.long.player.address.for.layout@example-domain.com", providers: ["facebook", "google"], balance: 0, is_self: false },
   ];
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
   });
   await page.route("**/*", async route => {
     const request = route.request();

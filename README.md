@@ -106,7 +106,7 @@ The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v
 
 ```bash
 npm install
-export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
+export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/Game-Arena
 npm start
 ```
 
@@ -130,7 +130,27 @@ Use Node 22.15+ for the web build. Both Docker and Vercel run `npm run build` to
 
 ## Docker
 
-If you renamed an existing checkout to `Game-Arena`, keep the original Compose project name in your local `.env` before rebuilding. For example, use `COMPOSE_PROJECT_NAME=mini-basketball` if that was the previous project name. This keeps Compose connected to the existing Postgres volume. New checkouts can use the default project name.
+New volumes start with a database named `Game-Arena`. Quote it as `"Game-Arena"` in SQL. Changing the Compose setting does not rename a database in an existing volume.
+
+**To keep using existing data**, set `COMPOSE_PROJECT_NAME` to the original project name and `ARENA_POSTGRES_DB` to the database name in that volume before starting Compose. Find the project prefix in `docker volume ls` before `_postgres-data`. With that project’s database running, list its databases with `docker compose exec db psql -U mini -d postgres -l`.
+
+**To migrate to a new volume**, stop writes to the original database and take a backup. Use a fresh Compose project such as `game-arena-migrated` and restore into its empty database. The following commands assume the original project and database variables above are set in the shell and the original database is running.
+
+```bash
+(
+  set -eu
+  backup=$(mktemp)
+  docker compose exec -T db pg_dump -U mini -Fc -d "${ARENA_POSTGRES_DB:?Set the original database name}" > "$backup"
+  echo "Backup saved at $backup"
+  export COMPOSE_PROJECT_NAME=game-arena-migrated ARENA_POSTGRES_DB=Game-Arena
+  docker compose up -d --wait db
+  docker compose exec -T db pg_restore -U mini --single-transaction -d Game-Arena < "$backup"
+)
+```
+
+After restoring, keep the original volume and backup. Export `COMPOSE_PROJECT_NAME=game-arena-migrated` and `ARENA_POSTGRES_DB=Game-Arena` in your shell for subsequent runs. Verify your saved scores and account data after starting the app.
+
+**Start the app** with the selected project and database.
 
 ```bash
 docker compose up -d --build --wait

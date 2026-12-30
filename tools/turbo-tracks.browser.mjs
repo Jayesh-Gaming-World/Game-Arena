@@ -64,9 +64,9 @@ async function checkView({ name, viewport, touch }) {
   await context.routeWebSocket("**/*", ws => ws.close());
   await page.route("**/*", routeRequest);
   await page.addInitScript(() => {
-    localStorage.setItem("mini-basketball-name", "TurboTrackTester");
+    localStorage.setItem("Game-Arena-name", "TurboTrackTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
     window.qeTrackDraws = 0;
     for (const Ctor of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {

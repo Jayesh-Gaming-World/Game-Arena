@@ -41,9 +41,9 @@ async function layout(browser, { name, width, height, touch, low = false, fallba
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(({ low, fallback }) => {
-    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("Game-Arena-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
-    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("Game-Arena-cookie-choice", "declined");
     if (low) localStorage.setItem("arena_graphics_quality", "low");
     if (fallback) Object.defineProperty(window, "IntersectionObserver", { value: undefined });
   }, { low, fallback });
