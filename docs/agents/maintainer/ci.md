@@ -47,6 +47,8 @@ posted by the GitHub App `game-arena-grok-bot[bot]`. In distributed enforcement
 mode the verdict comes from the fenced MCP review protocol below. Neither
 an App approval nor a distributed approval counts as the human maintainer
 approval that rule-file changes need. Maintainers must not give agents tokens
+
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 that can submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
@@ -102,6 +104,8 @@ choose their own actor names freely.
 
 - **Gatekeeping:** Closes PRs from non-approved contributors.
 - **Actor labels:** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or malformed. Contributors choose their own actor name: CI Agent applies `actor:<name>` exactly as written in the PR's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not check the name against [owners.yml](../owners.yml). Ownership identity is the GitHub login. The maintainer agents on a maintainer account (CI Agent, Code Review Agent and Build Agent) all use that account's single agreed actor: on the owner account that actor is `grok-bot`, so its Lifecycle-Owner is `Lifecycle-Owner: <owner login> (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the owner account, or one whose Lifecycle-Owner names that account, uses any other actor. Labelling never triggers, reruns or cancels CI.
+
+**Stale Rules line on any open PR.** An authorized CI Agent may replace an existing, well-formed but outdated `Rules: <sha>` line in the description of any open pull request, including a pull request owned by another owner, whether it is a draft or ready for review, with the current rules commit on `main` (`node tools/rules-sha.mjs`). It changes nothing else in the description, pushes no commit, and does not change the `Lifecycle-Owner` or ownership. A missing or malformed Rules line is left to the Lifecycle-Owner. This description-only edit does not make the CI Agent a repair delegate and does not disqualify it from reviewing or merging that pull request; every other review and merge gate is unchanged.
 - **CI runs:** The CI admission label and gate are removed
   (feedback #402). Ready (non-draft) pull requests run CI on open, push and
   ready-for-review; draft pull requests run no CI. No label event starts CI,
@@ -159,6 +163,7 @@ action and report why. Do not create new schedules.
 - **`shadow_only` (default):** CI requests the App review; the Code Review
   Agent uses the existing `pr_review` lifecycle claim. CI checks the
   current-head registered App verdict.
+  In `shadow_only` mode, an eligible independent human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head is also an accepted code review verdict alongside the registered App verdict; if either source requests changes on that head, changes win (feedback #407). `distributed_enforced` behavior is unchanged.
   Experimental MCP verdicts are independent observations only; they neither
   satisfy Review approval nor trigger merges or send-backs.
 - **`distributed_enforced` (opt-in):** Do not use App verdicts or the App
