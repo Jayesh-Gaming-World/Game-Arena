@@ -20,7 +20,8 @@ export const BROWSER_SUITES = [
   suite("Account Info UI", 98, [command("account-info")]),
   suite("Active Players UI", 120, [command("active-players")]),
   suite("Git Workflow UI", 165, [command("git-workflow")]),
-  suite("Test Suites UI", 120, [command("test-suites")]),
+  // test-suites also runs the Bot Actions browser checks (Feedback #299), keeping the documented command unchanged.
+  suite("Test Suites UI", 150, [command("test-suites")]),
   suite("Agent Communication UI", 120, [command("agent-communication")]),
   suite("Arena Shop UI", 122, [command("shop")], 15),
   suite("Fast Hoops UI", 134, [command("fast-hoops")]),
@@ -47,6 +48,12 @@ export const BROWSER_SUITES = [
 // avoids scheduling the long tests at the end of a full-matrix run.
 export const LOBBY_MATRIX = BROWSER_SUITES.map(({ commands, ...entry }) => entry)
   .sort((a, b) => b.seconds - a.seconds || a.check.localeCompare(b.check));
+
+// Browser scripts launched by another browser script. The documented parent
+// command runs them sequentially.
+export const NESTED_BROWSER_SCRIPTS = {
+  "tools/test-suites.browser.mjs": ["tools/bot-actions.browser.mjs"],
+};
 
 export function browserCommands(check) {
   const entry = BROWSER_SUITES.find(candidate => candidate.check === check);

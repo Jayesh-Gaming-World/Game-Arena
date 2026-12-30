@@ -171,7 +171,7 @@ export const SUITE_DEFINITIONS = [
     workflow_name: "Browser tests",
     description: "Playwright verification for the Developer Test Suites dashboard on desktop, mobile, and landscape.",
     kind: "browser",
-    files: ["tools/test-suites.browser.mjs"],
+    files: ["tools/test-suites.browser.mjs", "tools/bot-actions.browser.mjs"],
   },
   {
     suite_name: "Agent Communication UI",
