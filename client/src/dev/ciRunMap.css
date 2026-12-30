@@ -80,6 +80,10 @@ button.devcrm-queue-button:hover { border-color: var(--line-strong); }
 .devcrm-chevron { color: #ffd98a; font-size: 20px; }
 .devcrm-detail-subtitle { min-width: 0; overflow-wrap: anywhere; }
 .devcrm-run + .devcrm-run { margin-top: 18px; }
+@media (min-width: 761px) {
+  .devcrm-queue-static { grid-template-columns: 64px minmax(0, 1fr) minmax(0, 200px) 70px minmax(0, 170px) 56px; }
+  .devcrm-queue-static .devcrm-link { white-space: nowrap; justify-self: end; }
+}
 @media (max-width: 760px) {
   .devcrm-queue-button { grid-template-columns: 56px minmax(0, 1fr) auto; grid-template-areas: "num title chev" "num owner sha" "num state state"; row-gap: 2px; }
   .devcrm-pr-number { grid-area: num; }
@@ -87,7 +91,7 @@ button.devcrm-queue-button:hover { border-color: var(--line-strong); }
   .devcrm-owner { grid-area: owner; }
   .devcrm-queue-button .devcrm-sha { grid-area: sha; justify-self: end; }
   .devcrm-row-state { grid-area: state; }
-  .devcrm-chevron { grid-area: chev; }
+  .devcrm-chevron, .devcrm-queue-static .devcrm-link { grid-area: chev; }
 }
 /* Phone and short landscape: the shared heading shrinks buttons to 40px, which
    clips the back label over the title. Keep the back button as wide as its label. */

@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1645,
+  "total_tests": 1646,
   "suites": [
     {
       "suite_name": "security",
@@ -5214,7 +5214,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 878,
+      "test_count": 879,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7293,56 +7293,64 @@
           "test_name": "durations read like GitHub's run graph",
           "description": "Durations read like GitHub's run graph.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 10,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L10"
+          "line_number": 11,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L11"
         },
         {
           "test_id": "tools/ci-pipeline-model.test.mjs::polling stays within 15 to 30 seconds",
           "test_name": "polling stays within 15 to 30 seconds",
           "description": "Polling stays within 15 to 30 seconds.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 18,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L18"
+          "line_number": 19,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L19"
         },
         {
           "test_id": "tools/ci-pipeline-model.test.mjs::status filter treats pending as waiting and cancelled as failed",
           "test_name": "status filter treats pending as waiting and cancelled as failed",
           "description": "Status filter treats pending as waiting and cancelled as failed.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 23,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L23"
+          "line_number": 24,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L24"
         },
         {
           "test_id": "tools/ci-pipeline-model.test.mjs::matrix cards show completed over total",
           "test_name": "matrix cards show completed over total",
           "description": "Matrix cards show completed over total.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 32,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L32"
+          "line_number": 33,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L33"
         },
         {
           "test_id": "tools/ci-pipeline-model.test.mjs::links are limited to https github.com and SHAs are shortened",
           "test_name": "links are limited to https github.com and SHAs are shortened",
           "description": "Links are limited to https github.com and SHAs are shortened.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 37,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L37"
+          "line_number": 38,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L38"
         },
         {
           "test_id": "tools/ci-pipeline-model.test.mjs::layout puts columns left to right and grows an expanded matrix",
           "test_name": "layout puts columns left to right and grows an expanded matrix",
           "description": "Layout puts columns left to right and grows an expanded matrix.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 44,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L44"
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L45"
         },
         {
           "test_id": "tools/ci-pipeline-model.test.mjs::queue groups keep admitted first and only admitted rows open the run view",
           "test_name": "queue groups keep admitted first and only admitted rows open the run view",
           "description": "Queue groups keep admitted first and only admitted rows open the run view.",
           "file_path": "tools/ci-pipeline-model.test.mjs",
-          "line_number": 59,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L59"
+          "line_number": 60,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L60"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::desktop queue reserves enough width for every GitHub link",
+          "test_name": "desktop queue reserves enough width for every GitHub link",
+          "description": "Desktop queue reserves enough width for every GitHub link.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 72,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L72"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",

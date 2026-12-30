@@ -1,6 +1,7 @@
 // Developer > CI Pipeline: front-end model helpers for the queue and the run graph.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   CI_RUN_MAP_POLL_MS, STATE_FILTERS, edgePath, formatDuration, layoutCards, matrixProgressLabel, matchesFilter,
   nodeMatchesFilter, safeGithubUrl, shortSha,
@@ -66,4 +67,15 @@ test("queue groups keep admitted first and only admitted rows open the run view"
   assert.equal(canOpenRun({ admitted: true }), true);
   assert.equal(canOpenRun({ admitted: false }), false);
   assert.equal(ownerLabel(null), "Unknown owner");
+});
+
+test("desktop queue reserves enough width for every GitHub link", () => {
+  const css = readFileSync(new URL("../client/src/dev/ciRunMap.css", import.meta.url), "utf8");
+  const desktop = css.match(/@media \(min-width: 761px\) \{([\s\S]*?)\n\}/);
+  assert.ok(desktop, "desktop queue layout is defined");
+  const columns = desktop[1].match(/\.devcrm-queue-static \{ grid-template-columns: ([^;]+); \}/);
+  assert.ok(columns);
+  const last = columns[1].trim().match(/(\d+)px$/);
+  assert.ok(last && Number(last[1]) >= 52, "the final column must fit the GitHub link");
+  assert.match(css, /\.devcrm-chevron, \.devcrm-queue-static \.devcrm-link \{ grid-area: chev; \}/);
 });
