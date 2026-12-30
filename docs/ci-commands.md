@@ -2,6 +2,23 @@
 
 This file is not a rule file. Any agent, including Build Agent and contributor agents, may add rows and commands here when adding or changing browser tests. CI rules and policy remain in [docs/ci.md](ci.md).
 
+The browser suites in `.github/workflows/browser-tests.yml` run nightly or
+on manual dispatch. See [Browser tests run separately](ci.md#browser-tests-run-separately).
+
+## Run the browser tests manually
+
+From a checkout with GitHub CLI access:
+
+```sh
+gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena
+# Test another branch, tag or commit:
+gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena -f ref=<branch-tag-or-commit>
+gh run list --repo Jayesh-Gaming-World/Game-Arena --workflow browser-tests.yml
+```
+
+Without `ref`, the run tests the branch selected for the dispatch (the default
+branch unless another is chosen). The optional `ref` input overrides it.
+
 ## Run locally
 
 Use Node 22.15 or newer in a disposable checkout. The export replaces the

@@ -96,14 +96,21 @@ for (const [name, pages, asset] of [
 
 test("enables the readiness wait only for the main production-alias step", () => {
   const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-  const workflow = read(".github/workflows/lobby-smoke.yml");
+  const workflow = read(".github/workflows/browser-tests.yml");
   const start = workflow.indexOf("      - name: Check the deployed production alias");
-  const end = workflow.indexOf("      - name: Restore verified previous deployment after three startup failures");
+  const end = workflow.indexOf("      - name: Notify grok-bot of CI failure", start);
   assert.ok(start >= 0 && end > start);
   const step = workflow.slice(start, end);
-  assert.match(step, /if: github.event_name != 'pull_request'/);
+  // Feedback #371: runs only when the tested revision is main itself.
+  assert.match(step, /if: needs\.resolve-ref\.outputs\.is_main == 'true'/);
   assert.ok(step.includes('node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html'));
   assert.equal(workflow.split("--wait-for-production-html").length - 1, 1);
+  const lobby = read(".github/workflows/lobby-smoke.yml");
+  const productionStart = lobby.indexOf("      - name: Check the deployed production alias");
+  const productionEnd = lobby.indexOf("      - name: Restore verified previous deployment after three startup failures", productionStart);
+  assert.ok(productionStart >= 0 && productionEnd > productionStart);
+  assert.ok(lobby.slice(productionStart, productionEnd).includes('node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html'));
+  assert.equal(lobby.split("--wait-for-production-html").length - 1, 1);
   assert.ok(read("tools/rollback.mjs").includes('["tools/lobby-smoke.mjs", "https://" + host + "/", revision]'));
   const smoke = read("tools/lobby-smoke.mjs");
   assert.match(smoke, /if \(process\.argv\[4\] === "--wait-for-production-html"\) \{\s*await waitForProductionHtml\(url, buildId\);/);

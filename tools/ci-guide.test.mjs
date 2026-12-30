@@ -6,7 +6,7 @@ import { LOBBY_MATRIX } from "./ci-affected-checks.mjs";
 import { browserCommands } from "./ci-browser-suites.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-const workflows = [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml"];
+const workflows = [".github/workflows/browser-tests.yml", ".github/workflows/multiplayer-browser.yml"];
 const guide = read("docs/ci-commands.md");
 
 for (const workflow of workflows) {
@@ -60,4 +60,18 @@ test("docs/ci-commands.md is open to contributors and linked from docs/ci.md", a
   assert.deepEqual(result.protectedChanges, []);
   assert.equal(result.ok, true, result.errors.join("\n"));
   assert.ok(read("docs/ci.md").includes("](ci-commands.md)"));
+});
+
+test("docs/ci-commands.md documents manual browser test dispatch", () => {
+  for (const command of [
+    "gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena\n",
+    "gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena -f ref=<branch-tag-or-commit>\n",
+    "gh run list --repo Jayesh-Gaming-World/Game-Arena --workflow browser-tests.yml\n",
+  ]) {
+    assert.ok(guide.includes(command), "Missing dispatch command: " + command.trim());
+  }
+  const policy = read("docs/ci.md");
+  assert.ok(policy.includes("](ci-commands.md#run-the-browser-tests-manually)"));
+  assert.ok(!policy.includes("gh workflow run browser-tests.yml"));
+  assert.ok(policy.includes("It runs on a nightly schedule at 10:00 UTC and on manual dispatch."));
 });
