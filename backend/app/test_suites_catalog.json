@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1776,
+  "total_tests": 1763,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 675,
+      "test_count": 662,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -2739,152 +2739,152 @@
           "test_name": "test_actor_slug_normalization",
           "description": "Verifies actor slug normalization. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 31,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L31"
+          "line_number": 30,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L30"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_columns_are_nullable_and_idempotent",
           "test_name": "test_columns_are_nullable_and_idempotent",
           "description": "Verifies columns are nullable and idempotent. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 41,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L41"
+          "line_number": 40,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L40"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_create_feedback_requires_and_normalizes_reporter_actor",
           "test_name": "test_create_feedback_requires_and_normalizes_reporter_actor",
           "description": "Verifies create feedback requires and normalizes reporter actor. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 59,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L59"
+          "line_number": 58,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L58"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_browser_feedback_records_human_reporter_actor",
           "test_name": "test_browser_feedback_records_human_reporter_actor",
           "description": "Verifies browser feedback records human reporter actor. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 81,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L81"
+          "line_number": 80,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L80"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_triage_in_progress_requires_fixer_actor_unless_already_set",
           "test_name": "test_triage_in_progress_requires_fixer_actor_unless_already_set",
           "description": "Verifies triage in progress requires fixer actor unless already set. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 100,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L100"
+          "line_number": 99,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L99"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_triage_can_backfill_reporter_actor",
           "test_name": "test_triage_can_backfill_reporter_actor",
           "description": "Verifies triage can backfill reporter actor. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 126,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L126"
+          "line_number": 125,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L125"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_only_triage_fixer_actor_schema_accepts_null_and_blank",
           "test_name": "test_only_triage_fixer_actor_schema_accepts_null_and_blank",
           "description": "Verifies only triage fixer actor schema accepts null and blank. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 138,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L138"
+          "line_number": 137,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L137"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_triage_explicitly_clears_fixer_actor_and_leaves_fixer",
           "test_name": "test_triage_explicitly_clears_fixer_actor_and_leaves_fixer",
           "description": "Verifies triage explicitly clears fixer actor and leaves fixer. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 151,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L151"
+          "line_number": 150,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L150"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_triage_clears_actor_with_fixer_unless_explicit_override",
           "test_name": "test_triage_clears_actor_with_fixer_unless_explicit_override",
           "description": "Verifies triage clears actor with fixer unless explicit override. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 164,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L164"
+          "line_number": 163,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L163"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_triage_reporter_actor_still_cannot_be_cleared_or_invalid",
           "test_name": "test_triage_reporter_actor_still_cannot_be_cleared_or_invalid",
           "description": "Verifies triage reporter actor still cannot be cleared or invalid. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 186,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L186"
+          "line_number": 185,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L185"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_triage_fixer_actor_still_rejects_invalid_nonblank_values",
           "test_name": "test_triage_fixer_actor_still_rejects_invalid_nonblank_values",
           "description": "Verifies triage fixer actor still rejects invalid nonblank values. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 194,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L194"
+          "line_number": 193,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L193"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_mcp_required_actor_cannot_be_cleared_during_status_transition",
           "test_name": "test_mcp_required_actor_cannot_be_cleared_during_status_transition",
           "description": "Verifies mcp required actor cannot be cleared during status transition. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 207,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L207"
+          "line_number": 206,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L206"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_explicit_actor_keeps_mcp_required_actor_when_clearing_fixer",
           "test_name": "test_explicit_actor_keeps_mcp_required_actor_when_clearing_fixer",
           "description": "Verifies explicit actor keeps mcp required actor when clearing fixer. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 226,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L226"
+          "line_number": 225,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L225"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_status_transition_rechecks_actor_after_stale_preflight",
           "test_name": "test_status_transition_rechecks_actor_after_stale_preflight",
           "description": "Verifies status transition rechecks actor after stale preflight. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 240,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L240"
+          "line_number": 239,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L239"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_metadata_only_actor_clear_does_not_reopen_closed_feedback",
           "test_name": "test_metadata_only_actor_clear_does_not_reopen_closed_feedback",
           "description": "Verifies metadata only actor clear does not reopen closed feedback. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 257,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L257"
+          "line_number": 256,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L256"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_reviewer_triage_clears_actor_with_fixer",
           "test_name": "test_reviewer_triage_clears_actor_with_fixer",
           "description": "Verifies reviewer triage clears actor with fixer. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 268,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L268"
+          "line_number": 267,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L267"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_close_preserves_existing_fixer_actor_or_requires_it",
           "test_name": "test_close_preserves_existing_fixer_actor_or_requires_it",
           "description": "Verifies close preserves existing fixer actor or requires it. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 284,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L284"
+          "line_number": 283,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L283"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_list_feedback_filters_by_actor_slugs",
           "test_name": "test_list_feedback_filters_by_actor_slugs",
           "description": "Verifies list feedback filters by actor slugs. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 304,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L304"
+          "line_number": 303,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L303"
         },
         {
           "test_id": "backend/tests/test_feedback_actors.py::test_historical_rows_stay_null",
           "test_name": "test_historical_rows_stay_null",
           "description": "Verifies historical rows stay null. (feedback actors)",
           "file_path": "backend/tests/test_feedback_actors.py",
-          "line_number": 328,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L328"
+          "line_number": 327,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_actors.py#L327"
         },
         {
           "test_id": "backend/tests/test_feedback_fixer.py::test_new_reports_have_no_fixer",
@@ -3309,78 +3309,6 @@
           "file_path": "backend/tests/test_feedback_mcp.py",
           "line_number": 801,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L801"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_owner_rejects_other_actors_on_every_tool",
-          "test_name": "test_owner_rejects_other_actors_on_every_tool",
-          "description": "Verifies owner rejects other actors on every tool. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 89,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L89"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_allowed_actors_succeed_on_every_tool",
-          "test_name": "test_allowed_actors_succeed_on_every_tool",
-          "description": "Verifies allowed actors succeed on every tool. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 109,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L109"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_exact_error_and_authenticated_identity",
-          "test_name": "test_exact_error_and_authenticated_identity",
-          "description": "Verifies exact error and authenticated identity. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 127,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L127"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_omitted_actors_filters_and_clearing_keep_existing_behavior",
-          "test_name": "test_omitted_actors_filters_and_clearing_keep_existing_behavior",
-          "description": "Verifies omitted actors filters and clearing keep existing behavior. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 146,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L146"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_invalid_actor_values_tell_owner_to_use_required_actor",
-          "test_name": "test_invalid_actor_values_tell_owner_to_use_required_actor",
-          "description": "Verifies invalid actor values tell owner to use required actor. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 161,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L161"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_every_pr_lifecycle_tool_is_covered",
-          "test_name": "test_every_pr_lifecycle_tool_is_covered",
-          "description": "Verifies every pr lifecycle tool is covered. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 171,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L171"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_login_matching_is_case_insensitive",
-          "test_name": "test_login_matching_is_case_insensitive",
-          "description": "Verifies login matching is case insensitive. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 176,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L176"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_owner_record_review_learning_requires_grok_bot",
-          "test_name": "test_owner_record_review_learning_requires_grok_bot",
-          "description": "Verifies owner record review learning requires grok bot. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 199,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L199"
-        },
-        {
-          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_owner_ask_maintainer_requires_grok_bot",
-          "test_name": "test_owner_ask_maintainer_requires_grok_bot",
-          "description": "Verifies owner ask maintainer requires grok bot. (feedback mcp actor enforcement)",
-          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
-          "line_number": 224,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L224"
         },
         {
           "test_id": "backend/tests/test_feedback_provider.py::test_signed_in_report_is_tagged_once_from_the_session",
@@ -4829,38 +4757,6 @@
           "file_path": "backend/tests/test_pr_lifecycle.py",
           "line_number": 646,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L646"
-        },
-        {
-          "test_id": "backend/tests/test_pr_lifecycle_actor_migration.py::test_startup_migration_counts_scope_and_idempotency",
-          "test_name": "test_startup_migration_counts_scope_and_idempotency",
-          "description": "Verifies startup migration counts scope and idempotency. (pr lifecycle actor migration)",
-          "file_path": "backend/tests/test_pr_lifecycle_actor_migration.py",
-          "line_number": 56,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle_actor_migration.py#L56"
-        },
-        {
-          "test_id": "backend/tests/test_pr_lifecycle_actor_migration.py::test_migration_with_no_matching_claims_records_zero",
-          "test_name": "test_migration_with_no_matching_claims_records_zero",
-          "description": "Verifies migration with no matching claims records zero. (pr lifecycle actor migration)",
-          "file_path": "backend/tests/test_pr_lifecycle_actor_migration.py",
-          "line_number": 114,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle_actor_migration.py#L114"
-        },
-        {
-          "test_id": "backend/tests/test_pr_lifecycle_actor_migration.py::test_concurrent_initializations_apply_migration_once",
-          "test_name": "test_concurrent_initializations_apply_migration_once",
-          "description": "Verifies concurrent initializations apply migration once. (pr lifecycle actor migration)",
-          "file_path": "backend/tests/test_pr_lifecycle_actor_migration.py",
-          "line_number": 127,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle_actor_migration.py#L127"
-        },
-        {
-          "test_id": "backend/tests/test_pr_lifecycle_actor_migration.py::test_developer_endpoint_returns_saved_migration_counts",
-          "test_name": "test_developer_endpoint_returns_saved_migration_counts",
-          "description": "Verifies developer endpoint returns saved migration counts. (pr lifecycle actor migration)",
-          "file_path": "backend/tests/test_pr_lifecycle_actor_migration.py",
-          "line_number": 141,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle_actor_migration.py#L141"
         },
         {
           "test_id": "backend/tests/test_pr_review_lifecycle.py::test_review_rounds_track_generation_and_send_backs",
