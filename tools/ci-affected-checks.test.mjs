@@ -319,6 +319,33 @@ test("a single backend module runs its own backend tests, not all of them", () =
 
 });
 
+test("shared fixture documentation does not select every backend test", () => {
+  const root = mkdtempSync(join(tmpdir(), "ci-fixture-docs-"));
+  try {
+    mkdirSync(join(root, "backend/app"), { recursive: true });
+    mkdirSync(join(root, "backend/tests"), { recursive: true });
+    const write = (name, text) => writeFileSync(join(root, "backend", name), text);
+    write("app/__init__.py", "");
+    write("app/garage.py", "VALUE = 1\n");
+    write("tests/test_garage.py", "from app import garage\n");
+    write("tests/test_unrelated.py", "def test_unrelated():\n    pass\n");
+    const fixture = 'backend/tests/conftest.py';
+    const docs = '"""Documentation about garage."""\n# garage\ndef fixture():\n    """Another mention of garage."""\n    return 1\n';
+    writeFileSync(join(root, fixture), docs);
+    assert.deepEqual(backendTestsForPaths(["backend/app/garage.py"], pathToFileURL(root + "/")), ["backend/tests/test_garage.py"]);
+
+    for (const code of ['from app import garage\n', 'MODULE = "garage"\n']) {
+      writeFileSync(join(root, fixture), docs + code);
+      assert.deepEqual(backendTestsForPaths(["backend/app/garage.py"], pathToFileURL(root + "/")), [
+        "backend/tests/test_garage.py",
+        "backend/tests/test_unrelated.py",
+      ]);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("shared backend code runs every backend test", () => {
   for (const file of ["backend/app/main.py", "backend/app/db.py", "backend/app/auth.py", "backend/tests/conftest.py", "backend/requirements.txt"]) {
     assert.equal(gate([file]).backend, "all", file);

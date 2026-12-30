@@ -7,7 +7,9 @@ by the JS planner, not by hiding imports here.
 from __future__ import annotations
 
 import ast
+import io
 import json
+import tokenize
 from pathlib import Path
 import sys
 
@@ -17,6 +19,42 @@ def module_name(path: Path, root: Path) -> str:
     if parts[-1] == "__init__":
         parts.pop()
     return ".".join(parts)
+
+
+def conftest_code(source: str, tree: ast.Module) -> str:
+    """Return shared fixture code without comments or docstrings.
+
+    Prose in a global fixture file must not make every backend test depend on
+    an unrelated module. Actual imports and executable text remain indexed.
+    """
+    doc_lines: set[int] = set()
+    lines = source.splitlines(keepends=True)
+    owners = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    for node in ast.walk(tree):
+        if isinstance(node, owners) and node.body:
+            first = node.body[0]
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                # Only remove docstrings occupying their own complete lines.
+                start, end = first.lineno - 1, (first.end_lineno or first.lineno) - 1
+                before = lines[start].encode("utf-8")[: first.col_offset].decode("utf-8")
+                after = lines[end].encode("utf-8")[first.end_col_offset or 0 :].decode("utf-8")
+                if not before.strip() and not after.strip():
+                    doc_lines.update(range(start + 1, end + 2))
+
+    result = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            continue
+        if token.start[0] in doc_lines:
+            continue
+        result.append(token.string)
+        if token.type in (tokenize.STRING, tokenize.NAME, tokenize.NUMBER):
+            result.append(" ")
+    return "".join(result)
 
 
 def build_index(root: Path) -> dict:
@@ -147,7 +185,10 @@ def build_index(root: Path) -> dict:
                 else:
                     unresolved = True
         imports.discard(name)
-        return {"path": rel, "imports": sorted(imports), "routes": sorted(routes), "unresolved": unresolved}
+        result = {"path": rel, "imports": sorted(imports), "routes": sorted(routes), "unresolved": unresolved}
+        if path.name == "conftest.py" and rel.startswith("backend/tests/"):
+            result["fixture_code"] = conftest_code(source, tree)
+        return result
 
     return {name: describe(path, name) for name, path in sorted(all_modules.items())}
 

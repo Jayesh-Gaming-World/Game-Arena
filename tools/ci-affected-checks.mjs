@@ -521,7 +521,9 @@ function backendTestsForModules(modules, index, dependents, root = repoRoot) {
   // imports (including test/helper imports), and routes composed from literals.
   for (const [name, meta] of Object.entries(index)) {
     if (isAppModule(meta)) continue;
-    const text = readFileSync(new URL(meta.path, root), "utf8");
+    const text = typeof meta.fixture_code === "string"
+      ? meta.fixture_code
+      : readFileSync(new URL(meta.path, root), "utf8");
     const legacyImports = moduleImports(text);
     for (const m of appNames) {
       const leaf = m.split(".").pop();
