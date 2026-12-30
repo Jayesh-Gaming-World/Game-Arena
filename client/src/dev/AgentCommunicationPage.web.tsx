@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Modal } from "react-native";
 import { getAgentCommunication } from "./agentCommunicationApi";
 import {
   formatTimestamp,
@@ -440,6 +440,9 @@ export function AgentCommunicationPage({
     </div>
   );
 
-  if (typeof document === "undefined") return content;
-  return createPortal(content, document.body);
+  return (
+    <Modal visible animationType="none" transparent onRequestClose={onClose}>
+      {content}
+    </Modal>
+  );
 }
