@@ -28,6 +28,47 @@ The rule files are `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 needs the maintainer's own approval for that pull request before it merges,
 even when the pull request is green and reviewed.
 
+A pull request that changes a protected repository file passes
+`enforce-rules` only when a human maintainer has an `APPROVED` review on
+that pull request's current head SHA. Being the pull request author does
+not pass the check, even for a maintainer. An approval on an older head
+does not count, and a later plain comment does not cancel an approval.
+Only a human maintainer's approval satisfies the protected-file gate.
+Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
+maintainer's account or token, and reviews from bot accounts (a reviewer
+whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
+The Code Review Agent's verdict is the review posted by the GitHub App
+`game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
+An App approval never counts as the human maintainer approval that
+rule-file changes need. Maintainers must not give agents tokens that can
+submit reviews as them.
+Maintainers are the accounts with the maintainer role in the
+private contributor table. Workflows cannot read that table, so CI decides
+who counts as a maintainer approver from GitHub, using the single config
+`tools/maintainer-approvers.json` (by default, a reviewer with admin or
+maintain permission on this repository). GitHub maintainer access must be
+kept in sync with the maintainer role in that table. `enforce-rules`
+re-runs when a review is submitted or dismissed, in the separate workflow
+`.github/workflows/enforce-rules-review.yml`. That workflow's only job is
+`enforce-rules`, so a review event never replaces `security`,
+`game-performance` or `watchdog` with skipped results. Both
+`.github/workflows/lobby-smoke.yml` and
+`.github/workflows/enforce-rules-review.yml` are protected files in
+`PROTECTED_PATHS`.
+
+**PR authoring.** When an agent on a maintainer's account opens a rule-file PR
+(any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
+`CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
+`docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or a
+PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
+`game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
+author can approve it. Every other agent PR is opened and pushed as the
+maintainer's own login with the maintainer's push token, never as the App. The
+Code Review Agent still posts its verdicts as the App. Being the PR author
+never satisfies `enforce-rules` for rule files: only a trusted human
+maintainer's `APPROVED` review on the current head does, and an approval from
+the PR author does not count.
+
 ## Naming
 
 In chat, pull request comments and notes, every agent is called "CI Agent",
