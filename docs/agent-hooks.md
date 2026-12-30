@@ -43,7 +43,7 @@ match is uncertain, check each PR’s **Checks** tab directly.
 | --- | --- | --- |
 | `pull_request` | `opened`, `reopened`, `synchronize` | Record the PR number and head SHA. Start checking Actions again on each push. |
 | `pull_request` | `edited`, `ready_for_review` | Recheck the target, draft status and checks. Keep watching for reviews and merge. |
-| `workflow_run` | `completed` | Match the run to the PR and current head. Read the latest attempt’s job results, including reruns. A successful Lobby startup run on a pull request counts only if its `ci-admission` job recorded `Admitted: yes — heavy CI will run`; see [admission](ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time). |
+| `workflow_run` | `completed` | Match the run to the PR and current head. Read the latest attempt’s job results, including reruns. A successful Lobby startup run on a ready pull request counts when every selected check passed; see [pull request CI without admission](ci.md#pull-request-ci-without-admission). |
 | `pull_request_review` | `submitted`, `dismissed` | Report approvals, requests for changes, review comments and dismissals. |
 | `pull_request_review_comment` | `created` | Surface inline comments and replies with a link to the thread. |
 | `issue_comment` | `created` | Follow PR conversation comments only when `issue.pull_request` is present. Ignore ordinary issues. |

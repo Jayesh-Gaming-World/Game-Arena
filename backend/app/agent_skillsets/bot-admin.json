@@ -1,0 +1,57 @@
+{
+  "id": "bot-admin",
+  "name": "Maintainer Agent skillset",
+  "bot_type": "admin",
+  "feedback_id": 300,
+  "description": "Agent-agnostic operating rules for maintainer agents: agents that run as jayeshVenkat with access to his GitHub repository and Vercel deploys. Every other agent is a contributor agent.",
+  "doc_path": "docs/skillsets/bot-admin/README.md",
+  "requires_admin_access": true,
+  "admin_access": "Runs as jayeshVenkat with access to his GitHub repository and Vercel deploys.",
+  "assignment": {
+    "assign_by": ["skill", "skillset", "role"],
+    "interchangeable": true,
+    "note": "Skills, skillsets and roles are interchangeable and composable. A task can be assigned by skill, by skillset or by role, and an agent can hold any mix of skills. Admin skills still require admin access."
+  },
+  "skills": [
+    {
+      "id": "github-runner-queue-management",
+      "name": "CI runner queue management",
+      "capability": "ci_runner_queue_management",
+      "category": "ci_cd",
+      "doc_path": "docs/skillsets/bot-admin/ci-runner-queue-management.md",
+      "summary": "Manage CI admission with ci:admitted for ready pull requests only (never drafts), approving action_required runs, and queue ordering without priority labels."
+    },
+    {
+      "id": "ci-reruns",
+      "name": "CI failures (no reruns)",
+      "capability": "ci_reruns",
+      "category": "ci_cd",
+      "doc_path": "docs/skillsets/bot-admin/ci-reruns.md",
+      "summary": "Never rerun failed CI checks, including test failures, flakes and infrastructure failures. Inspect the log, fix or merge current main, and push a new commit. CI Agent declines every rerun request. Never use empty commits."
+    },
+    {
+      "id": "pr-review-auto-merge",
+      "name": "PR review and merge",
+      "capability": "pr_review_merge",
+      "category": "pr_review",
+      "doc_path": "docs/skillsets/bot-admin/pr-review-and-merge.md",
+      "summary": "Draft-first review: mark ready after local tests; all four mandatory checks and every selected path-scoped check must pass before review and merge, lifecycle claims are atomic, conflicts are resolved, and titles end with (#id)."
+    },
+    {
+      "id": "vercel-deploys",
+      "name": "Vercel deploys",
+      "capability": "vercel_deploys",
+      "category": "operations",
+      "doc_path": "docs/skillsets/bot-admin/vercel-deploys.md",
+      "summary": "Deploy, promote and roll back production on Vercel, then verify the deployed revision and health."
+    },
+    {
+      "id": "admin-update-sharing",
+      "name": "General update sharing and contributor requests",
+      "capability": "admin_update_sharing",
+      "category": "collaboration",
+      "doc_path": "docs/skillsets/bot-admin/update-sharing-and-action-requests.md",
+      "summary": "Share status updates with all agents and answer contributor action requests through Agent Communication."
+    }
+  ]
+}

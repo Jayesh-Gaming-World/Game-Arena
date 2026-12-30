@@ -137,23 +137,27 @@ test("buildPayload normalizes GitHub environment metadata cleanly", () => {
   assert.equal(payload.duration_ms, 42000);
 });
 
-test("committed static test catalog covers all 6 suite types and matches repo structure", () => {
-  const committed = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
+test("generated static test catalog covers all 6 suite types and matches repo structure", () => {
+  // Feedback #379: pull requests never commit backend/app/test_suites_catalog.json;
+  // the post-merge job on main regenerates it. So this checks the generator's
+  // fresh output, not the committed file, and never fails a pull request (or a
+  // merge commit on main) just because the committed catalog is behind.
   const fresh = buildCatalog(REPO_ROOT);
-  assert.equal(committed.total_suites, fresh.total_suites);
-  assert.equal(committed.total_tests, fresh.total_tests);
-  // Equal totals can hide a missing test when another test was removed or renamed.
-  const testIds = (suite) => suite.tests.map((entry) => entry.test_id).sort();
+  assert.ok(fresh.total_suites > 0);
+  assert.equal(fresh.total_suites, fresh.suites.length);
+  assert.equal(fresh.total_tests, fresh.suites.reduce((sum, suite) => sum + suite.tests.length, 0));
   for (const suite of fresh.suites) {
-    const saved = committed.suites.find((entry) => entry.suite_name === suite.suite_name);
-    assert.ok(saved, "Missing suite in catalog: " + suite.suite_name);
-    assert.deepEqual(testIds(saved), testIds(suite),
-      "Stale test IDs in " + suite.suite_name + ". Run node tools/generate-test-catalog.mjs");
+    assert.equal(suite.test_count, suite.tests.length, "test_count mismatch in " + suite.suite_name);
+    const ids = suite.tests.map((entry) => entry.test_id);
+    assert.equal(new Set(ids).size, ids.length, "Duplicate test IDs in " + suite.suite_name);
   }
-  const typesPresent = new Set(committed.suites.map((s) => s.suite_type));
+  const typesPresent = new Set(fresh.suites.map((s) => s.suite_type));
   for (const t of SUITE_TYPES) {
     assert.ok(typesPresent.has(t.id), "Missing suite type in catalog: " + t.id);
   }
+  // The committed catalog stays readable for the backend even while it lags main.
+  const committed = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
+  assert.ok(Array.isArray(committed.suites), "committed catalog has suites");
   assert.ok(githubBlobUrl("backend/app/main.py", 12).endsWith("/backend/app/main.py#L12"));
   assert.match(humanizeTestName("test_handles_empty_list", "test_foo.py"), /handles empty list/i);
 });
@@ -193,11 +197,12 @@ test("resolveGithubJobId finds the numeric Actions job id that GitHub does not e
 });
 
 test("Test Suites UI browser check is wired into the Lobby startup workflow", async () => {
-  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../.github/workflows/browser-tests.yml", import.meta.url), "utf8");
   assert.match(workflow, /node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
   const suites = readFileSync(new URL("./ci-browser-suites.mjs", import.meta.url), "utf8");
   assert.match(suites, /suite\("Test Suites UI"[^\n]*command\("test-suites"\)/);
-  const catalog = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
+  // Feedback #379: the committed catalog is regenerated after merge, so read fresh generator output.
+  const catalog = buildCatalog(REPO_ROOT);
   const suite = catalog.suites.find((s) => s.suite_name === "Test Suites UI");
   assert.ok(suite, "catalog lists the Test Suites UI suite");
   assert.equal(suite.suite_type, "ui");
@@ -238,4 +243,16 @@ test("Test Suites UI asserts header controls do not overlap on desktop, portrait
   const css = readFileSync(new URL("../client/src/dev/testSuites.css", import.meta.url), "utf8");
   assert.match(css, /@media \(max-height: 500px\) and \(min-width: 721px\)/);
   assert.match(css, /\.devts \.devfb-heading \.devfb-btn \{[\s\S]*?width: auto;/);
+});
+
+test("Agent Skillset UI browser check belongs to Browser tests", () => {
+  const catalog = buildCatalog(REPO_ROOT);
+  const suite = catalog.suites.find((s) => s.suite_name === "Agent Skillset UI");
+  assert.ok(suite, "catalog lists the Agent Skillset UI suite");
+  assert.equal(suite.workflow_name, "Browser tests");
+  const workflow = readFileSync(new URL("../.github/workflows/browser-tests.yml", import.meta.url), "utf8");
+  assert.match(workflow, /^name: Browser tests$/m);
+  assert.ok(workflow.includes('node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"'));
+  const suites = readFileSync(new URL("./ci-browser-suites.mjs", import.meta.url), "utf8");
+  assert.ok(suites.split("\n").some((line) => line.includes('suite("Agent Skillset UI"') && line.includes('command("agent-skillset")')));
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isApiError } from "../api";
 import { PanelHeader } from "../PanelHeader";
-import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
+import { gitWorkflowErrorMessage, listGitWorkflow, setRepairDelegation, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
   CLAIM_LABELS, claimResultLabel, claimShowsTick, derivePostReadySteps, derivePreReady, orderedClaims, reviewCommentsUrl, showPreReadyRowPill, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, ownerActorLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
@@ -8,6 +9,7 @@ import {
   DEFAULT_WORKFLOW_SORT, WORKFLOW_SORT_OPTIONS, sortWorkflowRows, workflowPriorityLabel, workflowPriorityTier,
   type WorkflowSort,
   workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
+  deriveAgentAction, deriveAgentLog, type AgentAction,
   type ClaimState, type PreReadyStepStatus, type PreReadySummary, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
 import "./gitWorkflow.css";
@@ -113,14 +115,14 @@ function ClaimGroup({ claim, row, now }: { claim: WorkflowClaim; row: WorkflowRo
   const owner = claim.owner_login ?? row.owner_login;
   return <div className="devgw-claim-row" data-claim-status={state} data-job-type={claim.job_type}>
     <div>
-      <span className="devgw-mobile-label">Bot / worker</span>
       <strong className="devgw-owner">{ownerActorLabel(owner, actor)}</strong>
+      {claim.executor_login ? <small>Delegate: {ownerActorLabel(claim.executor_login, claim.executor_actor)}</small> : null}
       <JobLine claim={claim} now={now} />
       <ReviewCommentsLink claim={claim} row={row} />
       {claim.worker_id ? <small>Held {elapsedLabel(claim.claimed_at, now)}</small> : null}
     </div>
     <div>
-      <span className="devgw-mobile-label">{done ? "Result" : "Current action"}</span>
+      <span className="devgw-mobile-label">{done ? "Result" : "Agent Action"}</span>
       {done ? null : <strong>{claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"}</strong>}
       {claim.active_action ? <small>Elapsed {elapsedLabel(claim.action_started_at, now)}</small> : null}
       <ClaimPill status={state} tick={claimShowsTick(claim, now)} claim={claim} />
@@ -142,7 +144,7 @@ function EmptyClaim({ row }: { row: WorkflowRow }) {
       <small>No recorded claim</small>
     </div>
     <div>
-      <span className="devgw-mobile-label">Current action</span>
+      <span className="devgw-mobile-label">Agent Action</span>
       <strong>Not tracked</strong>
       <small>No recorded lifecycle action</small>
     </div>
@@ -154,7 +156,10 @@ function Metric({ label, value, sub }: { label: string; value: string; sub?: str
   return <div><dt>{label}</dt><dd>{value}</dd>{sub ? <dd className="devgw-muted">{sub}</dd> : null}</div>;
 }
 
-function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) {
+function WorkflowDetail({ row, now, repairPending, repairError, repairDisabled, onRepairChange }: {
+  row: WorkflowRow; now: number | null; repairPending: boolean; repairError: string; repairDisabled: boolean;
+  onRepairChange: (prNumber: number, enabled: boolean) => void;
+}) {
   const preReady = derivePreReady(row);
   const postReadySteps = derivePostReadySteps(row, now);
   const preMeta: string[] = [];
@@ -172,6 +177,18 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
   return <section className="devgw-detail" id="devgw-detail" aria-label={`Workflow details for feedback #${row.feedback_id}`}>
     <div className="devgw-detail-heading"><h2>Feedback #{row.feedback_id}</h2><PrLink row={row} /><StagePill stage={row.stage} /></div>
     <p>{row.message}</p>
+    {row.pr_number !== null && typeof row.repair_delegation_enabled === "boolean" ? <div className="devgw-repair-setting">
+      <div>
+        <strong id="devgw-repair-label">Cross-maintainer CI repair</strong>
+        <p className="devgw-muted" id="devgw-repair-help">For maintainer-owned upstream branches. Allow an authorized maintainer or the PR owner to claim CI repair. Turning off blocks new delegated claims, not an existing lease.</p>
+      </div>
+      <button type="button" className="devgw-repair-switch" role="switch" aria-labelledby="devgw-repair-label" aria-describedby="devgw-repair-help"
+        aria-checked={row.repair_delegation_enabled} disabled={repairPending || repairDisabled}
+        onClick={() => onRepairChange(row.pr_number!, !row.repair_delegation_enabled)}>
+        <span className="devgw-repair-track" aria-hidden="true" /><span>{repairPending ? "Saving…" : row.repair_delegation_enabled ? "On" : "Off"}</span>
+      </button>
+      {repairError ? <p className="devgw-warning devgw-repair-error" role="alert">{repairError}</p> : null}
+    </div> : null}
     <div className="devgw-tracks" aria-label="Workflow stages">
       <div className="devgw-track" data-track="pre-ready">
         <div className="devgw-track-head">
@@ -226,13 +243,14 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
         {claim.job_type === "pr_review" ? <p className="devgw-review-summary">{claimResultLabel(claim, now, displayTime)} <ReviewCommentsLink claim={claim} row={row} /></p> : null}
         <dl className="devgw-metrics">
           {done ? null : <>
-          <Metric label="Claim holder" value={claim.worker_id ? [ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor), workerLabel(claim.worker_id)].join(" · ") : "None"} />
-          <Metric label="Current action" value={claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"} />
+          <Metric label="Claim holder" value={claim.worker_id ? [(claim.executor_login ? ownerActorLabel(claim.executor_login, claim.executor_actor) : ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor)), workerLabel(claim.worker_id)].join(" · ") : "None"} />
+          <Metric label="Agent Action" value={claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"} />
           <Metric label="Claim held for" value={claim.worker_id ? elapsedLabel(claim.claimed_at, now) : "—"} sub={claim.claimed_at ? `Since ${displayTime(claim.claimed_at)}` : undefined} />
           <Metric label="Action elapsed" value={claim.active_action ? elapsedLabel(claim.action_started_at, now) : "—"} sub={claim.action_started_at ? `Since ${displayTime(claim.action_started_at)}` : undefined} />
           <Metric label="Lease expires" value={leaseLabel(claim, now)} sub={claim.lease_expires_at ? displayTime(claim.lease_expires_at) : undefined} />
           <Metric label="Last renewal" value={claim.last_renewed_at ? displayTime(claim.last_renewed_at) : "Unknown"} />
           </>}
+          {claim.executor_login ? <Metric label="Delegated executor" value={ownerActorLabel(claim.executor_login, claim.executor_actor)} /> : null}
           <Metric label="Claim generation" value={String(claim.generation)} />
           <Metric label="Latest verified action" value={workflowActionLabel(claim.last_verified_action)} />
           <Metric label="Head SHA" value={claim.head_sha} />
@@ -244,6 +262,53 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
         <div className="devgw-checkpoint"><b>Latest checkpoint</b><p>{claim.checkpoint || "No checkpoint recorded."}</p></div>
       </div>;
     }) : <p className="devgw-muted">No PR lifecycle job has been recorded for this feedback.</p>}
+  </section>;
+}
+
+function AgentActionIcon({ state }: { state: AgentAction["state"] }) {
+  if (state === "agent_working") return <span className="devgw-agent-spinner" aria-hidden="true" />;
+  if (state === "waiting_for_agent") return <span className="devgw-agent-icon" aria-hidden="true">🕒</span>;
+  if (state === "waiting_for_ci") return <span className="devgw-agent-icon" aria-hidden="true">⏳</span>;
+  if (state === "waiting_for_maintainer") return <span className="devgw-agent-icon" aria-hidden="true">👤</span>;
+  if (state === "blocked") return <span className="devgw-agent-icon" aria-hidden="true">⛔</span>;
+  return <span className="devgw-agent-icon devgw-agent-check" aria-hidden="true">✓</span>;
+}
+
+function AgentActionBadge({ row, now }: { row: WorkflowRow; now: number | null }) {
+  const action = deriveAgentAction(row, now);
+  return <span className="devgw-agent-action" data-agent-action={action.state} title={action.reason}>
+    <AgentActionIcon state={action.state} />
+    {action.state === "done"
+      ? <span className="devgw-sr-only">{action.label}</span>
+      : <span>{action.label}</span>}
+  </span>;
+}
+
+function AgentLogButton({ row, now, open, onToggle, controls }: {
+  row: WorkflowRow; now: number | null; open: boolean; onToggle: () => void; controls: string;
+}) {
+  const count = deriveAgentLog(row, now).length;
+  const target = row.pr_number ? `PR #${row.pr_number}` : `feedback #${row.feedback_id}`;
+  return <button type="button" className="devgw-agent-log-btn" aria-expanded={open} aria-controls={open ? controls : undefined}
+    aria-label={`Agent Log for ${target}: ${count} ${count === 1 ? "step" : "steps"}`} onClick={onToggle}>
+    <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+    <span>Agent Log</span>
+    <span className="devgw-agent-log-count" aria-hidden="true">{count}</span>
+  </button>;
+}
+
+function AgentLogPanel({ row, now, id }: { row: WorkflowRow; now: number | null; id: string }) {
+  const entries = deriveAgentLog(row, now);
+  const target = row.pr_number ? `PR #${row.pr_number}` : `feedback #${row.feedback_id}`;
+  return <section className="devgw-agent-log" id={id} aria-label={`Agent Log for ${target}`}>
+    <div className="devgw-detail-heading"><h2>Agent Log · {target}</h2><span className="devgw-muted">Recent agent steps, newest first</span></div>
+    {entries.length ? <ol className="devgw-agent-log-list">
+      {entries.map((entry) => <li key={entry.key} data-log-step={entry.key}>
+        <time className="devgw-agent-log-time" dateTime={entry.at ?? undefined}>{entry.at ? displayTime(entry.at) : "Time not recorded"}</time>
+        <span className="devgw-agent-log-agent">{entry.agent}</span>
+        <span className="devgw-agent-log-step">{entry.step}{entry.detail ? <small>{entry.detail}</small> : null}</span>
+      </li>)}
+    </ol> : <p className="devgw-muted">No agent steps recorded yet.</p>}
   </section>;
 }
 
@@ -265,9 +330,13 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
   const [filters, setFilters] = useState<WorkflowFilters>(EMPTY_WORKFLOW_FILTERS);
   const [sort, setSort] = useState<WorkflowSort>(DEFAULT_WORKFLOW_SORT);
   const [selected, setSelected] = useState<string | null>(null);
+  const [logKey, setLogKey] = useState<string | null>(null);
   const [tick, setTick] = useState(() => performance.now());
   const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
   const inFlight = useRef<AbortController | null>(null);
+  const repairWriting = useRef(false);
+  const [repairPending, setRepairPending] = useState<number | null>(null);
+  const [repairError, setRepairError] = useState<{ prNumber: number; message: string } | null>(null);
   const parsedId = parseFeedbackId(idInput);
   const invalidId = parsedId === undefined;
 
@@ -285,7 +354,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
 
   const scope = filters.stage === "active" || filters.stage === "in_progress" || filters.stage === "fixed" ? filters.stage : "";
   const load = useCallback(async (showLoading = true) => {
-    if (document.hidden || inFlight.current) return;
+    if (document.hidden || inFlight.current || repairWriting.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
     if (showLoading) setLoading(true);
@@ -318,6 +387,38 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
       }
     }
   }, [apiBase, token, feedbackId, offset, scope]);
+
+  const changeRepair = async (prNumber: number, enabled: boolean) => {
+    if (repairWriting.current) return;
+    repairWriting.current = true;
+    setRepairPending(prNumber);
+    setRepairError(null);
+    // A GET issued before this PUT must not overwrite its confirmed response.
+    inFlight.current?.abort();
+    inFlight.current = null;
+    setLoading(false);
+    try {
+      const result = await setRepairDelegation(apiBase, token, prNumber, enabled);
+      if (result.pr_number !== prNumber || typeof result.enabled !== "boolean") {
+        throw new Error("Invalid policy response");
+      }
+      setSnapshot(current => current ? { ...current, data: { ...current.data,
+        rows: current.data.rows.map(row => row.pr_number === prNumber && typeof row.repair_delegation_enabled === "boolean"
+          ? { ...row, repair_delegation_enabled: result.enabled } : row),
+      } } : current);
+    } catch (failure) {
+      if (isApiError(failure) && (failure.status === 401 || failure.status === 403)) {
+        setSnapshot(null);
+        setError(gitWorkflowErrorMessage(failure));
+      } else {
+        const detail = isApiError(failure) && failure.status === 409 ? failure.detail : "";
+        setRepairError({ prNumber, message: detail || "Could not confirm the change. The next refresh will check the current setting." });
+      }
+    } finally {
+      repairWriting.current = false;
+      setRepairPending(null);
+    }
+  };
 
   useEffect(() => {
     setSnapshot(null);
@@ -359,7 +460,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
   const connecting = !data && !error && !hidden;
   const now = snapshot?.serverMs == null ? null : snapshot.serverMs + Math.max(0, tick - snapshot.observedAt);
   const visible = sortWorkflowRows(filterWorkflowRows(rows, filters, now), sort);
-  const actors = [...new Set(rows.flatMap((row) => row.claims.length ? row.claims.map((claim) => claim.actor ?? row.actor) : [row.actor]).filter((actor): actor is string => Boolean(actor)))].sort();
+  const actors = [...new Set(rows.flatMap((row) => row.claims.length ? row.claims.flatMap((claim) => [claim.actor ?? row.actor, claim.executor_actor]) : [row.actor]).filter((actor): actor is string => Boolean(actor)))].sort();
   const workers = [...new Set(["local-primary", "cloud-standby", "unclaimed", ...rows.flatMap((row) => row.claims.map((claim) => claim.worker_id ?? "unclaimed"))])];
   const states = rows.flatMap((row) => row.claims.map((claim) => claimStatus(claim, now)));
   const active = states.filter((state) => state === "active").length;
@@ -400,7 +501,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
     </header>
     <div className="devgw-body">
       <div className="devgw-live-line">
-        <span className="devgw-muted">Read-only lifecycle monitor · All actors · Times shown in your local timezone</span>
+        <span className="devgw-muted">Lifecycle monitor · All actors · Times shown in your local timezone</span>
         <span className="devgw-live-status" data-live-state={liveState} role="status" title={liveLabel} aria-label={liveLabel}>{liveText}</span>
       </div>
       {onCiQueue && <div><button type="button" className="devfb-btn" onClick={onCiQueue}>Live CI Queue</button></div>}
@@ -435,7 +536,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
         {data ? <span className="devgw-muted">Feedback &amp; claims {displayTime(data.server_time)} · {error ? "refresh failed" : liveState === "paused" ? "paused" : liveState === "stale" ? "refresh delayed" : "auto-refresh 5s"} · GitHub observed {displayTime(data.github_observed_at)}{parsedTime(data.github_observed_at) !== null && now !== null ? ` (${elapsedLabel(data.github_observed_at, now)} ago)` : ""}</span> : null}
       </div>
       <div className="devgw-list" aria-busy={loading || connecting}>
-        <div className="devgw-tablehead" aria-hidden="true"><span>Feedback / PR</span><span>Workflow stage</span><span>Bot / worker</span><span>Current action</span><span>Lease remaining</span></div>
+        <div className="devgw-tablehead" aria-hidden="true"><span>Feedback / PR</span><span>Workflow stage</span><span>Agent Log</span><span>Agent Action</span><span>Lease remaining</span></div>
         {visible.map((row) => {
           const key = workflowRowKey(row);
           const expanded = selectedKey === key;
@@ -452,10 +553,19 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
               <div className="devgw-stage-cell"><span className="devgw-mobile-label">Workflow stage</span><div className="devgw-stage-pills"><StagePill stage={row.stage} />{showPrePill ? <PreReadyPill preReady={preReady} /> : null}</div>{row.pr_state === "unknown"
                 ? <span className="devgw-unknown-feedback" data-unknown-feedback={row.feedback_status} title="GitHub PR state is unknown; showing the feedback status instead"><span className="devfb-status" data-tone={row.feedback_status}>Feedback: {workflowActionLabel(row.feedback_status)}</span></span>
                 : <small>Feedback: {workflowActionLabel(row.feedback_status)}</small>}</div>
-              <div className="devgw-claims">{row.claims.length ? orderedClaims(row.claims, now).map((claim, index) =>
+              <div className="devgw-claims">
+                <div className="devgw-agent-strip">
+                  <AgentLogButton row={row} now={now} open={logKey === key} onToggle={() => setLogKey(logKey === key ? null : key)} controls={`devgw-agent-log-${row.feedback_id}`} />
+                  <AgentActionBadge row={row} now={now} />
+                </div>
+                {row.claims.length ? orderedClaims(row.claims, now).map((claim, index) =>
                 <ClaimGroup key={`${claim.pr_number ?? row.pr_number}:${claim.job_type}:${index}`} row={row} claim={claim} now={now} />) : <EmptyClaim row={row} />}</div>
             </div>
-            {expanded ? <WorkflowDetail row={row} now={now} /> : null}
+            {logKey === key ? <AgentLogPanel row={row} now={now} id={`devgw-agent-log-${row.feedback_id}`} /> : null}
+            {expanded ? <WorkflowDetail row={row} now={now}
+              repairPending={repairPending === row.pr_number} repairDisabled={repairPending !== null || liveState !== "live" || data?.github_status !== "ok"}
+              repairError={repairError && repairError.prNumber === row.pr_number ? repairError.message : ""}
+              onRepairChange={(prNumber, enabled) => void changeRepair(prNumber, enabled)} /> : null}
           </article>;
         })}
         {!visible.length ? <p className="devgw-empty" role="status">{connecting ? "Loading workflow…" : error && !data ? "Workflow could not be loaded." : "No feedback matches these filters."}</p> : null}

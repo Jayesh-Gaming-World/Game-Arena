@@ -2,11 +2,21 @@
 import pytest
 
 from app import db, pr_lifecycle
-from app.pr_lifecycle import LifecycleError, dispatch
+from app.pr_lifecycle import LifecycleError, dispatch as dispatch_lifecycle
+from app.mcp_oauth import Identity, READ, WRITE
 from test_pr_lifecycle import (  # noqa: F401 - shared fixtures and helpers
     ACTOR, CLOUD, HEAD, LOCAL, LOGIN, OTHER_HEAD, POST_MERGE, READY,
-    args, attempt, claim_db, eligible, proof, report,
+    args, claim_db, eligible, proof, report,
 )
+
+def dispatch(name, params, login):
+    identity = Identity(login, "101" if login == LOGIN else "998", frozenset({READ, WRITE}))
+    return dispatch_lifecycle(name, params, login, identity=identity)
+
+
+def attempt(params, login=LOGIN):
+    return dispatch("claim_pr_job", params, login)
+
 
 REVIEW = "pr_review"
 REVIEW_URL = "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/{pr}#pullrequestreview-123"
@@ -132,7 +142,8 @@ def test_review_url_must_be_safe_and_match_the_pr(claim_db):
 
 
 def test_review_claim_is_limited_to_maintainer_or_fixer(claim_db):
-    feedback = report(2008)
+    # Contributors cannot claim review even when they fix the linked report.
+    feedback = report(2008, login="other-contributor")
     with pytest.raises(LifecycleError):
         attempt(review_args(2008, feedback), login="other-contributor")
     assert attempt(review_args(2008, feedback))["acquired"] is True
@@ -167,3 +178,46 @@ def test_review_job_type_migration_is_idempotent(claim_db):
             "AND pg_get_constraintdef(oid) LIKE '%job_type%'"
         ).fetchall()
     assert len(checks) == 1 and "pr_review" in checks[0]["d"]
+
+
+def test_approved_review_reopens_for_new_head_while_feedback_in_progress(claim_db):
+    feedback = report(2011)
+    first = review_args(2011, feedback)
+    claimed = attempt(first)
+    complete_review(first, claimed, "approved_merged", REVIEW_URL.format(pr=2011))
+
+    same = attempt(review_args(2011, feedback, invocation="same-head", eligible_at=eligible(0)))
+    assert same["acquired"] is False and same["reason"] == "completed"
+    with pytest.raises(LifecycleError, match="fresh eligibility"):
+        attempt(review_args(2011, feedback, invocation="stale", head=OTHER_HEAD, eligible_at=eligible(30)))
+
+    second = review_args(2011, feedback, invocation="new-head", head=OTHER_HEAD, eligible_at=eligible(0))
+    reopened = attempt(second)
+    assert reopened["acquired"] is True and reopened["reason"] == "acquired"
+    job = reopened["job"]
+    assert job["generation"] == 2 and job["head_sha"] == OTHER_HEAD
+    assert job["completed_at"] is None and job["review_outcome"] is None and job["review_url"] is None
+    assert job["review_send_backs"] == 0
+
+    competing = attempt(review_args(2011, feedback, invocation="competing", head=OTHER_HEAD, eligible_at=eligible(0)))
+    assert competing["acquired"] is False and competing["reason"] == "busy"
+    with pytest.raises(LifecycleError):
+        complete_review(first, claimed, "approved_merged")
+
+    done = complete_review(second, reopened, "approved_merged")
+    assert done["review_outcome"] == "approved_merged"
+    final = attempt(review_args(2011, feedback, invocation="again", head=OTHER_HEAD, eligible_at=eligible(0)))
+    assert final["acquired"] is False and final["reason"] == "completed"
+
+
+@pytest.mark.parametrize("status", ["fixed", "closed", "deployed", "open"])
+def test_approved_review_stays_completed_when_feedback_not_in_progress(claim_db, status):
+    feedback = report(2012)
+    first = review_args(2012, feedback)
+    complete_review(first, attempt(first), "approved_merged")
+    with db.get_connection() as connection:
+        connection.execute("UPDATE private_feedback SET status = %s WHERE id = %s", (status, feedback))
+
+    result = attempt(review_args(2012, feedback, invocation="new-head", head=OTHER_HEAD, eligible_at=eligible(0)))
+    assert result["acquired"] is False and result["reason"] == "completed"
+    assert result["job"]["generation"] == 1 and result["job"]["head_sha"] == HEAD

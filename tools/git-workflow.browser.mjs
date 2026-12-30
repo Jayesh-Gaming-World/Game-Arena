@@ -27,7 +27,8 @@ const report = (id, title, stage, pr, overrides = {}) => ({
   feedback_id: id, message: title, feedback_status: "in_progress", stage,
   pr_number: pr, pr_state: pr ? (stage === "pr_draft" ? "draft" : stage === "pr_ready" ? "ready" : "merged") : null,
   pr_url: pr ? "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/" + pr : null,
-  owner_login: "vsundramurthy", actor: "chatgpt", claims: [], ...overrides,
+  owner_login: "vsundramurthy", actor: "chatgpt", claims: [],
+  repair_delegation_enabled: pr && ["pr_draft", "pr_ready"].includes(stage) ? false : null, ...overrides,
 });
 const reports = [
   report(206, "Responsive lobby verification", "post_merge", 244, { feedback_status: "fixed",
@@ -240,6 +241,18 @@ async function exercise(browser, mobile) {
   const errors = [];
   const writes = [];
   const queueOverrides = [];
+  const roleWrites = [];
+  const repairWrites = [];
+  let repairFailure = true;
+  let roleFailure = true;
+  const contributorFixture = [
+    { id: 1, github_login: "fixture-owner", display_name: null, role: "owner", status: "active", is_protected: true },
+    { id: 2, github_login: "fixture-contributor", display_name: null, role: "contributor", status: "active", is_protected: false },
+    { id: 3, github_login: "fixture-revoked", display_name: null, role: "contributor", status: "revoked", is_protected: false },
+    { id: 4, github_login: "jayeshVenkat", display_name: null, role: "owner", status: "active", is_protected: true },
+    { id: 5, github_login: "vsundramurthy", display_name: null, role: "contributor", status: "active", is_protected: false },
+    { id: 6, github_login: "unused", display_name: null, role: "contributor", status: "active", is_protected: false },
+  ].map(c => ({ ...c, auto_merge_enabled: false, note: null, added_by: "fixture", created_at: null, updated_at: null, revoked_at: null }));
   let queueRequests = 0;
   const queueState = {
     server_time: time(0), github_status: "ok", github_observed_at: time(-1), runner_active: null, runner_capacity: 20,
@@ -254,6 +267,28 @@ async function exercise(browser, mobile) {
   const requests = [];
   const scopeRequests = [];
   let state = snapshot();
+  let reviewRequests = 0;
+  let reviewError = false;
+  const reviewSha = "c".repeat(40);
+  const reviewOldSha = "b".repeat(40);
+  const reviewBase = "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/";
+  const requested = {review_id: 12, reviewer: "jayeshVenkat", reviewer_type: "User", review_state: "changes_requested",
+    review_url: reviewBase + "296#pullrequestreview-12", summary: "Validate failed-job handling before restart.",
+    reviewed_head_sha: reviewOldSha, submitted_at: time(-300)};
+  const approved = {review_id: 13, reviewer: "review-bot", reviewer_type: "Bot", review_state: "approved",
+    review_url: "https://wrong.example/review", summary: "Looks good.", reviewed_head_sha: reviewSha, submitted_at: time(-200)};
+  const baseReview = {pr_number: 296, title: "Review existing code", pr_url: reviewBase + "296", feedback_id: 302,
+    author: "vsundramurthy", actor: "chatgpt", priority: "priority:high", current_head_sha: reviewSha, pr_state: "draft",
+    review_state: "changes_requested", review_observed_at: time(-10), review_stale: false, review_complete: true,
+    latest_review: requested, converted_to_draft: true,
+    checks: {expected: 12, completed: 7, active: 2, observed_at: time(-15)}, rounds: [requested],
+    rules_applied: [{rule_id: 101,rule:"Never retry assertion failures.",source_url: reviewBase + "296#pullrequestreview-12"}],
+    ready_events: [{event: "ready_for_review", occurred_at: time(-400)},{event:"converted_to_draft",occurred_at:time(-299)}], merged_at:null};
+  const reviewSnapshot = () => ({ server_time: time(0), github_status:"ok", github_observed_at:time(-12), github_complete:true,
+    rows: [baseReview, {...baseReview,pr_number:297,title:"Merged PR",pr_url:reviewBase+"297",author:"jayeshVenkat",actor:"grok-bot",
+      feedback_id:null,priority:null,review_state:"merged",pr_state:"merged",latest_review:approved,converted_to_draft:null,
+      checks:{expected:null,completed:3,active:null,observed_at:null},rounds:[approved],rules_applied:[],ready_events:[],merged_at:time(-100)}]});
+
   let denied = false;
   let workflowError = false;
   let workflowDelay = 0;
@@ -287,6 +322,36 @@ async function exercise(browser, mobile) {
       queueState.decisions = [{ id: 1, pr_number: 245, action: "set_tier", reason: input.reason, actor: "fixture", created_at: time(0) }];
       return route.fulfill({ json: { ok: true } });
     }
+    if (path === "/api/dev/contributors" && request.method() === "GET") {
+      const headers = await request.allHeaders();
+      if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture") || headers.authorization) {
+        return route.fulfill({ status: 401, json: { detail: "Sign in" } });
+      }
+      return route.fulfill({ json: { contributors: contributorFixture,
+        summary: { total: contributorFixture.length, active: contributorFixture.length - 1, revoked: 1 } } });
+    }
+    if (path === "/api/dev/contributors/fixture-contributor" && request.method() === "PATCH") {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      const input = request.postDataJSON();
+      roleWrites.push(input);
+      assert.deepEqual(input, { role: "maintainer" });
+      if (roleFailure) return route.fulfill({ status: 403, json: { detail: "Developer access required" } });
+      Object.assign(contributorFixture[1], { role: "owner", is_protected: true });
+      return route.fulfill({ json: { contributor: contributorFixture[1] } });
+    }
+    if (path === "/api/dev/git-workflow/245/repair-delegation" && request.method() === "PUT") {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      const input = request.postDataJSON();
+      assert.deepEqual(Object.keys(input), ["enabled"]);
+      assert.equal(typeof input.enabled, "boolean");
+      repairWrites.push(input);
+      if (repairFailure) return route.fulfill({ status: 409, json: { detail: "Live PR could not be verified." } });
+      state = { ...state, rows: state.rows.map(r => r.pr_number === 245
+        ? { ...r, repair_delegation_enabled: input.enabled } : r) };
+      return route.fulfill({ json: { pr_number: 245, enabled: input.enabled, updated_at: time(0) } });
+    }
     if (path.startsWith("/api/dev/") && request.method() !== "GET") {
       writes.push({ path, method: request.method() });
       return route.fulfill({ status: 405, json: { detail: "Read-only fixture" } });
@@ -297,6 +362,16 @@ async function exercise(browser, mobile) {
         games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
       if (path === "/api/dev/feedback") return route.fulfill({ json: { total: feedback.length, feedback } });
       if (path === "/api/games/status") return route.fulfill({ json: { games: gameSlugs.map(slug => ({ slug, status: "active" })) } });
+      if (path === "/api/dev/code-review") {
+        const headers = await request.allHeaders();
+        if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
+          errors.push("Code Review request missing synthetic developer session");
+          return route.fulfill({status:401,json:{detail:"Sign in"}});
+        }
+        reviewRequests++;
+        if (reviewError) return route.fulfill({status:503,json:{detail:"Temporary outage"}});
+        return route.fulfill({json:reviewSnapshot()});
+      }
       if (path === "/api/dev/git-workflow") {
         const headers = await request.allHeaders();
         if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
@@ -377,6 +452,38 @@ async function exercise(browser, mobile) {
     const navOrder = await page.locator('[id^="developer-tool-"]').evaluateAll(items => items.map(item => item.id));
     assert.equal(navOrder.indexOf("developer-tool-git-workflow"), navOrder.indexOf("developer-tool-feedbacks") + 1,
       label + " Git Workflow follows Feedbacks in Developer menu");
+    await press(page.locator("#developer-tool-contributors"));
+    const pc = page.locator("#dev-private-contributors");
+    await pc.waitFor();
+    const person = pc.locator(".devpc-item").filter({ hasText: "@fixture-contributor" });
+    const roleEdit = person.getByRole("button", { name: "Edit role" });
+    await roleEdit.waitFor();
+    assert.equal(await pc.locator(".devpc-item").filter({ hasText: "@fixture-owner" }).getByRole("button", { name: "Edit role" }).count(), 0);
+    assert.equal(await pc.locator(".devpc-item").filter({ hasText: "@fixture-owner" }).locator(".devpc-pill-owner").innerText(), "Maintainer");
+    assert.equal(await pc.locator(".devpc-item").filter({ hasText: "@fixture-revoked" }).getByRole("button", { name: "Edit role" }).count(), 0);
+    await press(roleEdit);
+    const confirm = person.getByRole("region", { name: "Confirm maintainer promotion for @fixture-contributor" });
+    await confirm.waitFor();
+    await assertLayout(page, pc, label + " contributor role confirmation");
+    await press(confirm.getByRole("button", { name: "Cancel", exact: true }));
+    await confirm.waitFor({ state: "hidden" });
+    assert.deepEqual(roleWrites, []);
+    await press(roleEdit);
+    await press(confirm.getByRole("button", { name: "Confirm maintainer promotion", exact: true }));
+    await pc.getByRole("alert").waitFor();
+    assert.equal(await person.locator(".devpc-pill-contributor").count(), 1);
+    assert.deepEqual(roleWrites, [{ role: "maintainer" }]);
+    roleFailure = false;
+    await press(confirm.getByRole("button", { name: "Confirm maintainer promotion", exact: true }));
+    await person.locator(".devpc-pill-owner").waitFor();
+    await person.getByRole("button", { name: "Protected", exact: true }).waitFor();
+    assert.equal(await person.locator(".devpc-pill-owner").innerText(), "Maintainer");
+    assert.equal(await person.getByRole("button", { name: "Protected", exact: true }).getAttribute("title"), "Maintainer cannot be revoked");
+    await confirm.waitFor({ state: "hidden" });
+    assert.deepEqual(roleWrites, [{ role: "maintainer" }, { role: "maintainer" }]);
+    assert.equal(await roleEdit.count(), 0);
+    await press(pc.getByRole("button", { name: "Back to Developer tools", exact: true }));
+    await feedbackNav.waitFor();
     await press(feedbackNav);
     const feedbacks = page.locator("#dev-feedbacks");
     await feedbacks.waitFor();
@@ -418,6 +525,7 @@ async function exercise(browser, mobile) {
         label + " Production Feedbacks rows use the pointer cursor");
     }
     await page.screenshot({ path: "git-workflow-" + label + "-feedback-shortcut.png", animations: "disabled", caret: "hide" });
+    const initialMonitorScope = scopeRequests.length;
     if (mobile) {
       await press(openWorkflow);
     } else {
@@ -449,7 +557,8 @@ async function exercise(browser, mobile) {
     await row(206).waitFor();
     await count(activeCount);
     assert.ok(requests.length, label + " requested monitor API");
-    assert.ok(scopeRequests[0].activeOnly && !scopeRequests[0].wanted, label + " defaults to server-side Active Work");
+    const initialScope = scopeRequests[initialMonitorScope];
+    assert.ok(initialScope?.activeOnly && !initialScope.wanted, label + " defaults to server-side Active Work");
     await monitor.getByRole("heading", { name: "Git Workflow", exact: true }).waitFor();
     assert.deepEqual(await monitor.locator(".devgw-stages button").evaluateAll(nodes => nodes.map(n => n.getAttribute("aria-label"))),
       stageNames, label + " stage tiles follow the requested order");
@@ -621,6 +730,63 @@ async function exercise(browser, mobile) {
     assert.equal(await details.locator('[data-track="post-ready"] [data-step]').count(), 4, label + " expanded drawer shows 4 post-ready steps");
     assert.equal(await details.locator('[data-step="build_verify"]').getAttribute("data-step-status"), "optional", label + " unreported Build & Verify stays quiet/optional");
     await assertLayout(page, monitor, label + " workflow expanded by click");
+    // Per-PR policy is OFF by default; a rejected write never paints ON.
+    const repairSwitch = details.getByRole("switch", { name: "Cross-maintainer CI repair" });
+    await repairSwitch.waitFor();
+    assert.equal(await repairSwitch.getAttribute("aria-checked"), "false");
+    const repairPaint = async () => {
+      if (!mobile) await page.mouse.move(0, 0);
+      // The transparent switch inherits the transient row-transition highlight.
+      // Wait for that independent three-second accent to expire before comparing
+      // exact paint, so ON/OFF is not confused with row telemetry changes.
+      await row(207).locator("xpath=self::*[@data-changed='false']").waitFor({ timeout: 5000 });
+      return repairSwitch.screenshot({ animations: "disabled", caret: "hide" });
+    };
+    const initialRepairPaint = await repairPaint();
+    await press(repairSwitch);
+    await details.getByText("Live PR could not be verified.", { exact: true }).waitFor();
+    assert.equal(await repairSwitch.getAttribute("aria-checked"), "false");
+    assert.deepEqual(repairWrites, [{ enabled: true }]);
+    repairFailure = false;
+    await press(repairSwitch);
+    await page.waitForFunction(() => document.querySelector('[role="switch"][aria-checked="true"]'));
+    assert.ok(!initialRepairPaint.equals(await repairPaint()), label + " policy ON differs visibly from OFF");
+    assert.equal(state.rows.find(r => r.pr_number === 246).repair_delegation_enabled, false,
+      label + " toggling one PR leaves other PRs unchanged");
+    const originalRepairClaims = state.rows.find(r => r.pr_number === 245).claims;
+    state = { ...state, rows: state.rows.map(r => r.pr_number === 245 ? { ...r,
+      claims: r.claims.map(c => ({ ...c, job_type: "address_ci_failures", active_action: null,
+        action_started_at: null, executor_login: "fixture-delegate", executor_actor: "claude" }))
+    } : r) };
+    await refresh();
+    await details.getByText("Delegated executor", { exact: true }).waitFor();
+    const delegatedHolder = details.locator(".devgw-metrics > div").filter({ has: page.getByText("Claim holder", { exact: true }) });
+    assert.match(await delegatedHolder.innerText(), /fixture-delegate\(claude\)/);
+    assert.match(await row(207).innerText(), /Delegate: fixture-delegate\(claude\)/);
+    await assertLayout(page, monitor, label + " repair delegation on");
+    await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-" + label + "-repair-on.png", animations: "disabled", caret: "hide" });
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await assertLayout(page, monitor, "landscape repair delegation");
+      await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-landscape-repair-on.png", animations: "disabled", caret: "hide" });
+      await page.setViewportSize(size);
+      await press(repairSwitch);
+    } else {
+      await repairSwitch.focus();
+      await repairSwitch.press("Space");
+      await repairSwitch.blur();
+    }
+    await page.waitForFunction(() => document.querySelector('[role="switch"][aria-checked="false"]:not(:disabled)'));
+    assert.deepEqual(repairWrites, [{ enabled: true }, { enabled: true }, { enabled: false }]);
+    assert.match(await row(207).innerText(), /Delegate: fixture-delegate\(claude\)/,
+      label + " disabling does not discard the existing delegated lease");
+    state = { ...state, rows: state.rows.map(r => r.pr_number === 245 ? { ...r, claims: originalRepairClaims } : r) };
+    await refresh();
+    await details.getByText("Delegated executor", { exact: true }).waitFor({ state: "detached" });
+
+    if (!mobile) assert.ok(initialRepairPaint.equals(await repairPaint()), label + " turning OFF restores the original paint");
+    await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-" + label + "-repair-off.png", animations: "disabled", caret: "hide" });
+
     await press(inspect(207));
     await details.waitFor({ state: "detached" });
     assert.equal(await inspect(207).getAttribute("aria-expanded"), "false", label + " second click collapses the row");
@@ -629,6 +795,7 @@ async function exercise(browser, mobile) {
     await details.getByRole("heading", { name: "Feedback #204", exact: true }).waitFor();
     await press(inspect(206));
     await details.getByRole("heading", { name: "Feedback #206", exact: true }).waitFor();
+    assert.equal(await details.getByRole("switch").count(), 0, label + " merged PR has no repair toggle");
     assert.equal(await details.count(), 1, label + " opening another row closes the previous one");
     assert.equal(await inspect(204).getAttribute("aria-expanded"), "false");
     await press(inspect(206));
@@ -708,7 +875,7 @@ async function exercise(browser, mobile) {
     await details.getByText("Latest checkpoint", { exact: true }).first().waitFor();
     const detailText = await details.innerText();
     for (const text of ["Claim held for", "Action elapsed", "Lease expires", "Last renewal", "Claim generation",
-      "Current action", "Desktop checks passed. Mobile browser verification running."]) {
+      "Agent Action", "Desktop checks passed. Mobile browser verification running."]) {
       assert.ok(detailText.toLowerCase().includes(text.toLowerCase()), label + " detail missing " + text);
     }
     assert.match(detailText, /(?:6m\s+(4[0-9]|5[0-9])s|7m\s+[0-9]s)/i, label + " claim age derived from server snapshot");
@@ -721,7 +888,7 @@ async function exercise(browser, mobile) {
     assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
     assert.match(doneDetail, /^✓\s*Address CI failures/);
-    assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
+    assert.doesNotMatch(doneDetail, /Lease expires|Agent Action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
     assert.ok(!detailText.includes("invocation_id"), label + " no proof secret shown");
     await assertLayout(page, monitor, label + " workflow detail");
     await details.getByText("Claim held for", { exact: true }).first().scrollIntoViewIfNeeded();
@@ -970,7 +1137,22 @@ async function exercise(browser, mobile) {
     queueState.entries[1].completed_checks = 5;
     await queue.getByText("5 / 12 checks completed · 2 active").waitFor({ timeout: 10000 });
     assert.ok(queueRequests > initialReads, label + " CI Queue auto-refreshes");
-    await checkQueueView(page, queue, mobile, false);
+    // A poll can toggle the Refresh button between two exact pixel captures.
+    // Use the app's visibility guard and let any outstanding read finish.
+    const captureQueue = async expanded => {
+      const idle = queue.locator('button[aria-label="Refresh CI queue"]:enabled');
+      await visibility(true);
+      try {
+        await idle.waitFor();
+        const reads = queueRequests;
+        await checkQueueView(page, queue, mobile, expanded);
+        assert.equal(queueRequests, reads, label + " no polling during screenshots");
+      } finally {
+        await visibility(false);
+      }
+      await idle.waitFor();
+    };
+    await captureQueue(false);
     await press(queue.getByRole("button", { name: "Override PR #245" }));
     assert.equal(await queue.getByRole("button", { name: "Set tier" }).isEnabled(), false);
     assert.equal(await queue.getByRole("button", { name: "Move up" }).isEnabled(), false);
@@ -978,7 +1160,7 @@ async function exercise(browser, mobile) {
     assert.equal(await queue.getByRole("button", { name: "Reset", exact: true }).isEnabled(), false);
     await queue.getByLabel("Reason (required)").fill("Fixture dependency validated");
     await queue.getByLabel("Priority tier").selectOption("critical");
-    await checkQueueView(page, queue, mobile, true);
+    await captureQueue(true);
     await press(queue.getByRole("button", { name: "Set tier" }));
     await queue.getByText("Override for PR #245 recorded.", { exact: false }).waitFor();
     await queue.getByText("pending", { exact: true }).waitFor();
@@ -1002,7 +1184,92 @@ async function exercise(browser, mobile) {
     await press(feedbacks.getByRole("button", { name: "Close production feedbacks", exact: true }));
     await feedbacks.waitFor({ state: "hidden" });
     await feedbackNav.waitFor({ state: "hidden" });
-    assert.deepEqual(writes, [], label + " monitor performed no dev mutations");
+    // #302: separate read-only Code Review dashboard with exact reviewed SHA,
+    // PR lifecycle state, safe source links and expected check denominator.
+    await press(page.locator("#arena-developer"));
+    const reviewNav = page.locator("#developer-tool-code-review");
+    await reviewNav.waitFor();
+    await reviewNav.scrollIntoViewIfNeeded();
+    await press(reviewNav);
+    const reviewPanel = page.getByRole("dialog", {name:"Code Review",exact:true});
+    const reviewCard = id => reviewPanel.locator('.devcr-card[data-pr-number="' + id + '"]');
+    await reviewCard(296).waitFor();
+    assert.equal(await reviewPanel.locator(".devcr-card").count(),2);
+    await reviewCard(296).getByText("Review is for a previous head",{exact:true}).waitFor();
+    await reviewCard(296).getByText("Returned to draft: Yes",{exact:true}).waitFor();
+    await reviewCard(296).getByText("7 / 12 completed",{exact:true}).waitFor();
+    assert.equal(await reviewCard(296).locator("progress").getAttribute("max"),"12");
+    await reviewCard(297).getByText("Expected count unavailable",{exact:true}).waitFor();
+    assert.equal(await reviewCard(297).locator("progress").count(),0);
+    assert.equal(await reviewCard(297).getByRole("link",{name:/Open review/}).count(),0,"untrusted reviewed URL not rendered");
+    assert.equal(await reviewCard(296).getByRole("link",{name:"Open review 12 on GitHub",exact:true}).getAttribute("href"),reviewBase+"296#pullrequestreview-12");
+    await reviewPanel.getByRole("combobox",{name:"Author",exact:true}).selectOption("jayeshVenkat");
+    assert.equal(await reviewPanel.locator(".devcr-card").count(),1);
+    await reviewPanel.getByRole("combobox",{name:"Author",exact:true}).selectOption("");
+    await reviewPanel.getByRole("combobox",{name:"Actor",exact:true}).selectOption("chatgpt");
+    await reviewCard(296).waitFor();
+    assert.equal(await reviewPanel.locator(".devcr-card").count(),1);
+    await reviewPanel.getByRole("combobox",{name:"Review state",exact:true}).selectOption("merged");
+    await reviewPanel.getByText("No matching pull requests.",{exact:true}).waitFor();
+    await reviewPanel.getByRole("combobox",{name:"Review state",exact:true}).selectOption("changes_requested");
+    await press(reviewCard(296).getByRole("button",{name:"Review timeline for PR #296",exact:true}));
+    await reviewCard(296).getByText("Never retry assertion failures.",{exact:true}).waitFor();
+    await reviewCard(296).getByText("Converted to draft",{exact:true}).waitFor();
+    await assertLayout(page,reviewPanel,label+" Code Review timeline");
+    await page.screenshot({path:"code-review-"+label+".png",animations:"disabled",caret:"hide"});
+    if(mobile){
+      await page.setViewportSize({width:844,height:390});
+      await assertLayout(page,reviewPanel,"landscape Code Review timeline");
+      await page.screenshot({path:"code-review-landscape.png",animations:"disabled",caret:"hide"});
+      await page.setViewportSize(size);
+    }
+    // Existing five-second interval across the Developer views is tested
+    // deterministically with a visibilitychange event, not real background tabs.
+    if(!mobile){
+      await visibility(true);
+      const before=reviewRequests;
+      await page.waitForTimeout(5200);
+      assert.equal(reviewRequests,before,"hidden Code Review does not poll");
+      const visibleAgain=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/dev/code-review");
+      await visibility(false);
+      await visibleAgain;
+      assert.equal(await reviewPanel.getByRole("combobox",{name:"Actor",exact:true}).inputValue(),"chatgpt");
+    }
+    reviewError=true;
+    const failedReview=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/dev/code-review"&&r.status()===503);
+    await press(reviewPanel.getByRole("button",{name:"Refresh code reviews",exact:true}));
+    await failedReview;
+    await reviewPanel.getByText(/Showing last successful results/).waitFor();
+    await reviewCard(296).waitFor();
+    reviewError=false;
+    await press(reviewPanel.getByRole("button",{name:"Retry",exact:true}));
+    await reviewPanel.getByText(/Live · Refreshes every 5s/).waitFor();
+    await press(reviewPanel.getByRole("button",{name:"Back to Developer",exact:true}));
+    await reviewPanel.waitFor({state:"hidden"});
+    await reviewNav.waitFor();
+    assert.ok(reviewRequests>=3,"review loaded and recovered");
+    // Private Contributors shares the same authenticated workflow data, including closed items.
+    await press(page.locator("#developer-tool-contributors"));
+    const privatePage = page.locator("#dev-private-contributors");
+    await privatePage.waitFor();
+    const venkat = privatePage.getByRole("region", { name:"Contribution activity for vsundramurthy" });
+    await venkat.waitFor();
+    const expected = state.rows.filter(r => r.owner_login?.toLowerCase() === "vsundramurthy");
+    assert.equal(await venkat.locator(".devpc-activity-metrics strong").first().innerText(), String(expected.length));
+    const jayesh = privatePage.getByRole("region", { name:"Contribution activity for jayeshVenkat" });
+    await jayesh.getByRole("button",{name:/grok-bot/}).waitFor();
+    await jayesh.getByRole("button",{name:/claude/}).waitFor();
+    await press(venkat.getByRole("button",{name:/chatgpt/}));
+    await venkat.locator(".devpc-activity-rows li").first().waitFor();
+    assert.equal(await venkat.locator(".devpc-activity-rows li").count(), expected.filter(r=>r.actor==="chatgpt").length);
+    await privatePage.getByRole("region", { name: "Contribution activity for unused" })
+      .getByText("No tracked contributions for this account.").waitFor();
+    const horizontal = await privatePage.evaluate(el => el.scrollWidth <= el.clientWidth+1);
+    assert.equal(horizontal,true,label + " contributor activity must not overflow horizontally");
+    await page.screenshot({path:"private-contributors-"+label+".png",animations:"disabled",caret:"hide"});
+    await press(privatePage.getByRole("button",{name:"Back to Developer tools",exact:true}));
+    await privatePage.waitFor({state:"hidden"});
+    assert.deepEqual(writes, [], label + " monitor performed no unrelated dev mutations");
     assert.deepEqual(errors, [], label + " no browser errors");
     console.log(label + " Git Workflow read-only navigation, live polling, lifecycle filters, claim timing, recovery and layout passed");
   } catch (error) {
