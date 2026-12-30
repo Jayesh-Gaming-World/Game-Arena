@@ -4,7 +4,7 @@ Feedback #17. Isolated drill on a local PostgreSQL 17 instance using **synthetic
 
 | Item | Value |
 | --- | --- |
-| Owner | Jayesh Venkatesan |
+| Owner | The repository owner |
 | Operator | Automated drill on the isolated box workspace |
 | Database engine | PostgreSQL 17.12, dedicated local cluster (separate from any shared database) |
 | Source schema revision | `main` at `4aafe48` (current backend on branch `ops/feedback-17-recovery-drill`) |

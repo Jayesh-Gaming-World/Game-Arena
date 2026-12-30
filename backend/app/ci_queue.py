@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict
 from psycopg.types.json import Jsonb
 
 from app.auth import require_developer
-from app.contributors import is_approved_contributor, is_mcp_owner
+from app.approved_maintainers import is_approved_maintainer
+from app.contributors import is_approved_contributor
 from app.db import get_connection
 from app.dev_git_workflow import github_snapshot
 from app.mcp_oauth import READ, WRITE, Identity
@@ -118,7 +119,7 @@ def _require_scope(identity: Identity, scope: str) -> None:
 
 
 def queue_role(identity: Identity, *, connection=None) -> str:
-    if is_mcp_owner(identity, connection=connection):
+    if is_approved_maintainer(identity, connection=connection):
         return "owner"
     configured = {s.strip().lower() for s in os.environ.get("CI_QUEUE_TEAM_LOGINS", "").split(",") if s.strip()}
     if WRITE in identity.scopes and identity.login.lower() in configured and is_approved_contributor(identity.login):
@@ -182,7 +183,7 @@ def _registered_bot(conn, identity, slug, *, queue_owner=False):
         raise CIQueueError("Register this bot heartbeat before taking queue actions.")
     if _heartbeat_status(row,row["now"]) != "live":
         raise CIQueueError("Refresh the bot heartbeat before taking queue actions.")
-    if queue_owner and (not row["is_queue_owner"] or not is_mcp_owner(identity, connection=conn)):
+    if queue_owner and (not row["is_queue_owner"] or not is_approved_maintainer(identity, connection=conn)):
         raise CIQueueError("Only the designated queue owner can publish observations.")
     return row
 
@@ -205,7 +206,7 @@ def heartbeat(identity, args):
                                     (identity.login.lower(),identity.user_id,slug)).fetchone()
             requested_owner = bool(previous and previous["is_queue_owner"] and role=="owner")
         if requested_owner:
-            if not is_mcp_owner(identity, connection=conn):
+            if not is_approved_maintainer(identity, connection=conn):
                 raise CIQueueError("Active Owner authorization is required.")
             current = conn.execute("""
                 SELECT b.*, clock_timestamp() AS now, a.role AS current_role,

@@ -4,7 +4,7 @@
 
 ## Who we are
 
-Game Arena is a collection of casual browser, Android and iOS games from Jayesh Gaming World. **Privacy contact: to be named by the policy owner.**
+Game Arena is a collection of casual browser, Android and iOS games from the repository owner. **Privacy contact: to be named by the policy owner.**
 
 ## What we collect
 

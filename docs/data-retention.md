@@ -78,7 +78,7 @@ player's "My reports" list because `owner_key` is cleared.
 
 ## Owner
 
-The Game Arena repository owner (Jayesh Gaming World) owns this policy: approving the
+The Game Arena repository owner owns this policy: approving the
 retention windows, placing or releasing holds, scheduling the job, handling holds that
 survive account deletion, and reviewing cleanup output.
 Changes to the windows should be recorded in this document.

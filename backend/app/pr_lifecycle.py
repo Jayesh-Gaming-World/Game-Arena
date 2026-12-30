@@ -9,7 +9,7 @@ after checking that the external mutation definitely did not apply.
 from datetime import datetime, timedelta, timezone
 import re
 
-from app.contributors import is_mcp_owner
+from app.approved_maintainers import is_approved_maintainer
 from app.db import get_connection
 from tools.feedback import normalize_actor_slug
 
@@ -360,8 +360,8 @@ def _feedback(connection, feedback_id, login, actor):
 
 def _review_feedback(connection, feedback_id, identity):
     """Only a currently authorized Owner writer may claim or mutate a review."""
-    if not is_mcp_owner(identity, connection=connection):
-        raise LifecycleError("PR review jobs require an authenticated active Owner.")
+    if not is_approved_maintainer(identity, connection=connection):
+        raise LifecycleError("PR review jobs require an authenticated Approved Maintainer.")
     row = _feedback_row(connection, feedback_id)
     if row is None:
         raise LifecycleError("Feedback item not found.")

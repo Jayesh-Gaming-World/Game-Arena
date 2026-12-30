@@ -168,7 +168,7 @@ That builds and starts Postgres and the FastAPI backend with the Expo web game o
 
 ```json
 {
-  "player_name": "Jayesh",
+  "player_name": "Ada",
   "score": 8,
   "platform": "web",
   "shots_made": 8,
@@ -196,7 +196,7 @@ Server tools live in `backend/tools/`. The first tool is feedback.
   "kind": "ui",
   "priority": "P1",
   "message": "The shot meter froze after the third free throw.",
-  "reporter": "Jayesh",
+  "reporter": "Ada",
   "platform": "web",
   "source": "game"
 }

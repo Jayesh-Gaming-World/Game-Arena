@@ -12,10 +12,14 @@
 import { readFileSync, appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contributor_gate.mjs";
+import { isRepositoryOwner, REPOSITORY_OWNER_LOGIN } from "./approved-maintainers.mjs";
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
+export { isApprovedMaintainer, isRepositoryOwner, APPROVED_MAINTAINER_LOGINS } from "./approved-maintainers.mjs";
 
-export const OWNER = "jayeshvenkat";
+// Protected-file authorship stays owner-only. The shared Approved Maintainers
+// list is the maintainer role; it does not grant this owner power.
+export const OWNER = REPOSITORY_OWNER_LOGIN;
 
 export const PROTECTED_PATHS = [
   "AGENTS.md",
@@ -118,13 +122,13 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   const paths = changedPaths(files);
   const who = String(author ?? "").trim();
 
-  // Rule 1: protected rule files may only be changed by jayeshVenkat.
+  // Rule 1: protected rule files may only be changed by the repository owner.
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  if (protectedChanges.length && who.toLowerCase() !== OWNER) {
+  if (protectedChanges.length && !isRepositoryOwner(who)) {
     errors.push(
-      `Protected rule files are read-only for collaborators; only @jayeshVenkat may modify them. ` +
+      `Protected rule files are read-only for collaborators; only the repository owner may modify them. ` +
         `Changed by "${who || "unknown"}": ${protectedChanges.join(", ")}. ` +
-        `Remove these files from the PR and propose the rule change to @jayeshVenkat instead.`,
+        `Remove these files from the PR and propose the rule change to the repository owner instead.`,
     );
   }
 

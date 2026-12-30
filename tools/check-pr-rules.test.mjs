@@ -42,7 +42,7 @@ for (const p of PROTECTED_PATHS) {
     const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p, "README.md"] }));
     assert.equal(r.ok, false);
     assert.match(r.errors.join(" "), /read-only for collaborators/);
-    assert.match(r.errors.join(" "), /@jayeshVenkat/);
+    assert.match(r.errors.join(" "), /repository owner/);
     assert.deepEqual(r.protectedChanges, [p]);
   });
 

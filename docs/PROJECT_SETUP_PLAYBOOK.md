@@ -84,7 +84,7 @@ filed and fixed a report) are planned in feedback #186 and are **not** on
 kebab-case actor slugs.
 
 **Reporter formatting.** Write the reporter with the account provider in
-parentheses, for example `jayeshVenkat (GitHub)` or `<Name> (Google)`.
+parentheses, for example `<github-login> (GitHub)` or `<Name> (Google)`.
 `create_feedback` adds `(GitHub)` automatically when no provider is given.
 Accepted tags are `(Google)`, `(Facebook)`, `(GitHub)` and `(Apple)`.
 

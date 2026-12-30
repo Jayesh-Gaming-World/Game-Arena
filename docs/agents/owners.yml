@@ -1,13 +1,13 @@
 # docs/agents/owners.yml — PR owner registry for Game Arena.
 #
-# Jayesh's future dashboard will edit this file.
+# The repository owner's future dashboard will edit this file.
 #
 # Each owner pair is one GitHub login plus one actor slug, written in pull
 # requests as "Lifecycle-Owner: <github-login> (<actor>)".
 #
-# Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
+# Every agent on the repository owner's account (CI Agent, Code Review Agent and
 # Build Agent) uses the same actor, grok-bot. Their Lifecycle-Owner is always
-# "jayeshVenkat (grok-bot)" and their label is actor:grok-bot. The roles of
+# the repository owner login with actor grok-bot, and their label is actor:grok-bot. The roles of
 # that one entry are listed in its "roles" field.
 #
 # Contributor actor names are free-form: contributors choose their own actor

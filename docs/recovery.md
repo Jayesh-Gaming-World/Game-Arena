@@ -43,8 +43,8 @@ Record owner, UTC start and end, source and target revisions, snapshot time, las
 | --- | --- |
 | Database provider | Neon Postgres (production project; connection string only in Vercel environment variables) |
 | Application hosting | Vercel Pro (`game-arena-live.vercel.app`, deployed from `Jayesh-Gaming-World/Game-Arena` `main`) |
-| Recovery owner | Jayesh Venkatesan |
-| Backup operator | Venkat Sundramurthy |
+| Recovery owner | The repository owner |
+| Backup operator | The backup operator |
 | Provider PITR / history window | To confirm in the Neon console (Project → Settings → History / restore window) and record here (tracked in feedback #114) |
 | Last verified provider backup | Not yet verified; record the date and the Neon console evidence reference here |
 

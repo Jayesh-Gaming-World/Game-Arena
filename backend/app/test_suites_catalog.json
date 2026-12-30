@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1621,
+  "total_tests": 1627,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 629,
+      "test_count": 631,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -565,6 +565,22 @@
           "file_path": "backend/tests/test_api.py",
           "line_number": 921,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_api.py#L921"
+        },
+        {
+          "test_id": "backend/tests/test_approved_maintainers.py::test_initial_member_matches_the_seeded_repository_owner",
+          "test_name": "test_initial_member_matches_the_seeded_repository_owner",
+          "description": "Verifies initial member matches the seeded repository owner. (approved maintainers)",
+          "file_path": "backend/tests/test_approved_maintainers.py",
+          "line_number": 17,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_approved_maintainers.py#L17"
+        },
+        {
+          "test_id": "backend/tests/test_approved_maintainers.py::test_approved_maintainer_delegates_to_live_owner_authorization",
+          "test_name": "test_approved_maintainer_delegates_to_live_owner_authorization",
+          "description": "Verifies approved maintainer delegates to live owner authorization. (approved maintainers)",
+          "file_path": "backend/tests/test_approved_maintainers.py",
+          "line_number": 24,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_approved_maintainers.py#L24"
         },
         {
           "test_id": "backend/tests/test_boost_prices.py::test_every_boost_is_listed_at_its_default",
@@ -5078,7 +5094,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 871,
+      "test_count": 875,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5487,6 +5503,38 @@
           "file_path": "tools/approved-contributor-gate.test.mjs",
           "line_number": 341,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/approved-contributor-gate.test.mjs#L341"
+        },
+        {
+          "test_id": "tools/approved-maintainers.test.mjs::initial Approved Maintainers list contains only the repository owner",
+          "test_name": "initial Approved Maintainers list contains only the repository owner",
+          "description": "Initial Approved Maintainers list contains only the repository owner.",
+          "file_path": "tools/approved-maintainers.test.mjs",
+          "line_number": 14,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/approved-maintainers.test.mjs#L14"
+        },
+        {
+          "test_id": "tools/approved-maintainers.test.mjs::maintainer and owner checks are case-insensitive",
+          "test_name": "maintainer and owner checks are case-insensitive",
+          "description": "Maintainer and owner checks are case-insensitive.",
+          "file_path": "tools/approved-maintainers.test.mjs",
+          "line_number": 19,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/approved-maintainers.test.mjs#L19"
+        },
+        {
+          "test_id": "tools/approved-maintainers.test.mjs::contributors and empty logins are not Approved Maintainers",
+          "test_name": "contributors and empty logins are not Approved Maintainers",
+          "description": "Contributors and empty logins are not Approved Maintainers.",
+          "file_path": "tools/approved-maintainers.test.mjs",
+          "line_number": 25,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/approved-maintainers.test.mjs#L25"
+        },
+        {
+          "test_id": "tools/approved-maintainers.test.mjs::CI identity checks read the shared list instead of a private login constant",
+          "test_name": "CI identity checks read the shared list instead of a private login constant",
+          "description": "CI identity checks read the shared list instead of a private login constant.",
+          "file_path": "tools/approved-maintainers.test.mjs",
+          "line_number": 32,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/approved-maintainers.test.mjs#L32"
         },
         {
           "test_id": "tools/arena-boost.test.mjs::only moved sliders are saved, and the default is sent as a reset",
@@ -10521,9 +10569,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L32"
         },
         {
-          "test_id": "tools/pr-owner-labels.test.mjs::registry header says Jayesh's future dashboard will edit it",
-          "test_name": "registry header says Jayesh's future dashboard will edit it",
-          "description": "Registry header says Jayesh's future dashboard will edit it.",
+          "test_id": "tools/pr-owner-labels.test.mjs::registry header says the repository owner's future dashboard will edit it",
+          "test_name": "registry header says the repository owner's future dashboard will edit it",
+          "description": "Registry header says the repository owner's future dashboard will edit it.",
           "file_path": "tools/pr-owner-labels.test.mjs",
           "line_number": 51,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L51"
@@ -10765,16 +10813,16 @@
           "test_name": "main and scheduled runs report PR problems without failing; PR runs fail",
           "description": "Main and scheduled runs report PR problems without failing; PR runs fail.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 525,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L525"
+          "line_number": 526,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L526"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)",
           "test_name": "the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)",
           "description": "The jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot).",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 552,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L552"
+          "line_number": 553,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L553"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
@@ -10937,9 +10985,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/project-name.test.mjs#L60"
         },
         {
-          "test_id": "tools/protected-files-docs.test.mjs::AGENTS.md and CONTRIBUTING.md use the same protected-files section",
-          "test_name": "AGENTS.md and CONTRIBUTING.md use the same protected-files section",
-          "description": "AGENTS.md and CONTRIBUTING.md use the same protected-files section.",
+          "test_id": "tools/protected-files-docs.test.mjs::AGENTS.md and CONTRIBUTING.md keep the same protected-file paths",
+          "test_name": "AGENTS.md and CONTRIBUTING.md keep the same protected-file paths",
+          "description": "AGENTS.md and CONTRIBUTING.md keep the same protected-file paths.",
           "file_path": "tools/protected-files-docs.test.mjs",
           "line_number": 67,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L67"
@@ -10949,8 +10997,8 @@
           "test_name": "enforce-rules still blocks non-maintainer protected-file changes",
           "description": "Enforce-rules still blocks non-maintainer protected-file changes.",
           "file_path": "tools/protected-files-docs.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L75"
+          "line_number": 76,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L76"
         },
         {
           "test_id": "tools/reload-ac.test.mjs::only whole amounts from 1 to 10,000 are accepted",

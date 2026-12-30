@@ -50,8 +50,8 @@ Follow [recovery.md](recovery.md): restore to a separate isolated target, run th
 
 | Role | Name | Contact |
 | --- | --- | --- |
-| Owner / incident lead | Jayesh Venkatesan | To be added |
-| Backup operator | Venkat Sundramurthy | To be added |
+| Owner / incident lead | The repository owner | To be added |
+| Backup operator | The backup operator | To be added |
 | Database provider support | To be confirmed | To be added |
 | Privacy contact (data incidents) | To be named | To be added |
 

@@ -14,7 +14,7 @@
 //           queue: max, Lobby max-parallel 20. Yields while tier 1 is active.
 //
 // Subcommands (all use the GitHub REST API with GITHUB_TOKEN):
-//   node tools/ci-priority-lane.mjs check-labels   enforce-rules: priority labels must be applied by jayeshVenkat
+//   node tools/ci-priority-lane.mjs check-labels   enforce-rules: priority labels must be applied by the repository owner
 //   node tools/ci-priority-lane.mjs gate           tier 2/3 runs cancel themselves while a tier 1 run is active
 //   node tools/ci-priority-lane.mjs promote        priority label added: verify maintainer, cancel older runs of this PR, preempt for tier 1
 //   node tools/ci-priority-lane.mjs preempt        a tier 1 pull request started: preempt lower-tier drafts
@@ -27,11 +27,13 @@
 import { appendFileSync } from "node:fs";
 import { fetchWithRetry, cliRetryDeps, RateLimitError, INFRA_MESSAGE } from "./github-api-retry.mjs";
 import { pathToFileURL } from "node:url";
+import { REPOSITORY_OWNER_LOGIN } from "./approved-maintainers.mjs";
 
 export const CRITICAL_LABEL = "priority:critical";
 export const HIGH_LABEL = "priority:high";
 export const PRIORITY_LABELS = [CRITICAL_LABEL, HIGH_LABEL];
-export const MAINTAINER = "jayeshvenkat";
+// Priority labels are an owner-only power, not an Approved Maintainers grant.
+export const MAINTAINER = REPOSITORY_OWNER_LOGIN;
 export const CI_WORKFLOWS = ["lobby-smoke.yml", "multiplayer-browser.yml", "isolated-preview.yml"];
 export const ACTIVE_STATUSES = ["queued", "in_progress", "pending", "waiting", "requested"];
 // Preempted runs carry this marker in their display title so resume can find

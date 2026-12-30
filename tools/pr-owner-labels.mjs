@@ -14,6 +14,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
+import { isApprovedMaintainer, REPOSITORY_OWNER_DISPLAY, REPOSITORY_OWNER_LOGIN } from "./approved-maintainers.mjs";
 import { bodyFeedbackIds, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
 import { remoteRulesSha } from "./rules-sha.mjs";
 
@@ -225,15 +226,16 @@ export function checkRulesLine(body, rulesSha) {
 
 const lower = (v) => String(v ?? "").toLowerCase();
 
-// Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
-// Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot).
-export const MAINTAINER_LOGIN = "jayeshvenkat";
+// Every agent on the repository owner's account (CI Agent, Code Review Agent and
+// Build Agent) uses Lifecycle-Owner: <owner-login> (grok-bot).
+export const MAINTAINER_LOGIN = REPOSITORY_OWNER_LOGIN;
 export const MAINTAINER_ACTOR = "grok-bot";
-const MAINTAINER_AUTHORS = new Set(["jayeshvenkat", "game-arena-grok-bot[bot]"]);
+const MAINTAINER_AUTHORS = new Set([REPOSITORY_OWNER_LOGIN, "game-arena-grok-bot[bot]"]);
 
 /**
- * A pull request from the jayeshVenkat account, or one whose Lifecycle-Owner
- * names jayeshVenkat, must use actor grok-bot. Contributor actor names stay free-form.
+ * A pull request from the repository owner's account, or one whose
+ * Lifecycle-Owner names that account, must use actor grok-bot. Contributor
+ * actor names stay free-form.
  */
 export function checkMaintainerActor({ pr, owner }) {
   if (!owner?.ok) return [];
@@ -242,7 +244,7 @@ export function checkMaintainerActor({ pr, owner }) {
   const claimsAccount = lower(owner.login) === MAINTAINER_LOGIN;
   if (!fromAccount && !claimsAccount) return [];
   if (claimsAccount && lower(owner.actor) === MAINTAINER_ACTOR) return [];
-  return ["every agent on the jayeshVenkat account uses Lifecycle-Owner: jayeshVenkat (grok-bot), but this pull request says " + owner.login + " (" + owner.actor + ")"];
+  return ["every agent on the repository owner's account uses Lifecycle-Owner: " + REPOSITORY_OWNER_DISPLAY + " (grok-bot), but this pull request says " + owner.login + " (" + owner.actor + ")"];
 }
 
 /**
@@ -281,8 +283,10 @@ export function checkAgentsChange({ files = [], pr, owner, identityProblems = []
   const touches = files.some((f) => [f?.filename, f?.previous_filename].some((p) => lower(p) === "agents.md"));
   const truncated = Number(pr?.changed_files ?? 0) > files.length;
   if (!touches && !truncated) return [];
-  // Every maintainer agent uses the jayeshVenkat (grok-bot) owner.
-  const allowed = owner?.ok && lower(owner.login) === MAINTAINER_LOGIN && lower(owner.actor) === MAINTAINER_ACTOR;
+  // AGENTS.md writers are the repository owner and the maintainer agents on
+  // that account. Approved Maintainers on the shared list may hold the role;
+  // the grok-bot actor rule still applies to the owner's account.
+  const allowed = owner?.ok && isApprovedMaintainer(owner.login) && lower(owner.login) === MAINTAINER_LOGIN && lower(owner.actor) === MAINTAINER_ACTOR;
   if (allowed && !identityProblems.length) return [];
   if (!touches && truncated) return ["could not read every changed file to check for changes to AGENTS.md"];
   return ["this pull request changes AGENTS.md; only CI Agent and Code Review Agent may write AGENTS.md"];
@@ -369,7 +373,7 @@ const REASON_TEXT = {
   "rules": "its Rules line is missing or out of date",
   "identity": "its Lifecycle-Owner does not match the real GitHub author or committer",
   "agents": "it makes an unauthorized change to AGENTS.md",
-  "account": "it is from the jayeshVenkat account but does not use Lifecycle-Owner: jayeshVenkat (grok-bot)",
+  "account": "it is from the repository owner's account but does not use Lifecycle-Owner: " + REPOSITORY_OWNER_DISPLAY + " (grok-bot)",
   "header": "its description does not start with the two required lines in the correct form",
 };
 
@@ -407,8 +411,8 @@ export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], r
   if (reasons.includes("account")) {
     extra.push(
       "**Fix the Lifecycle-Owner line:**", "",
-      "Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot), with the label actor:grok-bot. Edit this pull request's description so line 2 is:", "",
-      "```text", "Lifecycle-Owner: jayeshVenkat (grok-bot)", "```", "",
+      "Every maintainer agent on the repository owner's account (CI Agent, Code Review Agent and Build Agent) uses Lifecycle-Owner: " + REPOSITORY_OWNER_DISPLAY + " (grok-bot), with the label actor:grok-bot. Edit this pull request's description so line 2 is:", "",
+      "```text", "Lifecycle-Owner: " + REPOSITORY_OWNER_DISPLAY + " (grok-bot)", "```", "",
     );
   }
   if (securityProblems.length) {

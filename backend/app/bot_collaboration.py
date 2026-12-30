@@ -6,7 +6,8 @@ import re
 import httpx
 
 from app.db import get_connection
-from app.contributors import has_active_mcp_owner, is_mcp_owner
+from app.approved_maintainers import is_approved_maintainer
+from app.contributors import has_active_mcp_owner
 from app.mcp_oauth import READ, WRITE, Identity
 
 REPOSITORY = "Jayesh-Gaming-World/Game-Arena"
@@ -31,8 +32,8 @@ class BotCollaborationError(Exception):
 
 
 def is_maintainer(identity: Identity) -> bool:
-    """Compatibility entry point for the shared live Owner authorization."""
-    return is_mcp_owner(identity)
+    """Approved Maintainers: live active Owner authorization."""
+    return is_approved_maintainer(identity)
 
 def _lock(connection):
     # Never hold across network calls. Serialize short enqueue/budget transactions.
@@ -388,7 +389,7 @@ def _claim(args, identity):
     request_id = _positive_int(args["request_id"], "request_id")
     invocation = _identifier(args["invocation_id"], "invocation_id")
     with get_connection() as connection:
-        if not is_mcp_owner(identity, connection=connection):
+        if not is_approved_maintainer(identity, connection=connection):
             raise BotCollaborationError("Maintainer identity required.")
         row = _get(connection, request_id, lock=True)
         if not row:
@@ -439,7 +440,7 @@ def _reply(args, identity):
     observed_sha = _sha(args["observed_head_sha"], "observed_head_sha")
     response = _text(args["response"], "response", RESPONSE_MAX)
     with get_connection() as connection:
-        if not is_mcp_owner(identity, connection=connection):
+        if not is_approved_maintainer(identity, connection=connection):
             raise BotCollaborationError("Maintainer identity required.")
         row = _get(connection, request_id, lock=True)
         replay = _check_reply(row, identity, invocation, generation, observed_sha, response)
@@ -454,7 +455,7 @@ def _reply(args, identity):
         raise BotCollaborationError("GitHub PR head changed or observed_head_sha does not match; recheck GitHub.")
 
     with get_connection() as connection:
-        if not is_mcp_owner(identity, connection=connection):
+        if not is_approved_maintainer(identity, connection=connection):
             raise BotCollaborationError("Maintainer identity required.")
         row = _get(connection, request_id, lock=True)
         # A different worker may have reclaimed the request while GitHub was being queried.
@@ -516,7 +517,7 @@ def dispatch(name: str, args: dict, identity: Identity) -> dict:
                 WHERE requester_id = %s ORDER BY created_at DESC, request_id DESC LIMIT %s
             """, (identity.user_id, limit)).fetchall()
         else:  # list_maintainer_inbox
-            if not is_mcp_owner(identity, connection=connection):
+            if not is_approved_maintainer(identity, connection=connection):
                 raise BotCollaborationError("Maintainer identity required.")
             rows = connection.execute("""
                 SELECT *, clock_timestamp() AS db_now FROM bot_collaboration_requests
