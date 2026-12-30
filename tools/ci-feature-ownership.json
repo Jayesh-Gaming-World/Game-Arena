@@ -555,7 +555,9 @@
           ]
         }
       ],
-      "full": false,
+      "full": false
+    },
+    {
       "id": "ci-mandatory-cancellation",
       "paths": [
         "tools/cancel-pr-run-on-mandatory-failure.mjs",
