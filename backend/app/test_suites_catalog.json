@@ -6525,80 +6525,80 @@
           "test_name": "labeled and unlabeled start Lobby startup so admission changes start a run",
           "description": "Labeled and unlabeled start Lobby startup so admission changes start a run.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 80,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L80"
+          "line_number": 84,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L84"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::each pull request has one concurrency group, and a new pull request event cancels its older run",
           "test_name": "each pull request has one concurrency group, and a new pull request event cancels its older run",
           "description": "Each pull request has one concurrency group, and a new pull request event cancels its older run.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 86,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L86"
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L90"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::ready and non-admission label events neither start jobs nor cancel running CI (#315)",
           "test_name": "ready and non-admission label events neither start jobs nor cancel running CI (#315)",
           "description": "Ready and non-admission label events neither start jobs nor cancel running CI (#315).",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 101,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L101"
+          "line_number": 105,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L105"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::main pushes and manual runs never cancel each other",
           "test_name": "main pushes and manual runs never cancel each other",
           "description": "Main pushes and manual runs never cancel each other.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 151,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L151"
+          "line_number": 155,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L155"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::admission gate is green with admitted yes/no from the live pull request labels",
           "test_name": "admission gate is green with admitted yes/no from the live pull request labels",
           "description": "Admission gate is green with admitted yes/no from the live pull request labels.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 211,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L211"
+          "line_number": 215,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L215"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::admission gate retries API errors and fails loudly without admitting when lookups keep failing",
           "test_name": "admission gate retries API errors and fails loudly without admitting when lookups keep failing",
           "description": "Admission gate retries API errors and fails loudly without admitting when lookups keep failing.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 242,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L242"
+          "line_number": 246,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L246"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::only the main production check waits for admission; browser suites run outside admission (feedback #371)",
           "test_name": "only the main production check waits for admission; browser suites run outside admission (feedback #371)",
           "description": "Only the main production check waits for admission; browser suites run outside admission (feedback #371).",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 266,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L266"
+          "line_number": 270,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L270"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::every Lobby startup check runs on pull requests whether or not they are admitted",
           "test_name": "every Lobby startup check runs on pull requests whether or not they are admitted",
           "description": "Every Lobby startup check runs on pull requests whether or not they are admitted.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 282,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L282"
+          "line_number": 286,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L286"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::a pull request run uses at most the five initial jobs, and browser tests keep their runner caps",
           "test_name": "a pull request run uses at most the five initial jobs, and browser tests keep their runner caps",
           "description": "A pull request run uses at most the five initial jobs, and browser tests keep their runner caps.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 306,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L306"
+          "line_number": 310,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L310"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::browser test runs keep the main runner caps and never cancel each other",
           "test_name": "browser test runs keep the main runner caps and never cancel each other",
           "description": "Browser test runs keep the main runner caps and never cancel each other.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 342,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L342"
+          "line_number": 346,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L346"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
@@ -7237,72 +7237,72 @@
           "test_name": "the plan job outputs a dynamic matrix and the empty-matrix flag",
           "description": "The plan job outputs a dynamic matrix and the empty-matrix flag.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 65,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L65"
+          "line_number": 68,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L68"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 4, and runs in the separate browser workflow",
           "test_name": "the browser matrix is dynamic, capped at 4, and runs in the separate browser workflow",
           "description": "The browser matrix is dynamic, capped at 4, and runs in the separate browser workflow.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 73,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L73"
+          "line_number": 76,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L76"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the browser startup check is planned and runs in the separate browser workflow",
           "test_name": "the browser startup check is planned and runs in the separate browser workflow",
           "description": "The browser startup check is planned and runs in the separate browser workflow.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 87,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L87"
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L90"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::no workflow cancels superseded runs on main",
           "test_name": "no workflow cancels superseded runs on main",
           "description": "No workflow cancels superseded runs on main.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L98"
+          "line_number": 101,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L101"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::plan outputs list only the Lobby startup checks a pull request needs",
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 139,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L139"
+          "line_number": 142,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L142"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 153,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L153"
+          "line_number": 156,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L156"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 164,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L164"
+          "line_number": 167,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L167"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 190,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L190"
+          "line_number": 193,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L193"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::each mandatory check has a fail-fast watcher that cancels only this run",
           "test_name": "each mandatory check has a fail-fast watcher that cancels only this run",
           "description": "Each mandatory check has a fail-fast watcher that cancels only this run.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 210,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L210"
+          "line_number": 213,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L213"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
@@ -8469,64 +8469,64 @@
           "test_name": "base-branch guard workflow runs from workflow_run and never checks out pull request code",
           "description": "Base-branch guard workflow runs from workflow_run and never checks out pull request code.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 30,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L30"
+          "line_number": 32,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L32"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard",
           "test_name": "collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard",
           "description": "Collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 46,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L46"
+          "line_number": 48,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L48"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator setting jobs.enforce-rules if to false fails the base guard",
           "test_name": "collaborator setting jobs.enforce-rules if to false fails the base guard",
           "description": "Collaborator setting jobs.enforce-rules if to false fails the base guard.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 59,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L59"
+          "line_number": 61,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L61"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator editing an unrelated lobby job still passes the base guard",
           "test_name": "collaborator editing an unrelated lobby job still passes the base guard",
           "description": "Collaborator editing an unrelated lobby job still passes the base guard.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 72,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L72"
+          "line_number": 74,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L74"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::only a current-head human maintainer approval allows rewriting jobs.enforce-rules",
           "test_name": "only a current-head human maintainer approval allows rewriting jobs.enforce-rules",
           "description": "Only a current-head human maintainer approval allows rewriting jobs.enforce-rules.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 83,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L83"
+          "line_number": 85,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L85"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator changing the default-branch guard workflow fails",
           "test_name": "collaborator changing the default-branch guard workflow fails",
           "description": "Collaborator changing the default-branch guard workflow fails.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 102,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L102"
+          "line_number": 104,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L104"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator renaming a guard trigger workflow fails",
           "test_name": "collaborator renaming a guard trigger workflow fails",
           "description": "Collaborator renaming a guard trigger workflow fails.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 110,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L110"
+          "line_number": 112,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L112"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator adding another workflow that reports enforce-rules fails",
           "test_name": "collaborator adding another workflow that reports enforce-rules fails",
           "description": "Collaborator adding another workflow that reports enforce-rules fails.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 120,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L120"
+          "line_number": 122,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L122"
         },
         {
           "test_id": "tools/enforce-rules-job-guard.test.mjs::workflow parses and the unchanged workflow passes the guard",
@@ -8757,112 +8757,112 @@
           "test_name": "collaborator",
           "description": "Collaborator.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 139,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L139"
+          "line_number": 140,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L140"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::a trusted successful guard check on the current head allows review and merge",
           "test_name": "a trusted successful guard check on the current head allows review and merge",
           "description": "A trusted successful guard check on the current head allows review and merge.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 164,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L164"
+          "line_number": 165,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L165"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::a missing guard check blocks review and merge, including when only an older head passed",
           "test_name": "a missing guard check blocks review and merge, including when only an older head passed",
           "description": "A missing guard check blocks review and merge, including when only an older head passed.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 171,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L171"
+          "line_number": 172,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L172"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::failed, pending, skipped, neutral and cancelled trusted guard results block",
           "test_name": "failed, pending, skipped, neutral and cancelled trusted guard results block",
           "description": "Failed, pending, skipped, neutral and cancelled trusted guard results block.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 180,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L180"
+          "line_number": 181,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L181"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::the latest trusted result decides, and failed guard workflows or pending newer runs block",
           "test_name": "the latest trusted result decides, and failed guard workflows or pending newer runs block",
           "description": "The latest trusted result decides, and failed guard workflows or pending newer runs block.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 194,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L194"
+          "line_number": 195,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L195"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::checks supplied by a pull request workflow or another app cannot satisfy the gate",
           "test_name": "checks supplied by a pull request workflow or another app cannot satisfy the gate",
           "description": "Checks supplied by a pull request workflow or another app cannot satisfy the gate.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 223,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L223"
+          "line_number": 224,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L224"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::guard records must come from the default-branch workflow_run",
           "test_name": "guard records must come from the default-branch workflow_run",
           "description": "Guard records must come from the default-branch workflow_run.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 257,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L257"
+          "line_number": 258,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L258"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::a forged newer success does not replace a trusted result, and later pages are read",
           "test_name": "a forged newer success does not replace a trusted result, and later pages are read",
           "description": "A forged newer success does not replace a trusted result, and later pages are read.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 277,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L277"
+          "line_number": 278,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L278"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::API errors and a changed head fail closed",
           "test_name": "API errors and a changed head fail closed",
           "description": "API errors and a changed head fail closed.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 292,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L292"
+          "line_number": 293,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L293"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::only the default branch determines the initial bootstrap exception",
           "test_name": "only the default branch determines the initial bootstrap exception",
           "description": "Only the default branch determines the initial bootstrap exception.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 309,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L309"
+          "line_number": 310,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L310"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::collaborators cannot add workflows that can publish enforce-rules-guard",
           "test_name": "collaborators cannot add workflows that can publish enforce-rules-guard",
           "description": "Collaborators cannot add workflows that can publish enforce-rules-guard.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 337,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L337"
+          "line_number": 338,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L338"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::collaborators cannot change the review and merge gate",
           "test_name": "collaborators cannot change the review and merge gate",
           "description": "Collaborators cannot change the review and merge gate.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 368,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L368"
+          "line_number": 369,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L369"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::guard workflow and review instructions use the default-branch gate",
           "test_name": "guard workflow and review instructions use the default-branch gate",
           "description": "Guard workflow and review instructions use the default-branch gate.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 379,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L379"
+          "line_number": 380,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L380"
         },
         {
           "test_id": "tools/enforce-rules-review-gate.test.mjs::the review gate rechecks approvals made or dismissed after the default-branch guard",
           "test_name": "the review gate rechecks approvals made or dismissed after the default-branch guard",
           "description": "The review gate rechecks approvals made or dismissed after the default-branch guard.",
           "file_path": "tools/enforce-rules-review-gate.test.mjs",
-          "line_number": 390,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L390"
+          "line_number": 393,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L393"
         },
         {
           "test_id": "tools/enforce-rules-review.test.mjs::a separate workflow re-runs enforce-rules when a review is submitted or dismissed",
@@ -8877,24 +8877,24 @@
           "test_name": "no pull_request_review workflow defines security, game-performance or watchdog checks",
           "description": "No pull_request_review workflow defines security, game-performance or watchdog checks.",
           "file_path": "tools/enforce-rules-review.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L75"
+          "line_number": 48,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L48"
         },
         {
           "test_id": "tools/enforce-rules-review.test.mjs::enforce-rules runs the checker and approver config from the base commit",
           "test_name": "enforce-rules runs the checker and approver config from the base commit",
           "description": "Enforce-rules runs the checker and approver config from the base commit.",
           "file_path": "tools/enforce-rules-review.test.mjs",
-          "line_number": 94,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L94"
+          "line_number": 67,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L67"
         },
         {
           "test_id": "tools/enforce-rules-review.test.mjs::a missing maintainer approval fails enforce-rules without fail-fast cancellation",
           "test_name": "a missing maintainer approval fails enforce-rules without fail-fast cancellation",
           "description": "A missing maintainer approval fails enforce-rules without fail-fast cancellation.",
           "file_path": "tools/enforce-rules-review.test.mjs",
-          "line_number": 101,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L101"
+          "line_number": 74,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L74"
         },
         {
           "test_id": "tools/fast-hoops-hands.test.mjs::hands are compact and built from finite, outward-facing geometry",
@@ -11621,16 +11621,16 @@
           "test_name": "enforce-rules still blocks non-maintainer protected-file changes",
           "description": "Enforce-rules still blocks non-maintainer protected-file changes.",
           "file_path": "tools/protected-files-docs.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L79"
+          "line_number": 75,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L75"
         },
         {
           "test_id": "tools/protected-files-docs.test.mjs::protected-file docs say a current-head approval from a maintainer passes enforce-rules",
           "test_name": "protected-file docs say a current-head approval from a maintainer passes enforce-rules",
           "description": "Protected-file docs say a current-head approval from a maintainer passes enforce-rules.",
           "file_path": "tools/protected-files-docs.test.mjs",
-          "line_number": 95,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L95"
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L91"
         },
         {
           "test_id": "tools/reload-ac.test.mjs::only whole amounts from 1 to 10,000 are accepted",

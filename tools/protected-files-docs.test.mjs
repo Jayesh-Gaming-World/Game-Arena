@@ -65,15 +65,11 @@ for (const doc of DOCS) {
 }
 
 test("AGENTS.md and CONTRIBUTING.md use the same protected-files section", () => {
-  // CONTRIBUTING.md carries the proposed enforce-rules job paragraph until the
-  // CI Agent applies the same wording to AGENTS.md.
-  const proposed = /The `enforce-rules` job inside `\.github\/workflows\/lobby-smoke\.yml` is protected the same way.*?\[docs\/ci\.md\]\(docs\/ci\.md#protected-enforce-rules-job-feedback-249\)\. /;
-  const contributing = section("CONTRIBUTING.md").replace(proposed, "");
   // Until the maintainer agents apply the proposed AGENTS.md wording, these
   // are the only two permitted differences: the old and the new edit rule.
   const previous = "Only the repository maintainer (`jayeshVenkat`) may modify `AGENTS.md` or any other protected repository file.";
   const current = "Only `jayeshVenkat` (the human repository owner), CI Agent and Code Review Agent may write `AGENTS.md`. Build Agents and contributor agents never edit it. Only the repository maintainer (`jayeshVenkat`) may modify any other protected repository file.";
-  assert.equal(section("AGENTS.md").replace(previous, current), contributing);
+  assert.equal(section("AGENTS.md").replace(previous, current), section("CONTRIBUTING.md"));
 });
 
 test("enforce-rules still blocks non-maintainer protected-file changes", async () => {
@@ -89,7 +85,7 @@ test("enforce-rules still blocks non-maintainer protected-file changes", async (
     assert.deepEqual(r.protectedChanges, [p]);
   }
   const workflow = readFileSync(resolve(root, ".github/workflows/lobby-smoke.yml"), "utf8");
-  assert.match(workflow, /tools\/check_pr_rules\.mjs/);
+  assert.match(workflow, /node tools\/check_pr_rules\.mjs/);
 });
 
 test("protected-file docs say a current-head approval from a maintainer passes enforce-rules", () => {

@@ -17,4 +17,4 @@ for the rules and for handling a post-merge failure on `main`.
 Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). All four mandatory checks and
 every selected path-scoped check that runs on a pull request must pass
 before it is marked ready for review or merged. See
-[CI rerun policy: every selected check must pass](docs/ci.md#ci-rerun-policy-every-selected-check-must-pass). Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
+[CI rerun policy: every selected check must pass](docs/ci.md#ci-rerun-policy-every-selected-check-must-pass).

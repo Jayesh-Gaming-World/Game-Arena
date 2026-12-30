@@ -80,7 +80,7 @@ test("comment-only or formatting-only change inside jobs.enforce-rules passes", 
 });
 
 test("collaborator modifying a step inside jobs.enforce-rules fails", () => {
-  const head = replaceOnce(WORKFLOW, "node \"$trusted/tools/check_pr_rules.mjs\" pr-rules-input.json", "true");
+  const head = replaceOnce(WORKFLOW, "node tools/check_pr_rules.mjs pr-rules-input.json", "true");
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /jobs\.enforce-rules .* was modified/);

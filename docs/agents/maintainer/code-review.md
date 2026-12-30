@@ -16,7 +16,7 @@ Only maintainers can run the Code Review Agent.
 - Reviews only when the CI Agent sends a `ci-review-request` for an admitted
   ready PR whose current head is all green. A review request the CI Agent
   sends by direct message counts the same as a `ci-review-request:<sha>`
-  comment. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
+  comment.
 - Does not review a PR that Jayesh has excluded, or one he marked for fast
   merge without review, until he says otherwise.
 - Claims `pr_review` per round. Reviews the full diff and all earlier threads

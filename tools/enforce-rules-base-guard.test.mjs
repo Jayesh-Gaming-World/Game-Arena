@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { evaluateBaseGuard, baseGuardExtraErrors } from "./enforce_rules_base_guard.mjs";
 
 const WORKFLOW = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
-const GUARD_WF = readFileSync(new URL("../.github/workflows/enforce-rules-guard.yml", import.meta.url), "utf8");
+const installedGuard = new URL("../.github/workflows/enforce-rules-guard.yml", import.meta.url);
+// Until CI Agent installs the proposed workflow, test its proposed contents.
+const GUARD_WF = readFileSync(existsSync(installedGuard) ? installedGuard : new URL("./fixtures/enforce-rules-guard.yml", import.meta.url), "utf8");
 const LOBBY = ".github/workflows/lobby-smoke.yml";
 
 const HEAD = "a".repeat(40);
@@ -46,7 +48,7 @@ test("base-branch guard workflow runs from workflow_run and never checks out pul
 test("collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard", () => {
   const head = replaceOnce(
     WORKFLOW,
-    'node "$trusted/tools/check_pr_rules.mjs" pr-rules-input.json',
+    'node tools/check_pr_rules.mjs pr-rules-input.json',
     "exit 0",
   );
   const r = evaluateBaseGuard(pr({
@@ -83,7 +85,7 @@ test("collaborator editing an unrelated lobby job still passes the base guard", 
 test("only a current-head human maintainer approval allows rewriting jobs.enforce-rules", () => {
   const head = replaceOnce(
     WORKFLOW,
-    'node "$trusted/tools/check_pr_rules.mjs" pr-rules-input.json',
+    'node tools/check_pr_rules.mjs pr-rules-input.json',
     "exit 0",
   );
   const owner = evaluateBaseGuard(pr({

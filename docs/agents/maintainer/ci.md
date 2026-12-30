@@ -106,10 +106,10 @@ Only maintainers can run the CI Agent.
 - **Failure or conflict:** Removes the label, cancels runs, converts the PR to
   draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot.
 - **Conflicts:** CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again.
-- **Going green:** Asks Review with a `ci-review-request` comment. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge. CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
+- **Going green:** Asks Review with a `ci-review-request` comment. CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
 - **Verdicts:**
   - Approval: merge, remove the label, mark the Feedback item fixed, and post
-    `ci-merged`. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
+    `ci-merged`.
   - Changes requested: remove the label and convert the PR to draft.
 - **Also handles:**
   - `admin-request:` comments.

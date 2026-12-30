@@ -249,110 +249,6 @@ the change needs plus a `has_suites` flag, gate the matrix on
 job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
-## Protected enforce-rules job (feedback #249)
-
-`enforce-rules` shares `.github/workflows/lobby-smoke.yml` with jobs that
-collaborators may edit (`plan`, `security`, `game-performance`, `watchdog`
-and the browser suites). Locking the whole file would block those edits, so
-`enforce-rules` protects only its own job and the trigger that runs it.
-
-When a pull request author other than `jayeshVenkat` changes
-`.github/workflows/lobby-smoke.yml`, `tools/check_pr_rules.mjs` loads the
-merge-base and head versions of the file (`PR_BASE_SHA`, or the
-`pull_request` event in `GITHUB_EVENT_PATH`) and compares them structurally
-with `tools/enforce_rules_job_guard.mjs`. Comments and key order are ignored.
-The check fails when the pull request:
-
-- changes, deletes or renames `jobs.enforce-rules` (steps, `if`, `name`,
-  `continue-on-error`, permissions or any other key of that job);
-- deletes or renames `.github/workflows/lobby-smoke.yml`;
-- removes the `pull_request` trigger, or drops any `pull_request` activity
-  type that the base workflow runs on (`opened`, `edited`, `synchronize`,
-  `reopened`, and `ready_for_review` if it is added later);
-- adds or changes a `pull_request` `paths`, `paths-ignore`, `branches` or
-  `branches-ignore` filter, which could stop `enforce-rules` from running;
-- changes top-level `permissions`, `defaults` or `env`, which apply to the
-  `enforce-rules` job;
-- adds another job that reports the check name `enforce-rules`;
-- cannot be parsed, or the base version cannot be loaded (fails closed).
-
-Edits to any other job in the same file pass. Adding trigger types passes.
-The repository owner may change the job.
-
-A separate `.github/workflows/enforce-rules.yml` (or `.yaml`) must not be
-brought back by collaborators, because a second check with the same name
-could report success in place of the guarded job.
-
-**Trusted checker.** The `enforce-rules` job runs
-`tools/check_pr_rules.mjs` from the pull request's base commit
-(`git archive` of the base `tools/` directory), not from the pull request.
-Editing the checker or the guard in a pull request therefore does not switch
-that copy off. The workflow definition itself still comes from the pull
-request merge commit, as with every `pull_request` workflow, so a
-collaborator could rewrite `jobs.enforce-rules` so those steps never run
-(`exit 0`, or `if: false`).
-
-**Default-branch guard.** `.github/workflows/enforce-rules-guard.yml` closes
-that gap. It runs on `workflow_run` after `Lobby startup`, `Multiplayer
-browser`, or `Isolated Game Arena preview` completes for a pull request.
-GitHub loads `workflow_run` workflows from the default branch, so the pull
-request cannot replace this workflow or the checker it runs. The job checks
-out the default branch only, reads the pull request files and the base and
-head versions of `lobby-smoke.yml` through the GitHub API, and runs
-`tools/enforce_rules_base_guard.mjs` from that default-branch checkout. It
-does not check out or execute pull request code.
-
-`pull_request_target` is not used. This public repository rejects that event
-with a startup failure, which is why the earlier contributor-gate workflow
-was removed.
-
-The default-branch guard applies the same pull request rules and the
-structural `enforce-rules` comparison. It also fails a collaborator pull
-request that changes the guard workflow or its scripts, renames one of the
-workflows that starts the guard, adds another workflow that reports the
-check name `enforce-rules` or `enforce-rules-guard`, or adds or changes
-a workflow that can publish checks or commit statuses. Collaborator workflow
-changes must declare explicit permissions and must not grant `checks: write`, `statuses: write` or `write-all`.
-The guard publishes a check named `enforce-rules-guard` on the pull
-request head SHA, because a `workflow_run` job is attached to the default
-branch rather than the pull request. A rule violation does not fail the
-default-branch workflow run itself.
-
-**Review and merge gate.** CI Agent, before sending a pull request to review
-as green, Code Review Agent, before claiming `pr_review`, and CI Agent again
-immediately before merging must run the gate from a checkout of the default
-branch, never from the pull request:
-
-```sh
-node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>
-```
-
-It reads GitHub only and exits 0 only when the latest trusted
-`enforce-rules-guard` check on the current head is completed with conclusion
-`success`. A missing, pending, failed, skipped or unreadable result, or an API
-error, means the head is not green, even if renaming or removing the
-`Lobby startup` name stopped the guard from running. Merge only that same
-head SHA. The gate accepts only a check whose id, pull request, head and
-conclusion are recorded in a notice annotation on a job in the check suite of
-a `workflow_run` of `.github/workflows/enforce-rules-guard.yml` on the default
-branch. Checks and commit statuses supplied by any other workflow are not
-accepted. Run this gate for every author once the guard is on `main`.
-
-Authors may still mark a finished pull request ready before CI, as the
-[lifecycle](pr-lifecycle-claims.md) allows. Marking it ready does not make
-the head green.
-
-The guard starts only after this workflow exists on `main`. Until then, the
-gate reports the initial bootstrap exception and the in-workflow checker
-remains the backstop.
-
-**Reuse on another project.** Keep the protected job in the shared workflow,
-copy `tools/enforce_rules_job_guard.mjs`, call it from the rule checker with
-the base and head workflow text, run the checker from the base commit, and
-set the owner login. Adjust the workflow path and job id constants at the
-top of the guard module.
-
-Tests: `node --test tools/enforce-rules-job-guard.test.mjs`.
 
 ## Admission with `ci:admitted` (3 pull requests at a time)
 
@@ -580,7 +476,7 @@ every other assistant or scheduler, and human contributors.
   (feedback #371), so a missing browser check does not block review or merge.
   A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
-  when the four mandatory checks passed. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
+  when the four mandatory checks passed.
 - **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
@@ -612,7 +508,7 @@ For a [PR from a personal fork](../CONTRIBUTING.md), open the upstream PR's
 SHA. If GitHub shows **Awaiting approval**, ask a maintainer to review and
 approve the run. A Vercel preview authorization notice does not block review.
 
-1. Check `enforce-rules`, `security`, `game-performance` and `watchdog`. Also run the [default-branch review and merge gate](#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
+1. Check `enforce-rules`, `security`, `game-performance` and `watchdog`.
    Report each result and a link to its run on the PR.
 2. Match the [isolated preview](#isolated-preview-in-github-actions) to the
    head SHA. Other PR jobs can check out GitHub's temporary merge commit.

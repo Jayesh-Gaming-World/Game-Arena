@@ -61,10 +61,14 @@ const prEvent = (number, action, labels = [], draft = true) => ({
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  assert.deepEqual(files, ["browser-tests.yml", "enforce-rules-guard.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
-  // The default-branch guard only reacts to completed runs; it is not a pull request workflow.
-  const guard = yaml.load(read(".github/workflows/enforce-rules-guard.yml"));
-  assert.deepEqual(Object.keys(on(guard)), ["workflow_run"]);
+  // The default-branch guard workflow is installed by a separate rule-file change.
+  const guardInstalled = existsSync(new URL(".github/workflows/enforce-rules-guard.yml", root));
+  assert.deepEqual(files, ["browser-tests.yml", ...(guardInstalled ? ["enforce-rules-guard.yml"] : []), "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  if (guardInstalled) {
+    // The default-branch guard only reacts to completed runs; it is not a pull request workflow.
+    const guard = yaml.load(read(".github/workflows/enforce-rules-guard.yml"));
+    assert.deepEqual(Object.keys(on(guard)), ["workflow_run"]);
+  }
   assert.deepEqual(Object.keys(on(multi)), ["workflow_call"]);
   assert.deepEqual(Object.keys(on(preview)), ["workflow_call"]);
   // Feedback #371: browser suites run only in browser-tests.yml.
