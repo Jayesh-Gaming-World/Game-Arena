@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1646,
+  "total_tests": 1647,
   "suites": [
     {
       "suite_name": "security",
@@ -5214,7 +5214,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 879,
+      "test_count": 880,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7351,6 +7351,14 @@
           "file_path": "tools/ci-pipeline-model.test.mjs",
           "line_number": 72,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L72"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::phone and short landscape give the Refresh button room for its label",
+          "test_name": "phone and short landscape give the Refresh button room for its label",
+          "description": "Phone and short landscape give the Refresh button room for its label.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 83,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L83"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",

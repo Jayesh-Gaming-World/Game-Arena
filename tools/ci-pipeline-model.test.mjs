@@ -79,3 +79,8 @@ test("desktop queue reserves enough width for every GitHub link", () => {
   assert.ok(last && Number(last[1]) >= 52, "the final column must fit the GitHub link");
   assert.match(css, /\.devcrm-chevron, \.devcrm-queue-static \.devcrm-link \{ grid-area: chev; \}/);
 });
+
+test("phone and short landscape give the Refresh button room for its label", () => {
+  const css = readFileSync(new URL("../client/src/dev/ciRunMap.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 720px\), \(max-height: 500px\) \{\s*\.devcrm \.devfb-heading \.devcrm-controls \.devfb-btn:not\(\[aria-label\]\) \{ width: auto;/);
+});
