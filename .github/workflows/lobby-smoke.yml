@@ -232,18 +232,25 @@ jobs:
       )
     name: enforce-rules
     runs-on: ubuntu-latest
+    outputs:
+      approval_pending: ${{ steps.rules.outputs.approval_pending }}
     # Leave room for the shared retry budget to fail with the infra message (#307).
     timeout-minutes: 12
     env:
       GITHUB_API_RETRY_BUDGET_MINUTES: "8"
     steps:
+      # The checker, the approver lookup and its config come from the BASE
+      # commit, so a pull request cannot rewrite its own gate. The pull
+      # request's changed files are read through the API, not from a checkout.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Check PR rules
+        id: rules
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -281,7 +288,17 @@ jobs:
               trustedApprovers,
             }));
           '
+          # Exit 3 means the only failure is a missing human maintainer
+          # approval. Record it so gate-fail-fast leaves the other checks alone.
+          set +e
           node tools/check_pr_rules.mjs pr-rules-input.json
+          status=$?
+          set -e
+          if [ "$status" -eq 3 ]; then
+            echo "approval_pending=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=enforce-rules::Waiting for a human maintainer approval on the current head."
+          fi
+          exit "$status"
       - name: Check priority labels were applied by the maintainer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -794,7 +811,10 @@ jobs:
   gate-fail-fast-enforce-rules:
     name: gate-fail-fast (enforce-rules)
     needs: enforce-rules
-    if: failure()
+    # A missing human maintainer approval fails enforce-rules but does not
+    # cancel the other mandatory checks, so a later approval can make the
+    # head green by re-running only enforce-rules.
+    if: failure() && needs.enforce-rules.outputs.approval_pending != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

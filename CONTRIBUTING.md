@@ -31,7 +31,7 @@ it; they put proposed AGENTS.md wording in the PR body.
 Every change to a rule file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 `docs/agents/**`, `docs/ci.md`, `docs/pr-lifecycle-claims.md`,
 `docs/review-knowledge.md` or `.github/**`) needs
-`jayeshVenkat`'s own approval before merge, even when a maintainer agent
+a human maintainer's approval before merge, even when a maintainer agent
 wrote it.
 
 The roles and shared rules below apply to every contributor. Use the fork
@@ -234,8 +234,8 @@ collaborator and every AI assistant a collaborator uses.
   `jayeshVenkat` as items through the Feedback MCP, with a title beginning
   `Decision needed (owner: jayeshVenkat)` and kind `operations`, rather
   than keeping them only in agent memory.
-- **Rule-file approval.** Every change to a rule file needs `jayeshVenkat`'s
-  own approval before merge, even when a maintainer agent wrote it.
+- **Rule-file approval.** Every change to a rule file needs a human maintainer's
+  approval before merge, even when a maintainer agent wrote it.
 - **Code before documentation.** When a behavior change and its
   documentation are delivered separately, roll out the code first and the
   Markdown documentation afterwards. Documentation must not describe
@@ -738,6 +738,10 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `.github/CODEOWNERS`
 - `.github/workflows/enforce-rules.yml`
 - `.github/PULL_REQUEST_TEMPLATE.md`
+- `tools/check_pr_rules.mjs`
+- `tools/maintainer_approvers.mjs`
+- `tools/maintainer-approvers.json`
+- `tools/review_verdict.mjs`
 
 - **Maintainer-only edits.** Only `jayeshVenkat` (the human repository
   owner), CI Agent and Code Review Agent may write `AGENTS.md`. Build
@@ -751,15 +755,17 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   `APPROVED` review on that pull request's current head SHA. Being the pull
   request author does not pass the check, even for a maintainer. An approval
   on an older head does not count, and a later plain comment does not cancel
-  an approval. Only a human maintainer's approval satisfies a rule-file
-  gate. Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews
+  an approval. Only a human maintainer's approval satisfies the
+  protected-file gate. Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews
   through a maintainer's account or token, and reviews from bot accounts (a
   reviewer whose GitHub type is `Bot`, or whose login ends in `[bot]`) never
   count. The Code Review Agent's verdict is the review posted by the GitHub
   App `game-arena-grok-bot[bot]`; it is a code review, not a maintainer
   approval.
   An App approval never counts as the human maintainer approval that
-  rule-file changes need. Maintainers are the accounts with the maintainer
+  rule-file changes need. Maintainers must not give agents tokens
+  that can submit reviews as them. Maintainers are the accounts with the
+  maintainer
   role in the
   private contributor table. Workflows cannot read that table, so CI decides
   who counts as a maintainer approver from GitHub, using the single config

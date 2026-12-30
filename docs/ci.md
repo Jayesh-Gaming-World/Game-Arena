@@ -78,12 +78,15 @@ A pull request that changes a protected repository file passes
 that pull request's current head SHA. Being the pull request author does
 not pass the check, even for a maintainer. An approval on an older head
 does not count, and a later plain comment does not cancel an approval.
-Only a human maintainer's approval satisfies a rule-file gate.
+Only a human maintainer's approval satisfies the protected-file gate.
 Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
 maintainer's account or token, and reviews from bot accounts (a reviewer
 whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
 The Code Review Agent's verdict is the review posted by the GitHub App
 `game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
+An App approval never counts as the human maintainer approval that
+rule-file changes need. Maintainers must not give agents tokens that can
+submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
 who counts as a maintainer approver from GitHub, using the single config

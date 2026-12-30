@@ -5,7 +5,7 @@
 // game-arena-grok-bot[bot]:
 //   - APPROVED or CHANGES_REQUESTED reviews from the App, or
 //   - on a pull request the App itself authored (GitHub blocks self-review),
-//     a COMMENTED review from the App whose body carries
+//     a COMMENTED review from the App (only when the PR author is the App) whose body carries
 //     <!-- review-approved:<full head sha> --> or
 //     <!-- review-changes:<full head sha> -->.
 // Reviews from any other account, including a maintainer login, are never
@@ -14,7 +14,7 @@
 
 export const REVIEW_APP_LOGIN = "game-arena-grok-bot[bot]";
 
-const MARKER = /<!--\s*review-(approved|changes):([0-9a-f]{40})\s*-->/g;
+const MARKER = /<!--\s*review-(approved|changes):([0-9a-fA-F]{40})\s*-->/g;
 
 const loginOf = (review) => String(review?.user?.login ?? "").trim().toLowerCase();
 const sha = (v) => String(v ?? "").trim().toLowerCase();
@@ -28,7 +28,7 @@ export function isReviewApp(review) {
  * Verdict carried by one review: "approved", "changes", or null.
  * headSha is the pull request's current head.
  */
-export function verdictOfReview(review, headSha) {
+export function verdictOfReview(review, headSha, prAuthor = "") {
   if (!isReviewApp(review)) return null;
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
@@ -39,7 +39,10 @@ export function verdictOfReview(review, headSha) {
   }
   if (state === "COMMENTED") {
     const found = [...String(review?.body ?? "").matchAll(MARKER)];
-    const onHead = found.filter((m) => m[2] === head);
+    // A marker COMMENT is the verdict only on a pull request the App authored,
+    // where GitHub blocks the App's own APPROVE / REQUEST_CHANGES review.
+    if (String(prAuthor ?? "").trim().toLowerCase() !== REVIEW_APP_LOGIN) return null;
+    const onHead = found.filter((m) => m[2].toLowerCase() === head);
     const kinds = new Set(onHead.map((m) => m[1]));
     if (kinds.size !== 1) return null;
     return [...kinds][0] === "approved" ? "approved" : "changes";
@@ -51,7 +54,7 @@ export function verdictOfReview(review, headSha) {
  * Latest Code Review Agent verdict on the current head, or null.
  * A DISMISSED review from the App clears its earlier verdicts.
  */
-export function codeReviewVerdict(reviews, headSha) {
+export function codeReviewVerdict(reviews, headSha, prAuthor = "") {
   const list = (Array.isArray(reviews) ? reviews : [])
     .filter(isReviewApp)
     .sort((a, b) => time(a) - time(b) || Number(a?.id ?? 0) - Number(b?.id ?? 0));
@@ -60,7 +63,7 @@ export function codeReviewVerdict(reviews, headSha) {
     const state = String(review?.state ?? "").toUpperCase();
     if (state === "DISMISSED") { verdict = null; continue; }
     if (state === "PENDING") continue;
-    const v = verdictOfReview(review, headSha);
+    const v = verdictOfReview(review, headSha, prAuthor);
     if (v) verdict = v;
     else if ((state === "APPROVED" || state === "CHANGES_REQUESTED") && sha(review?.commit_id) !== sha(headSha)) verdict = null;
   }

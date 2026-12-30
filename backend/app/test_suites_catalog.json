@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1651,
+  "total_tests": 1658,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 901,
+      "test_count": 908,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6021,456 +6021,480 @@
           "test_name": "collaborator cannot modify protected file ${p}",
           "description": "Collaborator cannot modify protected file ${p}.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 41,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L41"
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L45"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::the former owner author does not pass protected file ${p} without an approval",
           "test_name": "the former owner author does not pass protected file ${p} without an approval",
           "description": "The former owner author does not pass protected file ${p} without an approval.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 49,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L49"
+          "line_number": 53,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L53"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a trusted maintainer approval on the current head passes protected file ${p}",
           "test_name": "a trusted maintainer approval on the current head passes protected file ${p}",
           "description": "A trusted maintainer approval on the current head passes protected file ${p}.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 54,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L54"
+          "line_number": 58,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L58"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a maintainer author alone does not pass a protected-file change",
           "test_name": "a maintainer author alone does not pass a protected-file change",
           "description": "A maintainer author alone does not pass a protected-file change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 67,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L67"
+          "line_number": 71,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L71"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::collaborator renaming a protected file away is rejected",
           "test_name": "collaborator renaming a protected file away is rejected",
           "description": "Collaborator renaming a protected file away is rejected.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 72,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L72"
+          "line_number": 76,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L76"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::collaborator changing unprotected workflow files is allowed",
           "test_name": "collaborator changing unprotected workflow files is allowed",
           "description": "Collaborator changing unprotected workflow files is allowed.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 81,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L81"
+          "line_number": 85,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L85"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::similarly named but unprotected paths are not protected",
           "test_name": "similarly named but unprotected paths are not protected",
           "description": "Similarly named but unprotected paths are not protected.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 86,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L86"
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L90"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::missing author is treated as a collaborator for protected files",
           "test_name": "missing author is treated as a collaborator for protected files",
           "description": "Missing author is treated as a collaborator for protected files.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 91,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L91"
+          "line_number": 95,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L95"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::changedPaths normalizes strings and API objects",
           "test_name": "changedPaths normalizes strings and API objects",
           "description": "ChangedPaths normalizes strings and API objects.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 96,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L96"
+          "line_number": 100,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L100"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::recognizes Feedback: #N in body",
           "test_name": "recognizes Feedback: #N in body",
           "description": "Recognizes Feedback: #N in body.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 102,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L102"
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L106"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::recognizes Feedback #N",
           "test_name": "recognizes Feedback #N",
           "description": "Recognizes Feedback #N.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 106,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L106"
+          "line_number": 110,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L110"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::recognizes feedback item #N case-insensitively",
           "test_name": "recognizes feedback item #N case-insensitively",
           "description": "Recognizes feedback item #N case-insensitively.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 110,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L110"
+          "line_number": 114,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L114"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::recognizes markdown-emphasized feedback label",
           "test_name": "recognizes markdown-emphasized feedback label",
           "description": "Recognizes markdown-emphasized feedback label.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 114,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L114"
+          "line_number": 118,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L118"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::recognizes trailing (#N) in the title only",
           "test_name": "recognizes trailing (#N) in the title only",
           "description": "Recognizes trailing (#N) in the title only.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 119,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L119"
+          "line_number": 123,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L123"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::same feedback ID repeated counts once",
           "test_name": "same feedback ID repeated counts once",
           "description": "Same feedback ID repeated counts once.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 124,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L124"
+          "line_number": 128,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L128"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::PR number mentions are not feedback references",
           "test_name": "PR number mentions are not feedback references",
           "description": "PR number mentions are not feedback references.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 130,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L130"
+          "line_number": 134,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L134"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::feedback reference plus PR mentions still resolves to one feedback item",
           "test_name": "feedback reference plus PR mentions still resolves to one feedback item",
           "description": "Feedback reference plus PR mentions still resolves to one feedback item.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 137,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L137"
+          "line_number": 141,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L141"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::bare #N without a feedback label is not a feedback reference",
           "test_name": "bare #N without a feedback label is not a feedback reference",
           "description": "Bare #N without a feedback label is not a feedback reference.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 146,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L146"
+          "line_number": 150,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L150"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::missing feedback reference fails with guidance pointing to AGENTS.md",
           "test_name": "missing feedback reference fails with guidance pointing to AGENTS.md",
           "description": "Missing feedback reference fails with guidance pointing to AGENTS.md.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 150,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L150"
+          "line_number": 154,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L154"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::more than one distinct feedback item fails",
           "test_name": "more than one distinct feedback item fails",
           "description": "More than one distinct feedback item fails.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 157,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L157"
+          "line_number": 161,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L161"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::null title and body are handled",
           "test_name": "null title and body are handled",
           "description": "Null title and body are handled.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 164,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L164"
+          "line_number": 168,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L168"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::passes when title ends with (#218) and body has Feedback: #218",
           "test_name": "passes when title ends with (#218) and body has Feedback: #218",
           "description": "Passes when title ends with (#218) and body has Feedback: #218.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 169,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L169"
+          "line_number": 173,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L173"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::fails when body has Feedback: #218 but title omits trailing (#218)",
           "test_name": "fails when body has Feedback: #218 but title omits trailing (#218)",
           "description": "Fails when body has Feedback: #218 but title omits trailing (#218).",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 178,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L178"
+          "line_number": 182,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L182"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::fails when title ends with (#218) and body has Feedback: #219",
           "test_name": "fails when title ends with (#218) and body has Feedback: #219",
           "description": "Fails when title ends with (#218) and body has Feedback: #219.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 188,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L188"
+          "line_number": 192,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L192"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::fails when title ends with PR (#218)",
           "test_name": "fails when title ends with PR (#218)",
           "description": "Fails when title ends with PR (#218).",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 197,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L197"
+          "line_number": 201,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L201"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::fails when title ends with pull request (#218)",
           "test_name": "fails when title ends with pull request (#218)",
           "description": "Fails when title ends with pull request (#218).",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 206,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L206"
+          "line_number": 210,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L210"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::fails when only the title has trailing (#218) and the body lacks Feedback: #<id>",
           "test_name": "fails when only the title has trailing (#218) and the body lacks Feedback: #<id>",
           "description": "Fails when only the title has trailing (#218) and the body lacks Feedback: #<id>.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 215,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L215"
+          "line_number": 219,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L219"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::backend/app change without tests fails",
           "test_name": "backend/app change without tests fails",
           "description": "Backend/app change without tests fails.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 226,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L226"
+          "line_number": 230,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L230"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::backend/tools change without tests fails",
           "test_name": "backend/tools change without tests fails",
           "description": "Backend/tools change without tests fails.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 232,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L232"
+          "line_number": 236,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L236"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::client/src change without tests fails",
           "test_name": "client/src change without tests fails",
           "description": "Client/src change without tests fails.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 237,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L237"
+          "line_number": 241,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L241"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::code change with backend/tests change passes",
           "test_name": "code change with backend/tests change passes",
           "description": "Code change with backend/tests change passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 242,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L242"
+          "line_number": 246,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L246"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::code change with tools/*.test.mjs change passes",
           "test_name": "code change with tools/*.test.mjs change passes",
           "description": "Code change with tools/*.test.mjs change passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 247,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L247"
+          "line_number": 251,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L251"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::code change with client test change passes",
           "test_name": "code change with client test change passes",
           "description": "Code change with client test change passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 252,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L252"
+          "line_number": 256,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L256"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::code change with top-level tests/ change passes",
           "test_name": "code change with top-level tests/ change passes",
           "description": "Code change with top-level tests/ change passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 257,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L257"
+          "line_number": 261,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L261"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::code change with non-empty No-tests-reason passes",
           "test_name": "code change with non-empty No-tests-reason passes",
           "description": "Code change with non-empty No-tests-reason passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 262,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L262"
+          "line_number": 266,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L266"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::empty No-tests-reason does not satisfy the test rule",
           "test_name": "empty No-tests-reason does not satisfy the test rule",
           "description": "Empty No-tests-reason does not satisfy the test rule.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 267,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L267"
+          "line_number": 271,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L271"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::changed test file under client/src alone is not a code change",
           "test_name": "changed test file under client/src alone is not a code change",
           "description": "Changed test file under client/src alone is not a code change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 272,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L272"
+          "line_number": 276,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L276"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::docs-only change does not require tests",
           "test_name": "docs-only change does not require tests",
           "description": "Docs-only change does not require tests.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 278,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L278"
+          "line_number": 282,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L282"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::isTestFile classification",
           "test_name": "isTestFile classification",
           "description": "IsTestFile classification.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 283,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L283"
+          "line_number": 287,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L287"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::multiple violations are all reported",
           "test_name": "multiple violations are all reported",
           "description": "Multiple violations are all reported.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 292,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L292"
+          "line_number": 296,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L296"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::CLI reads a JSON file and exits 0 on pass",
           "test_name": "CLI reads a JSON file and exits 0 on pass",
           "description": "CLI reads a JSON file and exits 0 on pass.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 304,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L304"
+          "line_number": 308,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L308"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::CLI reads stdin and exits 1 on failure with annotations",
           "test_name": "CLI reads stdin and exits 1 on failure with annotations",
           "description": "CLI reads stdin and exits 1 on failure with annotations.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 315,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L315"
+          "line_number": 319,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L319"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::CLI reads PR_* environment variables",
           "test_name": "CLI reads PR_* environment variables",
           "description": "CLI reads PR_* environment variables.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 321,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L321"
+          "line_number": 325,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L325"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::CLI exits 2 on invalid input",
           "test_name": "CLI exits 2 on invalid input",
           "description": "CLI exits 2 on invalid input.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 330,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L330"
+          "line_number": 334,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L334"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a maintainer author does not pass a protected-file change without an approval",
           "test_name": "a maintainer author does not pass a protected-file change without an approval",
           "description": "A maintainer author does not pass a protected-file change without an approval.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 358,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L358"
+          "line_number": 362,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L362"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a trusted maintainer approval on the current head passes a protected-file change",
           "test_name": "a trusted maintainer approval on the current head passes a protected-file change",
           "description": "A trusted maintainer approval on the current head passes a protected-file change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 366,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L366"
+          "line_number": 370,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L370"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a second trusted maintainer's approval on the current head also passes",
           "test_name": "a second trusted maintainer's approval on the current head also passes",
           "description": "A second trusted maintainer's approval on the current head also passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 371,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L371"
+          "line_number": 375,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L375"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a trusted maintainer approval on an older head fails a protected-file change",
           "test_name": "a trusted maintainer approval on an older head fails a protected-file change",
           "description": "A trusted maintainer approval on an older head fails a protected-file change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 376,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L376"
+          "line_number": 380,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L380"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::an approval from an account that is not a trusted approver fails",
           "test_name": "an approval from an account that is not a trusted approver fails",
           "description": "An approval from an account that is not a trusted approver fails.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 382,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L382"
+          "line_number": 386,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L386"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::with no trusted approvers resolved, no approval passes",
           "test_name": "with no trusted approvers resolved, no approval passes",
           "description": "With no trusted approvers resolved, no approval passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 388,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L388"
+          "line_number": 392,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L392"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a trusted approver cannot approve their own pull request",
           "test_name": "a trusted approver cannot approve their own pull request",
           "description": "A trusted approver cannot approve their own pull request.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 393,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L393"
+          "line_number": 397,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L397"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a dismissed maintainer approval fails a protected-file change",
           "test_name": "a dismissed maintainer approval fails a protected-file change",
           "description": "A dismissed maintainer approval fails a protected-file change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 398,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L398"
+          "line_number": 402,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L402"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a maintainer approval superseded by CHANGES_REQUESTED fails a protected-file change",
           "test_name": "a maintainer approval superseded by CHANGES_REQUESTED fails a protected-file change",
           "description": "A maintainer approval superseded by CHANGES_REQUESTED fails a protected-file change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 408,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L408"
+          "line_number": 412,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L412"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a later comment does not replace a maintainer's approval on the current head",
           "test_name": "a later comment does not replace a maintainer's approval on the current head",
           "description": "A later comment does not replace a maintainer's approval on the current head.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 418,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L418"
+          "line_number": 422,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L422"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::one maintainer's standing approval passes even if another reviewer requested changes",
           "test_name": "one maintainer's standing approval passes even if another reviewer requested changes",
           "description": "One maintainer's standing approval passes even if another reviewer requested changes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 428,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L428"
+          "line_number": 432,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L432"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::an approval from a bot account never passes a protected-file change",
           "test_name": "an approval from a bot account never passes a protected-file change",
           "description": "An approval from a bot account never passes a protected-file change.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 438,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L438"
+          "line_number": 442,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L442"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::a human maintainer approval with user.type User passes",
           "test_name": "a human maintainer approval with user.type User passes",
           "description": "A human maintainer approval with user.type User passes.",
           "file_path": "tools/check-pr-rules.test.mjs",
-          "line_number": 448,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L448"
+          "line_number": 452,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L452"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::a missing maintainer approval alone exits 3 and marks approval_pending",
+          "test_name": "a missing maintainer approval alone exits 3 and marks approval_pending",
+          "description": "A missing maintainer approval alone exits 3 and marks approval_pending.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 457,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L457"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::a missing approval together with another rule failure exits 1",
+          "test_name": "a missing approval together with another rule failure exits 1",
+          "description": "A missing approval together with another rule failure exits 1.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 467,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L467"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::the gate scripts and approver config are protected paths",
+          "test_name": "the gate scripts and approver config are protected paths",
+          "description": "The gate scripts and approver config are protected paths.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 472,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L472"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
@@ -8407,6 +8431,22 @@
           "file_path": "tools/enforce-rules-review.test.mjs",
           "line_number": 19,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L19"
+        },
+        {
+          "test_id": "tools/enforce-rules-review.test.mjs::enforce-rules runs the checker and approver config from the base commit",
+          "test_name": "enforce-rules runs the checker and approver config from the base commit",
+          "description": "Enforce-rules runs the checker and approver config from the base commit.",
+          "file_path": "tools/enforce-rules-review.test.mjs",
+          "line_number": 29,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L29"
+        },
+        {
+          "test_id": "tools/enforce-rules-review.test.mjs::a missing maintainer approval fails enforce-rules without fail-fast cancellation",
+          "test_name": "a missing maintainer approval fails enforce-rules without fail-fast cancellation",
+          "description": "A missing maintainer approval fails enforce-rules without fail-fast cancellation.",
+          "file_path": "tools/enforce-rules-review.test.mjs",
+          "line_number": 38,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L38"
         },
         {
           "test_id": "tools/fast-hoops-hands.test.mjs::hands are compact and built from finite, outward-facing geometry",
@@ -11189,48 +11229,64 @@
           "test_name": "App APPROVED and CHANGES_REQUESTED on the current head are verdicts",
           "description": "App APPROVED and CHANGES_REQUESTED on the current head are verdicts.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 10,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L10"
+          "line_number": 11,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L11"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App verdicts on an older head do not count",
           "test_name": "App verdicts on an older head do not count",
           "description": "App verdicts on an older head do not count.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 15,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L15"
+          "line_number": 16,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L16"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App COMMENT with a marker for the current head is a verdict",
           "test_name": "App COMMENT with a marker for the current head is a verdict",
           "description": "App COMMENT with a marker for the current head is a verdict.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 19,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L19"
+          "line_number": 20,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L20"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App COMMENT marker for an older head, or both markers, is not a verdict",
           "test_name": "App COMMENT marker for an older head, or both markers, is not a verdict",
           "description": "App COMMENT marker for an older head, or both markers, is not a verdict.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 24,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L24"
+          "line_number": 25,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L25"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::verdicts from any account other than the App are ignored",
           "test_name": "verdicts from any account other than the App are ignored",
           "description": "Verdicts from any account other than the App are ignored.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 30,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L30"
+          "line_number": 31,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L31"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::latest App verdict on the head wins, and a dismissal clears it",
           "test_name": "latest App verdict on the head wins, and a dismissal clears it",
           "description": "Latest App verdict on the head wins, and a dismissal clears it.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 37,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L37"
+          "line_number": 38,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L38"
+        },
+        {
+          "test_id": "tools/review-verdict.test.mjs::an App COMMENT marker counts only when the App authored the pull request",
+          "test_name": "an App COMMENT marker counts only when the App authored the pull request",
+          "description": "An App COMMENT marker counts only when the App authored the pull request.",
+          "file_path": "tools/review-verdict.test.mjs",
+          "line_number": 50,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L50"
+        },
+        {
+          "test_id": "tools/review-verdict.test.mjs::marker head sha comparison is case-insensitive",
+          "test_name": "marker head sha comparison is case-insensitive",
+          "description": "Marker head sha comparison is case-insensitive.",
+          "file_path": "tools/review-verdict.test.mjs",
+          "line_number": 60,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L60"
         },
         {
           "test_id": "tools/rollback.test.mjs::the lobby browser job includes both production repositories on main",

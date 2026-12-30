@@ -38,7 +38,8 @@ Only maintainers can run the Code Review Agent.
   comment as the verdict. Agents never submit `APPROVED` or
   `CHANGES_REQUESTED` reviews through a maintainer's account or token.
   An App approval never counts as the human maintainer approval that
-  rule-file changes need.
+  rule-file changes need. Maintainers must not give agents
+  tokens that can submit reviews as them.
 - Records every real review finding as a lesson in the
   [review knowledge catalog](../../review-knowledge.md).
 - In chat, pull request comments and notes, calls the agents "CI Agent",
@@ -69,7 +70,7 @@ Request changes, and list the fix, when a PR:
 
 - Every change to a rule file needs a human maintainer's own approval on the
   pull request's current head before merge, even when a maintainer agent
-  wrote it. Only a human maintainer's approval satisfies a rule-file gate.
+  wrote it. Only a human maintainer's approval satisfies the protected-file gate.
   An App approval never counts as the human maintainer approval that
   rule-file changes need. A review of a rule-file PR states clearly that a human maintainer
   still has to approve it.

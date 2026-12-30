@@ -176,7 +176,12 @@ test("each mandatory check has a fail-fast watcher that cancels only this run", 
   for (const gate of MANDATORY) {
     const watcher = job("gate-fail-fast-" + gate);
     assert.match(watcher, new RegExp("^    needs: " + gate + "$", "m"), gate);
-    assert.match(watcher, /^    if: failure\(\)$/m, gate);
+    if (gate === "enforce-rules") {
+      // A missing human maintainer approval fails enforce-rules without cancelling the other checks.
+      assert.match(watcher, /^    if: failure\(\) && needs\.enforce-rules\.outputs\.approval_pending != 'true'$/m, gate);
+    } else {
+      assert.match(watcher, /^    if: failure\(\)$/m, gate);
+    }
     assert.match(watcher, /actions: write/);
     assert.match(watcher, /actions\/runs\/\$\{GITHUB_RUN_ID\}\/cancel/);
     assert.doesNotMatch(watcher, /actions\/runs\?(?!\/\$\{GITHUB_RUN_ID\})/, "must not target other runs");

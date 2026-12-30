@@ -13,7 +13,7 @@ const base = (over = {}) => ({
   author: "jayeshVenkat",
   title: "Add collaborator rule enforcement (#93)",
   body: "Feedback: #93\nLifecycle-Owner: jayeshVenkat (grok-bot)\n\nAdds the enforce-rules check.",
-  files: ["tools/check_pr_rules.mjs", "tools/check-pr-rules.test.mjs"],
+  files: ["tools/check-pr-rules.test.mjs", "README.md"],
   ...over,
 });
 
@@ -34,6 +34,10 @@ test("protected path list matches CODEOWNERS scope", () => {
     ".github/CODEOWNERS",
     ".github/workflows/enforce-rules.yml",
     ".github/PULL_REQUEST_TEMPLATE.md",
+    "tools/check_pr_rules.mjs",
+    "tools/maintainer_approvers.mjs",
+    "tools/maintainer-approvers.json",
+    "tools/review_verdict.mjs",
   ]);
 });
 
@@ -448,4 +452,28 @@ test("an approval from a bot account never passes a protected-file change", () =
 test("a human maintainer approval with user.type User passes", () => {
   const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "maintainer-one", type: "User" } })] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a missing maintainer approval alone exits 3 and marks approval_pending", () => {
+  const dir = mkdtempSync(join(tmpdir(), "approval-pending-"));
+  const out = join(dir, "output.txt");
+  writeFileSync(out, "");
+  const input = JSON.stringify(protectedPr({ reviews: [] }));
+  const res = runCli(["-"], { input, env: { ...process.env, GITHUB_OUTPUT: out } });
+  assert.equal(res.status, 3);
+  assert.match(readFileSync(out, "utf8"), /^approval_pending=true$/m);
+});
+
+test("a missing approval together with another rule failure exits 1", () => {
+  const res = runCli(["-"], { input: JSON.stringify(protectedPr({ reviews: [], title: "No feedback id" })) });
+  assert.equal(res.status, 1);
+});
+
+test("the gate scripts and approver config are protected paths", () => {
+  for (const p of ["tools/check_pr_rules.mjs", "tools/maintainer_approvers.mjs", "tools/maintainer-approvers.json", "tools/review_verdict.mjs"]) {
+    assert.ok(PROTECTED_PATHS.includes(p), p);
+    const r = evaluatePrRules(base({ author: "some-contributor", files: [p] }));
+    assert.equal(r.ok, false, p);
+    assert.equal(r.approvalPending, true, p);
+  }
 });

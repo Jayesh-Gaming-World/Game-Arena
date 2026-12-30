@@ -22,6 +22,10 @@ export const PROTECTED_PATHS = [
   ".github/CODEOWNERS",
   ".github/workflows/enforce-rules.yml",
   ".github/PULL_REQUEST_TEMPLATE.md",
+  "tools/check_pr_rules.mjs",
+  "tools/maintainer_approvers.mjs",
+  "tools/maintainer-approvers.json",
+  "tools/review_verdict.mjs",
 ];
 
 const CODE_DIRS = ["backend/app/", "backend/tools/", "client/src/"];
@@ -178,7 +182,8 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   // author, maintainer or not, does not pass the check.
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
   const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who);
-  if (protectedChanges.length && !approvedOnHead) {
+  const approvalMissing = protectedChanges.length > 0 && !approvedOnHead;
+  if (approvalMissing) {
     errors.push(
       "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +
         "An approval on an older head does not count, and neither does an approval from an account that is not a maintainer. " +
@@ -246,7 +251,12 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
-  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner };
+  // True when the only failure is a missing human maintainer approval. The
+  // workflow then fails enforce-rules without the fail-fast cancellation, so
+  // the other mandatory checks finish and a later approval can turn the head
+  // green by re-running only enforce-rules.
+  const approvalPending = approvalMissing && errors.length === 1;
+  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner, approvalPending };
 }
 
 export function formatSummary(result, input = {}) {
@@ -307,6 +317,9 @@ export function loadInput(argv = process.argv.slice(2), env = process.env) {
   throw new Error("No PR input: pass a JSON file, pipe JSON on stdin, or set PR_AUTHOR/PR_TITLE/PR_BODY/PR_FILES.");
 }
 
+/** Exit code when the only failure is a missing human maintainer approval. */
+export const EXIT_APPROVAL_PENDING = 3;
+
 function main() {
   let input;
   try {
@@ -327,8 +340,16 @@ function main() {
   console.log(summary);
   if (!result.ok) {
     for (const e of result.errors) console.log(`::error title=enforce-rules::${e.replace(/\r?\n/g, " ")}`);
-    process.exit(1);
+    if (result.approvalPending && process.env.GITHUB_OUTPUT) {
+      try {
+        appendFileSync(process.env.GITHUB_OUTPUT, "approval_pending=true\n");
+      } catch {
+        // Without the output the fail-fast watcher treats this as an ordinary failure.
+      }
+    }
+    process.exit(result.approvalPending ? EXIT_APPROVAL_PENDING : 1);
   }
 }
+
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
