@@ -509,6 +509,8 @@ git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PU
 
 ### 7.2 Environment variables (names and purpose only)
 
+This table lists variable names only. Never put actual values, especially secrets, in documentation or commits.
+
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | Neon Postgres connection string. |
