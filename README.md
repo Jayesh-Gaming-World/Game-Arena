@@ -8,6 +8,9 @@ Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.c
 
 **New collaborator?** Start with [Roles & Responsibilities: Maintainer vs. Collaborators](CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators) in the contributor guide, then follow the [development workflow](AGENTS.md). The same rules apply to people and to any AI coding assistant.
 
+Before building, read the [review knowledge catalog](docs/review-knowledge.md),
+maintained by the Code Review Agent.
+
 Submitting a PR from your own fork? [Set up GitHub and Game Arena Feedback for your coding assistant](CONTRIBUTING.md).
 
 ## The games
