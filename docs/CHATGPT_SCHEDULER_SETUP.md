@@ -8,7 +8,7 @@ it comes back.
 
 It is reusable for any new project that follows the same workflow. It
 supplements [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md),
-the [CI guide](ci.md#unattended-cloud-pr-lifecycle), [bot hooks](bot-hooks.md)
+the [CI guide](ci.md#unattended-cloud-pr-lifecycle), [agent hooks](agent-hooks.md)
 and the [project setup playbook](PROJECT_SETUP_PLAYBOOK.md#scheduler-and-multi-agent-discovery).
 
 **Documentation only.** Reading or copying this guide does not provision a
@@ -444,7 +444,7 @@ Each run:
    CI merges only after enforce-rules, security, game-performance, watchdog and
    every selected path-scoped check pass. Never wait for a ci-green note,
    follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
-   and never push empty commits. Review knowledge is
+   and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for
@@ -511,7 +511,7 @@ Each run:
    CI merges only after enforce-rules, security, game-performance, watchdog and
    every selected path-scoped check pass. Never wait for a ci-green note,
    follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
-   and never push empty commits. Review knowledge is
+   and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for

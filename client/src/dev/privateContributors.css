@@ -266,6 +266,20 @@
   min-width: 108px;
 }
 
+.devpc-role-confirm {
+  padding: 12px;
+  border: 1px solid rgba(255, 194, 77, 0.65);
+  border-radius: 10px;
+  background: rgba(255, 194, 77, 0.08);
+}
+.devpc-role-confirm p {
+  margin: 0 0 8px;
+  color: #ffe2a8;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.devpc-role-confirm .devpc-actions { justify-content: flex-end; }
+
 .devpc-empty {
   margin: 12px 0 0;
   color: var(--muted);
@@ -300,3 +314,20 @@
 @media (max-height: 500px) {
   .devpc-caption { display: none; }
 }
+
+/* Read-only activity inside the existing contributor cards. */
+.devpc-activity { padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; display: grid; gap: 8px; }
+.devpc-activity-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.devpc-activity-metrics > div { display: flex; flex-direction: column; min-width: 0; padding: 8px; border-radius: 8px; background: rgba(255,226,170,0.06); }
+.devpc-activity-metrics strong { color: #fff1d6; font-size: 19px; font-variant-numeric: tabular-nums; }
+.devpc-activity-metrics span { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.devpc-activity-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.devpc-activity-filter { font-size: 12px; min-height: 34px; padding: 5px 9px; white-space: normal; overflow-wrap: anywhere; }
+.devpc-activity-filter[aria-pressed="true"] { border-color: #ffca79; color: #ffe2a8; background: rgba(255,194,77,.14); }
+.devpc-activity-details { min-width: 0; color: #e6d3bd; font-size: 13px; }
+.devpc-activity-details summary { cursor: pointer; color: #ffe2a8; font-weight: 700; padding: 7px 0; }
+.devpc-activity-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.devpc-activity-controls label { display: grid; gap: 4px; min-width: 0; flex: 1 1 120px; }
+.devpc-activity-controls select { max-width: 100%; min-width: 0; color: #fff1d6; background: #251b12; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.devpc-activity-rows { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.devpc-activity-rows li { padding: 8px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; overflow-wrap: anywhere; }

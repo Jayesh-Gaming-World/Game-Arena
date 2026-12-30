@@ -8,6 +8,9 @@ Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.c
 
 **New collaborator?** Start with [Roles & Responsibilities: Maintainer vs. Collaborators](CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators) in the contributor guide, then follow the [development workflow](AGENTS.md). The same rules apply to people and to any AI coding assistant.
 
+Before building, read the [review knowledge catalog](docs/review-knowledge.md),
+maintained by the Code Review Agent.
+
 Submitting a PR from your own fork? [Set up GitHub and Game Arena Feedback for your coding assistant](CONTRIBUTING.md).
 
 ## The games
@@ -130,16 +133,20 @@ Use Node 22.15+ for the web build. Both Docker and Vercel run `npm run build` to
 If you renamed an existing checkout to `Game-Arena`, keep the original Compose project name in your local `.env` before rebuilding. For example, use `COMPOSE_PROJECT_NAME=mini-basketball` if that was the previous project name. This keeps Compose connected to the existing Postgres volume. New checkouts can use the default project name.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-That builds and starts Postgres and the FastAPI backend with the Expo web game on [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose sets `DATABASE_URL` for the app container.
+Compose waits for Postgres to accept TCP connections before starting the FastAPI app. It sets `DATABASE_URL` for the app, which serves the Expo web game at [http://127.0.0.1:8000](http://127.0.0.1:8000).
+
+With `--wait`, startup succeeds once `db` and `app` are both healthy. The app probe calls `/api/ready`, so a sustained database outage also marks the app unhealthy. Check `docker compose ps` for current health and `docker compose logs app db` to diagnose startup failures.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Service health |
+| `GET` | `/health` | FastAPI liveness |
+| `GET` | `/api/ready` | Readiness (200 when Postgres answers, 503 otherwise) |
 | `POST` | `/api/scores` | Save a finished game (`game`: `basketball`, `strike_zone`, `cricket`, or `penalty`) |
 | `GET` | `/api/leaderboard?limit=10&game=basketball` | Top scores for one game |
 | `GET` | `/api/cricket/leaderboard` | Top Cricket Smash scores |
@@ -231,8 +238,12 @@ export TEST_DATABASE_URL=postgres://arena_ci:local_ci_only@127.0.0.1:5432/arena_
 npm test
 ```
 
-GitHub Actions runs path-scoped browser checks on pull requests and the full
-browser suite after every merge to `main`. See [docs/ci.md](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+GitHub Actions runs the mandatory, backend and Node tests on pull requests and
+on pushes to `main`. Every push to `main` also checks the production alias and
+restores the verified previous deployment after three production startup
+failures. The full browser suite runs separately in
+`.github/workflows/browser-tests.yml`, nightly and on manual dispatch; a failed
+run on `main` opens or updates a GitHub issue and notifies CI Agent. See [docs/ci.md](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 ## Android
 
@@ -270,7 +281,7 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `npm run build` | Export the Expo TypeScript game for the browser |
 | `npm run build:android` | Generate the Expo Android project if needed and build a release APK |
 | `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
-| `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
+| `docker compose up -d --build --wait` | Build and run the stack and wait for Postgres and FastAPI to be healthy |
 
 ### Send a collaborator PR
 

@@ -39,8 +39,8 @@ per-job MCP claims, without a machine heartbeat or a separate state store.
 | # | Stage | Owner | Claim | Responsibility |
 | --- | --- | --- | --- | --- |
 | 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
-| 2 | CI admission | CI Agent (Maintainer) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
+| 2 | CI | CI Agent (Maintainer) | none | Watch CI on ready PRs (CI runs on open, push and ready-for-review; drafts run no CI) and handle failures. |
+| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
@@ -106,6 +106,18 @@ The eligibility timestamp, PR head and other GitHub evidence are worker
 attestations; the MCP service does not independently query GitHub. The five
 minute threshold is not a guarantee of pickup within five minutes: the
 hourly standby may only see a job at its next invocation.
+
+## Maintainer account actor
+
+The agents (CI Agent, Code Review Agent and Build Agent) on a
+maintainer account all use that account's single agreed actor in every place
+an actor appears, including Feedback `reporter_actor` and `fixer_actor`, PR
+job and claim actors, `reviewer_actor`, `Lifecycle-Owner`, and `actor:*`
+labels. On the owner account that agreed actor is `grok-bot`, so the
+Lifecycle-Owner line is `Lifecycle-Owner: <owner login> (grok-bot)` and the
+label is `actor:grok-bot`. The agent's role (`ci`, `code-review`, `build` or
+`review`) is never used as an actor. Contributors on other accounts still
+choose their own actor names freely.
 
 ## Claim protocol
 
@@ -278,8 +290,8 @@ least five minutes. A locally executing worker refreshes its lease while
 working, not a global machine heartbeat. Both can work on different PRs;
 a worker returning online does not interrupt an active cloud claim. The
 same contributor and actor can use distinct worker IDs only for this
-coordinated job protocol; independent assistants doing other work retain
-distinct actor identities.
+coordinated job protocol; independent assistants on accounts other than
+maintainer accounts doing other work retain distinct actor identities.
 
 ## Isolated validation before enabling both writers
 
@@ -360,7 +372,8 @@ two flows are unchanged.
 
 The reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
 when a review round starts. `actor` is the reviewer actor (for example
-`grok-bot`). The authenticated login must be the repository maintainer
+`grok-bot`). Every agent on a maintainer account uses that
+account's agreed actor (on the owner account, `grok-bot`), never its role name. The authenticated login must be the repository maintainer
 (`jayeshvenkat`) or the feedback's fixer login. The review lease lasts 15
 minutes. The review row stores the reviewer login and actor, so it is
 excluded from the lifecycle-owner checks on the other jobs of the same PR.

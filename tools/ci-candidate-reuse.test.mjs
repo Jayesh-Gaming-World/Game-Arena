@@ -47,7 +47,7 @@ test('missing discovery falls back at the time limit; failed and manual discover
 test('security build publication comes before backend test; multiplayer still runs all four scripts',()=>{
   const lobby=readFileSync(new URL('../.github/workflows/lobby-smoke.yml',import.meta.url),'utf8');
   const multi=readFileSync(new URL('../.github/workflows/multiplayer-browser.yml',import.meta.url),'utf8');
-  const security = lobby.slice(lobby.indexOf('  security:'), lobby.indexOf('  manual-browser-build:'));
+  const security = lobby.slice(lobby.indexOf('  security-prepare:'), lobby.indexOf('  security-backend:'));
   assert.match(security, /Publish exact candidate web build early\n +if: steps\.scope\.outputs\.web == 'true'/);
   assert.equal(security.split('actions/upload-artifact@v4').length - 1, 1);
   assert.ok(lobby.indexOf('Publish exact candidate web build early') < lobby.indexOf('Run backend tests against disposable Postgres'));

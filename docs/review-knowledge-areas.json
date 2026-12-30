@@ -1,0 +1,1809 @@
+{
+  "version": 1,
+  "paths": {
+    "client/App.tsx": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/index.ts": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/*Lobby*.*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/assets/lobby/**": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/assets/lobby-*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/Arena*.*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/GameGate*.*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/gameGateContext.ts": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/gameCatalog.ts": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/gameScreens*.*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/GameTabs.tsx": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/StagePoster.tsx": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/WinterArena.tsx": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/winterArt*.*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/arenaTiles.css": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/preloadGames.ts": {
+      "area": [
+        "perf-load"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "backend/app/game_control.py": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/gameAvailability*.*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/lobby-*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/startup*": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/music/**": {
+      "area": [
+        "lobby"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/club/**": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "backend/app/club*.py": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "backend/app/hyper_puck_online.py": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "client/src/hyperpuck/online*.*": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "client/src/OnlinePauseControls.tsx": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "client/src/turboRival.ts": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "client/src/GameSessionControls.tsx": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "client/src/gameSessionContext.tsx": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "tools/multiplayer*": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "tools/club-*": {
+      "area": [
+        "multiplayer"
+      ],
+      "game": [],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "client/src/**/*hud*": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/GameFrame.tsx": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/PanelHeader.tsx": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/**/*Panels.tsx": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/pausedTray.ts": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/boosts/BoostBar.tsx": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/hyperpuck2/sideRail.ts": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/story/CampaignFrame.tsx": {
+      "area": [
+        "hud"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/**/*control*": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/hardcore.ts": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/HoopsControls.tsx": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/hoopsHands.ts": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/aimGuide.ts": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/spacebarStartReplay.ts": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/useSpacebarStartReplay.ts": {
+      "area": [
+        "controls"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/freeThrow.ts": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "backend/app/auth.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/mcp_oauth.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/account.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/api_security.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/contributors.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/feedback_access.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/gamer_id.py": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/auth.ts": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/session.ts": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/signOut.ts": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/guest*.*": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/Account*.*": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/account*.*": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/GamerId*.*": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/gamerId.ts": {
+      "area": [
+        "auth"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/presence.py": {
+      "area": [
+        "presence"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/presence/**": {
+      "area": [
+        "presence"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/dev/ActivePlayers*.*": {
+      "area": [
+        "presence"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/dev/activePlayers*": {
+      "area": [
+        "presence"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/presence*": {
+      "area": [
+        "presence"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/shop/**": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/garage/**": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/boosts/**": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/ArenaCoin.tsx": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "client/src/wallet.ts": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/wallet.py": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/garage.py": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/boost*.py": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "backend/app/ac_economy.py": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/shop*": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/*shop*": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/ac-economy*": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    "tools/arena-boost*": {
+      "area": [
+        "shop"
+      ],
+      "game": [],
+      "scope": [
+        "arena_shell"
+      ]
+    },
+    ".github/workflows/**": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/ci-*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/test-backend.sh": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/*test-suites*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/test-suites*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/generate-test-catalog.mjs": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/report-ci-test-suite.mjs": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/browser-suite-pool*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/parallel-backend-tests*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/rollback*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/ci_queue.py": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/dev_test_suites.py": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/test_suites_catalog.json": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/dev/CiQueue*.*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/dev/ciQueue*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/dev/TestSuites*.*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/dev/testSuites*": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "Dockerfile": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "vercel.json": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "docs/ci.md": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "docs/ci-*.md": {
+      "area": [
+        "ci-queue"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/pr_lifecycle.py": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/dev_git_workflow.py": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/bot_collaboration.py": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/app/review_knowledge.py": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/tests/test_pr_*": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "backend/tests/test_bot_collaboration.py": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/check_pr_rules.mjs": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/pr-*": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "tools/git-workflow*": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/dev/GitWorkflow*.*": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/dev/gitWorkflow*": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    ".github/PULL_REQUEST_TEMPLATE.md": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    ".github/CODEOWNERS": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "docs/pr-lifecycle-claims.md": {
+      "area": [
+        "lifecycle"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "*.md": {
+      "area": [
+        "docs"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "docs/**": {
+      "area": [
+        "docs"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/AGENTS.md": {
+      "area": [
+        "docs"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "**/*.md": {
+      "area": [
+        "docs"
+      ],
+      "game": [],
+      "scope": []
+    },
+    "client/src/Court*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/courtFx.tsx": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/hoops*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/loadCourtModel.ts": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/Stadium.tsx": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/gameFeatures/fast-hoops.ts": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/fast-hoops*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/fast-hoops.*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/fast-hoops*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/hoops-*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*basketball*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/fast_hoops*": {
+      "area": [],
+      "game": [
+        "fast_hoops"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/bowling/**": {
+      "area": [],
+      "game": [
+        "strike_zone"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/strike-zone.*": {
+      "area": [],
+      "game": [
+        "strike_zone"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/cricket/**": {
+      "area": [],
+      "game": [
+        "cricket"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/cricket/**": {
+      "area": [],
+      "game": [
+        "cricket"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/cricket-*": {
+      "area": [],
+      "game": [
+        "cricket"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*cricket*": {
+      "area": [],
+      "game": [
+        "cricket"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/penalty/**": {
+      "area": [],
+      "game": [
+        "penalty"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/gameFeatures/penalty-kings*": {
+      "area": [],
+      "game": [
+        "penalty"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/penalty-*": {
+      "area": [],
+      "game": [
+        "penalty"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*penalty*": {
+      "area": [],
+      "game": [
+        "penalty"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/hyperpuck/**": {
+      "area": [],
+      "game": [
+        "hyper_puck"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "backend/app/hyper_puck*.py": {
+      "area": [],
+      "game": [
+        "hyper_puck"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/hyper-puck.*": {
+      "area": [],
+      "game": [
+        "hyper_puck"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/hyperpuck*": {
+      "area": [],
+      "game": [
+        "hyper_puck"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/hyperPuck*": {
+      "area": [],
+      "game": [
+        "hyper_puck"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*hyper_puck*": {
+      "area": [],
+      "game": [
+        "hyper_puck"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/hyperpuck2/**": {
+      "area": [],
+      "game": [
+        "hyper_puck_v2"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/hyper-puck-v2.*": {
+      "area": [],
+      "game": [
+        "hyper_puck_v2"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/hyper-puck-v2*": {
+      "area": [],
+      "game": [
+        "hyper_puck_v2"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/bullseye*": {
+      "area": [],
+      "game": [
+        "bullseye"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/bullseye/**": {
+      "area": [],
+      "game": [
+        "bullseye"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/bullseye.*": {
+      "area": [],
+      "game": [
+        "bullseye"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/gameFeatures/bullseye*": {
+      "area": [],
+      "game": [
+        "bullseye"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*bullseye*": {
+      "area": [],
+      "game": [
+        "bullseye"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/galaxy*": {
+      "area": [],
+      "game": [
+        "galaxy_blitz"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/galaxy/**": {
+      "area": [],
+      "game": [
+        "galaxy_blitz"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/galaxy-*": {
+      "area": [],
+      "game": [
+        "galaxy_blitz"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/gameFeatures/galaxy*": {
+      "area": [],
+      "game": [
+        "galaxy_blitz"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*galaxy*": {
+      "area": [],
+      "game": [
+        "galaxy_blitz"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/turbo*": {
+      "area": [],
+      "game": [
+        "turbo_rush"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/turbo-*": {
+      "area": [],
+      "game": [
+        "turbo_rush"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/gameFeatures/turbo-rush*": {
+      "area": [],
+      "game": [
+        "turbo_rush"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/turbo-*": {
+      "area": [],
+      "game": [
+        "turbo_rush"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/blender/*turbo*": {
+      "area": [],
+      "game": [
+        "turbo_rush"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "backend/app/club_pool.py": {
+      "area": [],
+      "game": [
+        "pool_masters"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "backend/tests/test_club_pool.py": {
+      "area": [],
+      "game": [
+        "pool_masters"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/pool-masters.*": {
+      "area": [],
+      "game": [
+        "pool_masters"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/pool-trajectory*": {
+      "area": [],
+      "game": [
+        "pool_masters"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "backend/app/club_spin.py": {
+      "area": [],
+      "game": [
+        "spin_clash"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "backend/tests/test_club_spin.py": {
+      "area": [],
+      "game": [
+        "spin_clash"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/spin-clash.*": {
+      "area": [],
+      "game": [
+        "spin_clash"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/arrow-legends.*": {
+      "area": [],
+      "game": [
+        "arrow_legends"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/mini-golf-paradise.*": {
+      "area": [],
+      "game": [
+        "mini_golf_paradise"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/*Sunken*": {
+      "area": [],
+      "game": [
+        "sunken_signal"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/*Signal*": {
+      "area": [],
+      "game": [
+        "sunken_signal"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/sunken*": {
+      "area": [],
+      "game": [
+        "sunken_signal"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/sunken-*": {
+      "area": [],
+      "game": [
+        "sunken_signal"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/sunken-signal*": {
+      "area": [],
+      "game": [
+        "sunken_signal"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/ember*": {
+      "area": [],
+      "game": [
+        "ember_circuit"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/ember-*": {
+      "area": [],
+      "game": [
+        "ember_circuit"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/skybound*": {
+      "area": [],
+      "game": [
+        "skybound_courier"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/skybound-*": {
+      "area": [],
+      "game": [
+        "skybound_courier"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "tools/skybound-courier*": {
+      "area": [],
+      "game": [
+        "skybound_courier"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/echoes*": {
+      "area": [],
+      "game": [
+        "echoes_archive"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/assets/arena/echoes-*": {
+      "area": [],
+      "game": [
+        "echoes_archive"
+      ],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/story/**": {
+      "area": [
+        "engagement"
+      ],
+      "game": [],
+      "scope": [
+        "single_game"
+      ]
+    },
+    "client/src/gameFeatures/**": {
+      "area": [
+        "engagement"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/gameInstructions.ts": {
+      "area": [
+        "engagement"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "backend/app/game_challenges.py": {
+      "area": [
+        "engagement"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/challengeQueue.ts": {
+      "area": [
+        "engagement"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/gameAssets.ts": {
+      "area": [
+        "perf-load"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/gamePerformance.ts": {
+      "area": [
+        "perf-runtime"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/low*.*": {
+      "area": [
+        "perf-runtime"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/LowDetail.tsx": {
+      "area": [
+        "perf-runtime"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/graphicsQuality.ts": {
+      "area": [
+        "perf-runtime"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "client/src/**/*.css": {
+      "area": [
+        "visual-polish",
+        "responsive-layout"
+      ],
+      "game": [],
+      "scope": [
+        "all_games"
+      ]
+    }
+  },
+  "game_aliases": {
+    "fast_hoops": [
+      "basketball"
+    ],
+    "cricket": [
+      "cricket_smash"
+    ],
+    "penalty": [
+      "penalty_kings"
+    ]
+  },
+  "tag_aliases": {
+    "ci-queue": [
+      "ci",
+      "github-actions",
+      "runners"
+    ],
+    "lifecycle": [
+      "pr-lifecycle"
+    ],
+    "auth": [
+      "sign-in",
+      "sign-out"
+    ],
+    "responsive-layout": [
+      "layout",
+      "mobile",
+      "landscape"
+    ],
+    "perf-load": [
+      "loading",
+      "startup"
+    ],
+    "perf-runtime": [
+      "performance"
+    ],
+    "accessibility": [
+      "a11y"
+    ],
+    "shop": [
+      "wallet",
+      "arena-coins"
+    ]
+  },
+  "presets": {
+    "new_game": {
+      "quality": [
+        "perf-load",
+        "perf-runtime",
+        "input-latency",
+        "responsive-layout",
+        "visual-polish",
+        "accessibility",
+        "game-feel",
+        "engagement"
+      ],
+      "area": [
+        "hud",
+        "controls",
+        "lobby"
+      ],
+      "scope": [
+        "all_games"
+      ]
+    },
+    "ui_change": {
+      "quality": [
+        "responsive-layout",
+        "visual-polish",
+        "accessibility",
+        "input-latency",
+        "game-feel"
+      ],
+      "area": [
+        "hud",
+        "controls"
+      ]
+    },
+    "multiplayer": {
+      "quality": [
+        "netcode"
+      ],
+      "area": [
+        "multiplayer",
+        "presence"
+      ],
+      "scope": [
+        "multiplayer"
+      ]
+    },
+    "ci_change": {
+      "quality": [
+        "delivery"
+      ],
+      "area": [
+        "ci-queue",
+        "lifecycle"
+      ]
+    },
+    "perf": {
+      "quality": [
+        "perf-load",
+        "perf-runtime",
+        "input-latency"
+      ],
+      "area": []
+    }
+  }
+}

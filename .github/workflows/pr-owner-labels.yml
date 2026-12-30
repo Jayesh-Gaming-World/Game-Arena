@@ -1,7 +1,8 @@
 name: PR owner labels
 
-# Reads each open pull request's Lifecycle-Owner line, applies the actor:*
-# label registered for that owner pair in docs/bots/owners.yml, and keeps one
+# Reads each open pull request's Lifecycle-Owner line, applies the actor:<name>
+# label exactly as that line names it (contributor actor names are free-form;
+# the jayeshVenkat account always uses actor:grok-bot), and keeps one
 # owner-tagged note per head for draft, conflicting, needs-main or ci-stopped
 # pull requests (feedback #350).
 #
@@ -14,8 +15,7 @@ name: PR owner labels
 # request, forks included.
 #
 # It pushes nothing and dispatches no workflow, so it starts no CI run or
-# rerun. Adding or removing an actor:* label starts a Lobby startup run whose
-# jobs are all skipped (only ci:admitted label changes run jobs).
+# rerun. Lobby startup does not run on label events, so labelling starts no CI.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -40,7 +40,7 @@ jobs:
   pr-owner-labels:
     name: pr-owner-labels
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 13
     steps:
       - name: Check out the default branch only
         uses: actions/checkout@v4

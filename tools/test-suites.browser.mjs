@@ -1,6 +1,7 @@
 // Developer > Test Suites UI verification across desktop (1280x800), mobile (390x844), and landscape (844x390).
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 
@@ -376,4 +377,13 @@ try {
   console.log("Test Suites browser verification passed on desktop (1280x800), mobile (390x844), and landscape (844x390).");
 } finally {
   await browser.close();
+}
+
+// Run sequentially after closing this browser so only one Chromium runs at a time.
+const child = spawnSync(process.execPath, [resolve(import.meta.dirname, "bot-actions.browser.mjs")], {
+  stdio: "inherit", env: process.env,
+});
+if (child.error) throw child.error;
+if (child.status !== 0) {
+  throw new Error("tools/bot-actions.browser.mjs failed (" + (child.signal ?? child.status) + ")");
 }

@@ -5,6 +5,8 @@ Developer UI access remains strictly gated by the trusted DEV_MODE_EMAILS list i
 """
 from __future__ import annotations
 
+import logging
+import os
 import re
 from typing import Any, Literal
 
@@ -65,6 +67,20 @@ def init_contributors() -> None:
                 ON CONFLICT (github_login_lower) DO NOTHING
                 """,
                 (login, login.lower(), role, auto_merge),
+            )
+        # Keep the immutable GitHub account binding separate from the role.
+        # Backfill only the original owner's known legacy ID; never grant a role
+        # from configuration. Other owners bind on their first authenticated use.
+        connection.execute(
+            "ALTER TABLE approved_contributors ADD COLUMN IF NOT EXISTS mcp_github_user_id TEXT"
+        )
+        legacy_id = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_ID", "").strip()
+        if re.fullmatch(r"[1-9][0-9]{0,19}", legacy_id):
+            connection.execute(
+                """UPDATE approved_contributors SET mcp_github_user_id = %s
+                   WHERE github_login_lower = %s AND role = 'owner'
+                     AND status = 'active' AND mcp_github_user_id IS NULL""",
+                (legacy_id, OWNER_LOGIN),
             )
         connection.commit()
 
@@ -145,10 +161,67 @@ def is_approved_contributor(github_login: str) -> bool:
     return row is not None
 
 
+def _owner_role(connection, login: str, user_id: str) -> bool:
+    # The role is looked up on each privileged call. A row lock serializes
+    # the first account binding and protects the check within the transaction.
+    row = connection.execute(
+        """SELECT mcp_github_user_id FROM approved_contributors
+           WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+           FOR UPDATE""",
+        (login,),
+    ).fetchone()
+    if row is None:
+        return False
+    bound = row["mcp_github_user_id"]
+    if bound is None:
+        pinned = connection.execute(
+            """UPDATE approved_contributors SET mcp_github_user_id = %s
+               WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+                 AND mcp_github_user_id IS NULL RETURNING mcp_github_user_id""",
+            (user_id, login),
+        ).fetchone()
+        return pinned is not None and pinned["mcp_github_user_id"] == user_id
+    return bound == user_id
+
+
+def is_mcp_owner(identity, *, connection=None) -> bool:
+    """Authorize an authenticated OAuth writer, using the live active Owner row.
+
+    The numeric ID and login come from the server-verified OAuth identity,
+    never from tool arguments. First use pins the immutable ID to the row.
+    No fallback to a static username, actor, or environment role.
+    """
+    from app.mcp_oauth import Identity, WRITE
+
+    if (not isinstance(identity, Identity) or WRITE not in identity.scopes
+            or not isinstance(identity.login, str) or not GITHUB_LOGIN_RE.fullmatch(identity.login)
+            or not isinstance(identity.user_id, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", identity.user_id)):
+        return False
+    try:
+        if connection is not None:
+            return _owner_role(connection, identity.login.lower(), identity.user_id)
+        with get_connection() as conn:
+            return _owner_role(conn, identity.login.lower(), identity.user_id)
+    except Exception as error:
+        # Database errors may contain credentials; fail closed without details.
+        logging.getLogger("uvicorn.error").warning("MCP owner lookup failed: %s", type(error).__name__)
+        return False
+
+
+def has_active_mcp_owner(connection) -> bool:
+    """Whether the mailbox has an active owner to handle new requests."""
+    return connection.execute(
+        "SELECT 1 FROM approved_contributors WHERE role = 'owner' AND status = 'active' LIMIT 1"
+    ).fetchone() is not None
+
+
 class ContributorCreate(BaseModel):
     github_login: str = Field(..., min_length=1, max_length=64)
     display_name: str | None = None
-    role: Literal["owner", "contributor"] = "contributor"
+    # "maintainer" and the legacy alias "owner" map to the same stored role,
+    # which preserves live authorization for every existing consumer.
+    role: Literal["maintainer", "owner", "contributor"] = "contributor"
     auto_merge_enabled: bool = True
     note: str | None = None
 
@@ -158,7 +231,11 @@ class ContributorUpdate(BaseModel):
     auto_merge_enabled: bool | None = None
     display_name: str | None = None
     note: str | None = None
-    role: Literal["owner", "contributor"] | None = None
+    role: Literal["maintainer", "owner", "contributor"] | None = None
+
+
+def _stored_role(role: str) -> str:
+    return "owner" if role == "maintainer" else role
 
 
 @router.get("/api/contributors/approved")
@@ -237,7 +314,7 @@ def create_or_reactivate_contributor(
                     status_code=409,
                     detail=f"@{existing['github_login']} is already an active contributor.",
                 )
-            next_role = "owner" if _is_protected(existing) else payload.role
+            next_role = "owner" if _is_protected(existing) else _stored_role(payload.role)
             row = connection.execute(
                 """
                 UPDATE approved_contributors
@@ -264,7 +341,7 @@ def create_or_reactivate_contributor(
                 headers=NO_STORE,
             )
 
-        role = "owner" if lowered == OWNER_LOGIN else payload.role
+        role = "owner" if lowered == OWNER_LOGIN else _stored_role(payload.role)
         row = connection.execute(
             """
             INSERT INTO approved_contributors (
@@ -320,11 +397,11 @@ def update_contributor(
 
         protected = _is_protected(existing)
         next_status = payload.status if "status" in fields_set and payload.status is not None else existing["status"]
-        next_role = payload.role if "role" in fields_set and payload.role is not None else existing["role"]
+        next_role = _stored_role(payload.role) if "role" in fields_set and payload.role is not None else existing["role"]
         if protected and next_status == "revoked":
-            raise HTTPException(status_code=400, detail="The owner cannot be revoked.")
+            raise HTTPException(status_code=400, detail="A maintainer cannot be revoked.")
         if protected and next_role != "owner":
-            raise HTTPException(status_code=400, detail="The owner role cannot be removed.")
+            raise HTTPException(status_code=400, detail="The maintainer role cannot be removed.")
 
         next_auto_merge = (
             payload.auto_merge_enabled
