@@ -46,4 +46,12 @@ jobs:
       - name: Synchronize the maintainer approval label
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node tools/maintainer-approval-label.mjs
+        run: |
+          set -euo pipefail
+          # The introducing pull request runs before this script reaches the
+          # default branch. Never fall back to executing pull request code.
+          if [ ! -f tools/maintainer-approval-label.mjs ]; then
+            echo "::notice title=Maintainer approval label::Waiting for the labeling script to reach the default branch."
+            exit 0
+          fi
+          node tools/maintainer-approval-label.mjs

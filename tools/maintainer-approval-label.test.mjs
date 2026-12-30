@@ -262,6 +262,8 @@ test("workflow uses trusted default-branch code, minimal permissions and require
   assert.match(wf, /permissions:\n\s+contents: read\n\s+pull-requests: write\n/);
   assert.doesNotMatch(wf, /contents: write|issues: write|actions: write|secrets\./);
   assert.match(wf, /cancel-in-progress: false/);
+  // Before the introducing pull request merges, the default branch lacks the script.
+  assert.match(wf, /if \[ ! -f tools\/maintainer-approval-label\.mjs \]; then/);
 });
 
 test("all maintainer rule documents describe the label consistently", () => {
