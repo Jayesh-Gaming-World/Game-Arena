@@ -14,8 +14,7 @@ browser suite runs separately, nightly and on manual dispatch (feedback #371). S
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main)
 for the rules and for handling a post-merge failure on `main`.
 
-Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). A pull request is marked ready for review as soon as the work is
-finished and pushed; CI does not need to be green first. All four mandatory
-checks and every selected path-scoped check that runs on a pull request must
-pass before it is reviewed or merged. See
+Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). All four mandatory checks and
+every selected path-scoped check that runs on a pull request must pass
+before it is marked ready for review or merged. See
 [CI rerun policy: every selected check must pass](docs/ci.md#ci-rerun-policy-every-selected-check-must-pass).
