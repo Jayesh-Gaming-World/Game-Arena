@@ -11,6 +11,7 @@ import pytest
 from app import dev_code_review, dev_git_workflow as workflow, pr_lifecycle
 from psycopg.types.json import Jsonb
 from app.db import get_connection
+from app.mcp_oauth import Identity, READ, WRITE
 from app.retention import ensure_retention_schema
 from tools.feedback import FeedbackClose, apply_close, init_feedback
 from test_dev_mode import client, dev, _bearer, _sign_in  # noqa: F401 - shared real login fixtures
@@ -969,10 +970,16 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
     pr_lifecycle.dispatch("finish_pr_action", ready_proof | {"action": "mark_ready", "verified": True}, LOGIN)
     pr_lifecycle.dispatch("complete_pr_job", ready_proof, LOGIN)
     review = args(2301, feedback, job_type="pr_review", actor="grok-bot", invocation="review-run-1")
-    review_proof = proof(review, attempt(review))
+    # A login string alone cannot authorize a privileged review action.
+    with pytest.raises(pr_lifecycle.LifecycleError, match="authenticated active Owner"):
+        attempt(review)
+    reviewer = Identity(LOGIN, "101", frozenset({READ, WRITE}))
+    claimed = pr_lifecycle.dispatch("claim_pr_job", review, LOGIN, identity=reviewer)
+    assert claimed["acquired"] is True
+    review_proof = proof(review, claimed)
     url = f"https://github.com/{REPO}/pull/2301#pullrequestreview-42"
     pr_lifecycle.dispatch("complete_pr_job", review_proof | {
-        "outcome": "changes_requested", "review_url": url}, LOGIN)
+        "outcome": "changes_requested", "review_url": url}, LOGIN, identity=reviewer)
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     claims = {claim["job_type"]: claim for claim in view["claims"]}

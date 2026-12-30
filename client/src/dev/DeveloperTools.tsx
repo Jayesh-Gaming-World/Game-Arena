@@ -287,4 +287,3 @@ const styles = StyleSheet.create({
   toolHint: { color: "#cbb8a4", fontSize: 12, lineHeight: 16 },
   chevron: { color: "#ffd98a", fontSize: 24, lineHeight: 26, flexShrink: 0 },
 });
-
