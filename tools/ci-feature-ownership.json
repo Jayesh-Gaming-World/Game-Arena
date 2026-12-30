@@ -521,6 +521,23 @@
       "full": true
     },
     {
+      "id": "ci-mandatory-cancellation",
+      "paths": [
+        "tools/cancel-pr-run-on-mandatory-failure.mjs",
+        "tools/cancel-pr-run-proposed-workflow.json"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [],
+      "backendTests": [],
+      "nodeTests": [
+        "tools/cancel-pr-run-on-mandatory-failure.test.mjs"
+      ],
+      "routeTests": [],
+      "full": true
+    },
+    {
       "id": "enforce-rules-protection",
       "paths": [
         ".github/workflows/enforce-rules-guard.yml",

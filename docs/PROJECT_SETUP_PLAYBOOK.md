@@ -230,6 +230,27 @@ every selected path-scoped check that runs on the pull request must pass
 before it is reviewed or merged. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. See
 [CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
+**Fail-fast cancellation on mandatory failure (feedback #260).** The helper
+is available for integration through a separate maintainer workflow change.
+Automatic cancellation by this helper starts only after that workflow change.
+Once integrated, each of the
+four mandatory jobs ends with a step that runs only when
+`if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'`. It logs which
+mandatory check failed and schedules
+`tools/cancel-pr-run-on-mandatory-failure.mjs`, which waits for the failed job
+to record its `failure` conclusion and then cancels the rest of that pull
+request's Lobby startup run plus the sibling `two-players` and `preview` runs
+of the same pull request and head, freeing runners so the failure can be fixed
+immediately. The helper matches workflow file paths and the pull request number,
+and leaves Priority lane, `workflow_run`, and other pull requests' runs alone.
+The workflow grants `actions: write` for this. The four mandatory jobs also grant `issues: write` to post one pull request comment per head SHA explaining the failure and how to fix it. Title or body edits
+(`edited`) never cancel anything, because an edit re-runs only
+`enforce-rules` and cancelling could stop an earlier run for the same head.
+Pushes to `main` are never cancelled, `enforce-rules` is unchanged, and fork pull requests (read-only
+token, HTTP 403) log a clear message and exit 0 with `continue-on-error: true`.
+To reuse it, copy that step into each required job, using the configuration in
+`tools/cancel-pr-run-proposed-workflow.json`, and copy the helper.
+
 Pull requests and pushes to `main` do not run the browser test suite (feedback #371);
 the full browser suite runs in `.github/workflows/browser-tests.yml`, nightly
 and on manual dispatch. If a Browser tests run on `main` fails, it opens or
