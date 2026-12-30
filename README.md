@@ -133,16 +133,20 @@ Use Node 22.15+ for the web build. Both Docker and Vercel run `npm run build` to
 If you renamed an existing checkout to `Game-Arena`, keep the original Compose project name in your local `.env` before rebuilding. For example, use `COMPOSE_PROJECT_NAME=mini-basketball` if that was the previous project name. This keeps Compose connected to the existing Postgres volume. New checkouts can use the default project name.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-That builds and starts Postgres and the FastAPI backend with the Expo web game on [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose sets `DATABASE_URL` for the app container.
+Compose waits for Postgres to accept TCP connections before starting the FastAPI app. It sets `DATABASE_URL` for the app, which serves the Expo web game at [http://127.0.0.1:8000](http://127.0.0.1:8000).
+
+With `--wait`, startup succeeds once `db` and `app` are both healthy. The app probe calls `/api/ready`, so a sustained database outage also marks the app unhealthy. Check `docker compose ps` for current health and `docker compose logs app db` to diagnose startup failures.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Service health |
+| `GET` | `/health` | FastAPI liveness |
+| `GET` | `/api/ready` | Readiness (200 when Postgres answers, 503 otherwise) |
 | `POST` | `/api/scores` | Save a finished game (`game`: `basketball`, `strike_zone`, `cricket`, or `penalty`) |
 | `GET` | `/api/leaderboard?limit=10&game=basketball` | Top scores for one game |
 | `GET` | `/api/cricket/leaderboard` | Top Cricket Smash scores |
@@ -277,7 +281,7 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `npm run build` | Export the Expo TypeScript game for the browser |
 | `npm run build:android` | Generate the Expo Android project if needed and build a release APK |
 | `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
-| `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
+| `docker compose up -d --build --wait` | Build and run the stack and wait for Postgres and FastAPI to be healthy |
 
 ### Send a collaborator PR
 
