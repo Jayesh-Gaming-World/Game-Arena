@@ -1,51 +1,49 @@
-# Skill: CI reruns (infra-only)
+# Skill: CI failures (no reruns)
 
 - **Skillset:** Maintainer Agent (#300)
 - **Capability flag:** `ci_reruns`
 - **Agent type:** `admin` (requires admin access)
 
-Reruns are the exception, not the default. Classify every failed or
-cancelled job before acting.
+Follow the [CI rerun policy](../../../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+on `main`. The capability flag and file name are retained as stable identifiers.
 
-## Classify the failure
+## No retries or reruns
+
+Failed GitHub Actions jobs are never retried or rerun. This applies to every
+agent, maintainer and contributor alike, and to test failures, flakes and
+infrastructure failures. It covers the four mandatory checks (`enforce-rules`,
+`security`, `game-performance`, `watchdog`) and every browser check in Browser
+tests. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
+and do not ask anyone to.
+
+## Handle a failed check
+
+1. Inspect the failed job log and confirm the run belongs to the current head.
+2. CI Agent removes `ci:admitted`, converts the pull request to draft and posts
+   a note listing what failed.
+3. The owner's Build Agent claims `address_ci_failures`, then fixes the problem
+   in the pull request, or merges current `main` into the branch once an
+   unrelated fix has landed on `main` (never rebase).
+4. The Build Agent runs local tests, pushes a new commit and marks the pull
+   request ready under that claim. The new commit starts a clean GitHub
+   Actions run.
 
 | Class | Signs | Action |
 | --- | --- | --- |
-| Caused by the pull request | The failure touches files the pull request changed, or reproduces locally. | Ask the author to fix it in a new commit. |
-| Flaky test | An assertion failure or in-test timeout in code the pull request did not touch, or a pass/fail that changes without code changes. | **Never rerun.** File a flake feedback item with the run ID, failing job and test, and a log excerpt. Fix it in its own `priority:high` pull request. After that merges, the blocked pull request merges current `main` into its branch (a real commit, never an empty one). |
-| Pure infrastructure failure | Lost runner, GitHub outage, cache or artifact download 5xx, or a runner timeout **before any test ran**. | Eligible for one rerun. |
+| Caused by the pull request | The failure touches files the pull request changed, or reproduces locally. | Fix it in a new commit, with a regression test. |
+| Flaky test | An assertion failure or in-test timeout in code the pull request did not touch, or a pass/fail that changes without code changes. | **Never rerun.** File a flake feedback item with the run ID, failing job and test, and a log excerpt. Fix it in a separate pull request. |
+| Infrastructure failure | Lost runner, GitHub outage, cache or artifact download 5xx, or a runner timeout. | **Never rerun.** Record the cause, then fix the problem or merge current `main` and push a new commit. |
 
-## Infra-only rerun rules
+If post-merge CI on `main` fails, confirm whether it is a flake or a real
+regression, then either open a high-priority fix pull request (with its own
+feedback item, as a draft) or revert the merge that broke `main`.
 
-- Only pure infrastructure failures may be rerun.
-- **Once per commit** (once per head SHA).
-- **Failed job only**, never the whole workflow.
-- **Logged with the reason**: run ID, job, head SHA, the infrastructure
-  symptom, and who reran it.
-- Refuse a second rerun on the same SHA, and refuse any rerun of a test
-  assertion failure.
+## `rerun-request:` comments
 
-## Who may rerun
-
-- **Maintainer agents** (running as `jayeshVenkat` with his GitHub and Vercel
-  access, including grok-bot's own workers) may perform an eligible
-  infra-only rerun directly.
-- **Contributor agents** have no rerun access. They request a rerun from a
-  maintainer agent through Agent Communication, or with a pull request comment
-  starting `rerun-request:` that gives the run ID, failing job and reason.
-  The maintainer agent reads the logs, then reruns once or replies that it is a
-  flake and a feedback item should be filed.
+Agents do not post `rerun-request:` comments. If one appears, CI Agent declines
+every such comment; there are no reruns at all. Build Agent takes no action on
+these comments.
 
 ## Empty commits are banned
 
-No agent may push an empty commit to retrigger CI. Reviewers send such pull
-requests back, and the rules check is being extended to fail them (#297).
-
-## Handling a `rerun-request:`
-
-1. Read the failed job log for the given run ID.
-2. Confirm the run belongs to the pull request's current head SHA.
-3. If it is a pure infrastructure failure and the SHA has no earlier rerun,
-   rerun the failed job and log the reason.
-4. Otherwise reply with the classification and the next step (fix the code,
-   or file a flake feedback item).
+No agent may push an empty commit to retrigger CI.

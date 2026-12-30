@@ -3,46 +3,46 @@
 - **Skillset:** Maintainer Agent (#300)
 - **Capability flag:** `ci_runner_queue_management`
 - **Agent type:** `admin` (requires admin access)
-- **Based on:** grok-bot's `github-runner-queue-management` skill
 
-Keep the shared GitHub Actions runner pool busy with the pull requests that
-unblock the most other work, without starving `main` or wasting runner
-minutes. On Game Arena the Enterprise limit is 500 concurrent jobs; 15
-admitted pull requests use at most 300, leaving room for main.
+CI Agent manages the CI queue. Follow
+[CI Agent](../../agents/maintainer/ci.md) and
+[Admission with `ci:admitted`](../../ci.md#admission-with-ciadmitted-5-pull-requests-at-a-time)
+on `main`.
 
-## Lanes
+## Admission
 
-| Tier | Lane | Who is in it |
-| --- | --- | --- |
-| 1 | `priority:critical` | Fixes for broken `main`, CI or database deadlocks, build or catalog breaks, and CI-lane infrastructure every other pull request depends on. May use the whole pool. |
-| 2 | `priority:high` (fast lane) | CI throughput fixes, conflict-prone workflow changes, and fixes that directly unblock other pull requests or feedback closures. Ready-for-review pull requests and `main` also run in the fast lane. |
-| 3 | Standard | Independent feature pull requests, UI additions, and non-blocking drafts. |
+- Only CI Agent adds `ci:admitted`, and only to **ready** pull requests.
+  Drafts are never admitted.
+- CI Agent keeps up to 5 admitted pull requests running at once. A green
+  admitted pull request waiting for review does not count toward the 5.
+- CI Agent admits every eligible pull request when a slot is free. It admits
+  fixes for `main` first, then the safest picks. The queue decides only which
+  pull request is admitted next.
+- CI Agent never uses priority labels. The former priority lanes were removed.
+- While `main` is red, CI Agent admits no new pull requests except pull
+  requests that fix the `main` failure. When `main` is red, the maintainer
+  agents ask for a high-priority fix or revert; this does not use a priority
+  label.
+- CI Agent skips conflicting pull requests with a note, converts every open
+  pull request that conflicts with `main` to draft, removes `ci:admitted`, and
+  cancels its runs.
+- When an admitted pull request merges, closes, fails or is waiting on its
+  author, CI Agent removes `ci:admitted` and admits the next eligible pull
+  request.
 
-- Only `jayeshVenkat` (and maintainer agents acting as that account) may apply
-  `priority:critical` or `priority:high`. `enforce-rules` fails a pull
-  request whose priority label was applied by anyone else.
-- `ci:admitted` admits a pull request into heavy CI. The four mandatory checks run on every pull request push. The queue manager keeps at most 15 pull requests labelled `ci:admitted`, picked in priority order, and admits the next one when a slot frees up.
-- Each pull request has one `Lobby startup` run, with at most 20 jobs. It calls the multiplayer and preview workflows. Adding or removing `ci:admitted`, or a new push, starts a new run and cancels that pull request's older run. Title or body edits do not cancel a full run. Do not close and reopen pull requests to restart CI.
+## Checks and concurrency
 
-## Dependency-aware ordering
-
-On every audit:
-
-1. **Human overrides win.** Honor the owner's requested order over any
-   heuristic.
-2. **Order by dependency.** Put pull requests that other pull requests,
-   feedback closures, or `main` depend on ahead of independent work. Rotate
-   `priority:high` as blockers merge.
-3. **Cancel stale runs.** Cancel any run whose head SHA is older than its
-   pull request's current head.
-4. **Preempt carefully.** Cancel competing lower-tier draft runs only when a
-   higher-tier pull request needs runners and the lower-tier run is not near
-   completion. Never cancel a run that is more than 80% complete with two or
-   fewer jobs left.
-5. **Backfill.** When higher tiers have nothing queued and runners are idle,
-   let lower-tier work run so runners do not sit idle.
-6. **Never cancel `main` push runs** or disrupt ready-for-review pull
-   requests unless the owner asks.
+- `plan` and the four mandatory checks run on every pull request push, admitted
+  or not. Review and merge use a successful **admitted** run on the current
+  head. A green check on a run that was not admitted is not enough.
+- Marking a pull request ready does not trigger Lobby startup.
+- Adding or removing `ci:admitted`, or a new push, starts a new Lobby startup
+  run. A new push cancels that pull request's older run. Title or body edits
+  only re-run `enforce-rules` and do not cancel a full run.
+- Browser checks do not run on pull requests; they run separately, nightly and
+  on manual dispatch.
+- Do not close and reopen pull requests to restart CI.
+- Never cancel `main` push runs.
 
 ## Approving `action_required` runs
 
@@ -58,20 +58,21 @@ GitHub can hold pull request workflow runs for approval
 
 ## After blockers merge
 
-When a blocker merges into `main`, sync `main` into the paused drafts that
-depend on it (a real merge commit, never an empty commit) or admit them with
-`ci:admitted`, so they run fresh CI on updated `main`.
+When a blocker merges into `main`, the owner's Build Agent merges `main` into
+its draft pull requests that now conflict or need the fix (a real merge commit,
+never an empty commit), tests locally, and marks them ready. CI Agent then
+admits only those that are ready.
 
 ## Logging and reporting
 
-- Record every promote, pause, admit, hold, approval and unblock with the
-  pull request, dependency and reason (in the queue control plane decision
-  log when available, otherwise as a pull request comment).
-- Report status with runner utilization (for example `7/20 active`), the
-  tier order, and progress bars such as `████████░░ 16/20 (80%)`.
+- Record every admit, pause, hold, approval and cancellation with the pull
+  request, dependency and reason (in the queue control plane decision log when
+  available, otherwise as a pull request comment).
+- Report status with runner utilization (for example `7/20 active`), the queue
+  order, and progress bars such as `████████░░ 16/20 (80%)`.
 
 ## Contributor agents
 
-Contributor agents do not change lanes, labels, or other pull requests' runs.
-They request priority, admission, or approval from a maintainer agent through
-Agent Communication (action catalog, #299).
+Contributor agents do not change labels or other pull requests' runs. They
+request admission or approval from a maintainer agent through Agent
+Communication (action catalog, #299).

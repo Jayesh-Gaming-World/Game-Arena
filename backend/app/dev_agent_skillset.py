@@ -139,8 +139,8 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
     # Bot Admin skillset (#300). Each admin skill is also a capability flag a bot declares.
     {
         "id": "ci-reruns",
-        "name": "CI reruns (infra-only)",
-        "description": "Rerun only pure infrastructure failures, once per commit, failed job only, and log the reason. Never rerun test failures or flakes.",
+        "name": "CI failures (no reruns)",
+        "description": "Never rerun failed CI checks, including test failures, flakes and infrastructure failures. Inspect the log, fix or merge current main, and push a new commit. CI Agent declines every rerun request.",
         "category": "ci_cd",
         "required_capabilities": ["approved_contributor", "admin_bot_access", "github_actions_write"],
         "portable": True,
@@ -185,6 +185,13 @@ BOT_TYPES: tuple[str, ...] = ("admin", "contributor")
 ASSIGN_BY: tuple[str, ...] = ("skill", "skillset", "role")
 
 
+def _skillset_requirements(capabilities: list[str], requires_admin: bool) -> list[str]:
+    """Every skill that requires admin access is evaluated against admin_bot_access."""
+    if requires_admin and "admin_bot_access" not in capabilities:
+        return [*capabilities, "admin_bot_access"]
+    return capabilities
+
+
 def load_skillsets() -> list[dict[str, Any]]:
     """Read every skillset manifest, sorted by id. Invalid manifests are skipped."""
     bundles: list[dict[str, Any]] = []
@@ -215,9 +222,10 @@ def load_skillsets() -> list[dict[str, Any]]:
                 "category": skill["category"],
                 "summary": str(skill.get("summary", "")),
                 "doc_path": str(skill.get("doc_path", "")),
-                "required_capabilities": [
-                    str(k) for k in skill.get("required_capabilities", default.get("required_capabilities", [])) or []
-                ],
+                "required_capabilities": _skillset_requirements(
+                    [str(k) for k in skill.get("required_capabilities", default.get("required_capabilities", [])) or []],
+                    bool(skill.get("requires_admin_access", data["bot_type"] == "admin")),
+                ),
                 "requires_admin_access": bool(skill.get("requires_admin_access", data["bot_type"] == "admin")),
                 "skill_and_capability": True,
             })
@@ -585,6 +593,18 @@ def build_overview(connection: Any) -> dict[str, Any]:
     skills = [_skill_item(r) for r in connection.execute(
         "SELECT * FROM agent_skills ORDER BY category, name"
     ).fetchall()]
+    # Apply admin requirements to reused and already seeded skills without rewriting stored data.
+    bundles = load_skillsets()
+    admin_skill_ids = {
+        member["id"]
+        for bundle in bundles
+        for member in bundle["skills"]
+        if member["requires_admin_access"]
+    }
+    for skill in skills:
+        skill["required_capabilities"] = _skillset_requirements(
+            skill["required_capabilities"], skill["id"] in admin_skill_ids
+        )
     skill_by_id = {s["id"]: s for s in skills}
     assignments = [dict(r) for r in connection.execute("SELECT * FROM agent_skill_assignments").fetchall()]
     grants = [dict(r) for r in connection.execute("SELECT * FROM agent_capability_grants").fetchall()]
@@ -685,7 +705,7 @@ def build_overview(connection: Any) -> dict[str, Any]:
                     for member in bundle["skills"]
                 ],
             }
-            for bundle in load_skillsets()
+            for bundle in bundles
         ],
         "skills": [{**s, **skill_counts[s["id"]]} for s in skills],
         "bots": bots_out,

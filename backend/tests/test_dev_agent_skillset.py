@@ -64,7 +64,7 @@ def test_seed_is_idempotent_and_lists_real_skills(client, dev, skillset_db):
         "ci-reruns", "vercel-deploys", "admin-update-sharing",
     ])
     runner = next(s for s in data["skills"] if s["id"] == "github-runner-queue-management")
-    assert runner["required_capabilities"] == ["approved_contributor", "github_actions_write", "github_pr_write"]
+    assert runner["required_capabilities"] == ["approved_contributor", "github_actions_write", "github_pr_write", "admin_bot_access"]
     assert runner["category"] == "ci_cd"
     assert data["summary"]["total_skills"] == 9
     grok = _bot(data, "jayeshvenkat/grok-bot")
@@ -119,13 +119,14 @@ def test_readiness_ready_partial_and_blocked(client, dev, skillset_db):
         assert res.status_code == 200, res.text
     data = res.json()
     assert _assignment(data, "jayeshvenkat/grok-bot", "separate-pr-per-feedback")["readiness"] == "ready"
-    assert data["summary"]["ready_assignments"] == 6
+    assert data["summary"]["ready_assignments"] == 4
 
     res = client.put(f"{BASE}/capabilities", headers=dev, json={
         "bot_key": "jayeshvenkat/grok-bot", "capability_key": "github_actions_write", "status": "missing"})
     runner = _assignment(res.json(), "jayeshvenkat/grok-bot", "github-runner-queue-management")
     assert runner["readiness"] == "blocked"
     assert runner["missing_capabilities"] == ["github_actions_write"]
+    assert "admin_bot_access" in runner["unknown_capabilities"]
     missing = next(c for c in runner["capabilities"] if c["key"] == "github_actions_write")
     assert missing["remediation"]
 
@@ -309,6 +310,47 @@ def test_admin_skillset_skills_are_blocked_without_admin_access(client, dev, ski
     deploy = _assignment(res.json(), "vsundramurthy/chatgpt", "vercel-deploys")
     assert deploy["readiness"] == "blocked"
     assert "admin_bot_access" in deploy["missing_capabilities"]
+
+
+def test_reused_admin_skills_require_admin_access(client, dev, skillset_db):
+    """Skills reused from the default catalog also require admin access in this skillset."""
+    reused = ["github-runner-queue-management", "pr-review-auto-merge"]
+    bundle = client.get(f"{BASE}/skillsets/bot-admin", headers=dev).json()
+    for member in bundle["skills"]:
+        assert member["requires_admin_access"] is True, member["id"]
+        assert member["required_capabilities"].count("admin_bot_access") == 1, member["id"]
+
+    key = "jayeshvenkat/grok-bot"
+    res = client.put(f"{BASE}/capabilities", headers=dev, json={
+        "bot_key": key, "capability_key": "admin_bot_access", "status": "missing"})
+    assert res.status_code == 200, res.text
+    for skill_id in reused:
+        assignment = _assignment(res.json(), key, skill_id)
+        assert assignment["readiness"] == "blocked", skill_id
+        assert "admin_bot_access" in assignment["missing_capabilities"], skill_id
+
+    res = client.put(f"{BASE}/capabilities", headers=dev, json={
+        "bot_key": key, "capability_key": "admin_bot_access", "status": "granted"})
+    assert res.status_code == 200, res.text
+    for skill_id in reused:
+        assignment = _assignment(res.json(), key, skill_id)
+        assert "admin_bot_access" not in assignment["missing_capabilities"] + assignment["unknown_capabilities"]
+
+
+def test_bot_admin_skillset_follows_current_ci_policy():
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    docs = repo / "docs" / "skillsets" / "bot-admin"
+    paths = list(docs.glob("*.md")) + [repo / "backend" / "app" / "agent_skillsets" / "bot-admin.json"]
+    everything = chr(10).join(p.read_text(encoding="utf-8") for p in paths)
+    lowered = " ".join(everything.lower().split())
+    for stale in ["infra-only", "priority:critical", "priority:high", "admit drafts",
+                  "node tools/generate-test-catalog.mjs"]:
+        assert stale not in lowered, stale
+    assert "never retried or rerun" in lowered
+    assert "declines" in lowered and "rerun-request:" in lowered
+    assert "git checkout origin/main -- backend/app/test_suites_catalog.json" in everything
 
 
 def test_skillset_routes_require_developer(client, dev, monkeypatch, skillset_db):

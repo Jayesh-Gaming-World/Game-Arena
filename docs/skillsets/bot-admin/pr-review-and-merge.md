@@ -17,29 +17,42 @@ merge only when the change is good and every required check passed.
 - One feedback item per pull request. Send back pull requests that bundle
   unrelated items or contain empty commits.
 
-## Checks gate
+## Marking ready and the checks gate
 
-Before a pull request is marked ready, and before it is merged, **all four
+The author finishes the work, runs the full backend pytest (including the tests
+the security job runs) and the Node tests locally, pushes, and reports the
+results in the pull request. The author then marks the pull request ready for
+the first time with no claim and without waiting for CI. CI never admits draft
+pull requests.
+
+Before a pull request is reviewed, and before it is merged, **all four
 mandatory checks** (`enforce-rules`, `security`, `game-performance`,
 `watchdog`) **and every selected path-scoped check** that runs on that pull
-request must pass on the latest head. A selected check that failed, is
-pending, or should have run but is missing blocks ready and merge.
+request must pass on the latest head in an admitted run. A selected check that
+failed, is pending, or should have run but is missing blocks review and merge.
 
-Failed checks follow the infra-only rerun policy in [ci-reruns.md](ci-reruns.md).
+Failed checks follow the no-reruns policy in [ci-reruns.md](ci-reruns.md).
 
 ## Atomic lifecycle claims
 
-- **Marking ready:** the author atomically claims `ready_for_review` with
-  `claim_pr_job`, locks `mark_ready` with `begin_pr_action`, marks the pull
-  request ready, reads it back, records the result with `finish_pr_action`,
-  and completes the job with `complete_pr_job`.
-- The reviewer does **not** block review or merge on a collaborator's
-  `ready_for_review` claim record. Marking ready and post-merge verification
-  are separate, parallel tasks.
+- **After a send-back:** if CI converts the pull request back to draft because
+  a check failed, it conflicts with `main`, or review requested changes, the
+  author first claims `address_ci_failures` with `claim_pr_job` on the current
+  head. No agent changes a pull request while it is ready for review.
+- The author fixes the pull request, pushes, and moves the claim to the new
+  head by calling `claim_pr_job` again with the same worker and invocation.
+  Under that claim, the author locks `mark_ready` with `begin_pr_action`, marks
+  the pull request ready, reads it back, records the result with
+  `finish_pr_action`, and completes the job with `complete_pr_job`.
+  `ready_for_review` is a deprecated alias for `address_ci_failures`.
+- The Code Review Agent claims `pr_review` once every selected check passes
+  on the current head, and reviews under that claim.
 - **After merge:** claim `post_merge_verification` before verifying merged
   `main` and closing the feedback item with `close_feedback(status="closed")`.
   For UI, layout or game changes, verify on desktop web (1280×800) and mobile
   web (390×844, plus landscape when relevant).
+
+See [PR lifecycle coordination](../../pr-lifecycle-claims.md).
 
 ## Review
 
@@ -50,14 +63,18 @@ Failed checks follow the infra-only rerun policy in [ci-reruns.md](ci-reruns.md)
    quality.
 4. If anything falls short, leave review comments or request changes that say
    exactly what to fix. New commits are re-reviewed.
-5. Merge only when the checks gate passes and the review is satisfactory.
+5. Only CI Agent merges, after the Code Review Agent approves and the checks gate passes. A pull request that changes a rule file also needs a maintainer's GitHub approval on its current head.
 
 ## Conflicts and follow-ups
 
-- Resolve merge conflicts by merging current `main` into the branch,
-  regenerating generated files such as `backend/app/test_suites_catalog.json`
-  with `node tools/generate-test-catalog.mjs`, running local checks, and
-  pushing a real commit.
+- Resolve merge conflicts under an `address_ci_failures` claim on the draft
+  pull request by making a normal merge of current `main` into the branch
+  (never rebase), preserving the intent of both sides, running local checks,
+  and pushing a real commit.
+- Never commit a change to `backend/app/test_suites_catalog.json`. The
+  post-merge job on `main` regenerates and commits that file. If it conflicts
+  or differs from `main`, take `main`'s version:
+  `git checkout origin/main -- backend/app/test_suites_catalog.json`.
 - Fix review-requested changes, conflicts, follow-up bugs and CI flakes on
   the owner's own work directly.
 - After merge, mark the linked feedback item `fixed` with the pull request
