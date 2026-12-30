@@ -7,7 +7,10 @@ import { browserPlan } from "./local-test-plan.mjs";
 import { corePlan } from "./local-test-core.mjs";
 
 test("full includes every extra live test with a separate server and both multiplayer groups", () => {
-  const live = browserTasks("full").filter(t => t.args[0] === "python3");
+  const full = browserTasks("full");
+  // The two standalone Chromium walkthroughs must start early enough to overlap other suites.
+  assert.deepEqual(full.slice(0, 2).map(t => t.id), ["mobile", "resize"]);
+  const live = full.filter(t => t.args[0] === "python3");
   assert.deepEqual(live.map(t => basename(t.args[3])).sort(), [
     "club-duel-final.browser.mjs", "club-join-notice.browser.mjs", "desktop-resize.cjs",
     "lobby-smoke.mjs", "multiplayer.browser.mjs", "multiplayer.browser.mjs", "shadow-mobile.cjs", "turbo-live.browser.mjs",

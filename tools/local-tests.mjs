@@ -17,8 +17,9 @@ export function browserTasks(mode) {
   };
   live("lobby", "Local deployment smoke", 5, "lobby-smoke.mjs", "{sha}", "--wait-for-production-html");
   if (mode === "full") {
-    live("mobile", "Mobile walkthrough", 263, "shadow-mobile.cjs", "{sha}");
-    live("resize", "Desktop resize", 50, "desktop-resize.cjs");
+    // Measured in Docker with bundled Chromium. Both walkthroughs used to run in host Chrome.
+    live("mobile", "Mobile walkthrough", 907, "shadow-mobile.cjs", "{sha}");
+    live("resize", "Desktop resize", 356, "desktop-resize.cjs");
     live("race", "Turbo live", 200, "turbo-live.browser.mjs");
     live("layouts", "Multiplayer layouts", 171, "multiplayer.browser.mjs", "--ci-group=layouts");
     live("interactions", "Multiplayer interactions", 110, "multiplayer.browser.mjs", "--ci-group=interactions");
