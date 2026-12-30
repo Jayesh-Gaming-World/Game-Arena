@@ -3,7 +3,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app.auth import progress_scope, user_from_authorization
+from app.auth import progress_scope, session_connection, user_from_authorization
 from app.db import get_connection
 from app.game_control import require_game_available
 
@@ -415,7 +415,13 @@ def resolve_wallet_owner(
     authorization: str | None,
     guest_id: str | None,
 ) -> tuple[int | None, str | None]:
-    user = user_from_authorization(authorization)
+    return _wallet_owner_from_user(user_from_authorization(authorization), guest_id)
+
+
+def _wallet_owner_from_user(
+    user: dict[str, Any] | None,
+    guest_id: str | None,
+) -> tuple[int | None, str | None]:
     if user is not None:
         return int(user["id"]), None
     cleaned = clean_guest_id(guest_id)
@@ -428,7 +434,12 @@ def require_wallet_owner(
     authorization: str | None,
     guest_id: str | None,
 ) -> tuple[int | None, str | None]:
-    user_id, cleaned_guest = resolve_wallet_owner(authorization, guest_id)
+    return _require_resolved_wallet_owner(*resolve_wallet_owner(authorization, guest_id))
+
+
+def _require_resolved_wallet_owner(
+    user_id: int | None, cleaned_guest: str | None,
+) -> tuple[int | None, str | None]:
     if user_id is None and cleaned_guest is None:
         raise HTTPException(status_code=401, detail="Sign in or continue as a guest to load Arena Currency.")
     return user_id, cleaned_guest
@@ -798,11 +809,22 @@ def load_wallet(
     game: str | None = None,
 ) -> WalletOut:
     with get_connection() as connection:
-        if game is not None:
-            require_game_available(connection, game)
-        wallet = _ensure_wallet(connection, user_id, guest_id, player_name)
-        payload = _wallet_payload(connection, wallet)
-        connection.commit()
+        return _load_wallet_on(connection, user_id, guest_id, player_name, game=game)
+
+
+def _load_wallet_on(
+    connection: Any,
+    user_id: int | None,
+    guest_id: str | None,
+    player_name: str | None = None,
+    *,
+    game: str | None = None,
+) -> WalletOut:
+    if game is not None:
+        require_game_available(connection, game)
+    wallet = _ensure_wallet(connection, user_id, guest_id, player_name)
+    payload = _wallet_payload(connection, wallet)
+    connection.commit()
     return payload
 
 
@@ -907,8 +929,13 @@ def get_wallet(
     authorization: str | None = Header(default=None),
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
-    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
-    return load_wallet(user_id, guest_id)
+    with session_connection(authorization) as (user, connection):
+        user_id, guest_id = _require_resolved_wallet_owner(*_wallet_owner_from_user(user, x_guest_id))
+        if connection is None:
+            # Unauthenticated guests still use the normal wallet transaction;
+            # a rejected request never opens a connection unnecessarily.
+            return load_wallet(user_id, guest_id)
+        return _load_wallet_on(connection, user_id, guest_id)
 
 
 @router.post("/api/wallet/play", response_model=WalletOut)

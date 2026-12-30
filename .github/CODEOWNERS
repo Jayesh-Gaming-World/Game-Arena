@@ -1,6 +1,12 @@
 # Maintainer agents (CI Agent and Code Review Agent) use this GitHub account.
+# Rule files: every change needs the maintainer's own approval before merge.
 /AGENTS.md @jayeshVenkat
-/docs/bots/** @jayeshVenkat
-/docs/bots/owners.yml @jayeshVenkat
+/CLAUDE.md @jayeshVenkat
+/CONTRIBUTING.md @jayeshVenkat
+/docs/agents/** @jayeshVenkat
+/docs/agents/owners.yml @jayeshVenkat
+/docs/ci.md @jayeshVenkat
+/docs/pr-lifecycle-claims.md @jayeshVenkat
+/docs/review-knowledge.md @jayeshVenkat
 /.github/** @jayeshVenkat
 /docs/feedback-mcp.md @jayeshVenkat

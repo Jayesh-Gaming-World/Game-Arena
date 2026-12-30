@@ -141,8 +141,8 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   const rows = tables[0];
   assert.match(rows[0], /^\| 1 \| Build \| Build Agent \(Maintainer or Contributor\) \(`Lifecycle-Owner`\) \| none \|/);
   assert.match(rows[0], /No claim, no CI wait/);
-  assert.match(rows[1], /^\| 2 \| CI admission \| CI Agent \(Maintainer\) \|.*`ci:admitted`/);
-  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) moves every open PR that conflicts with `main` to draft, whatever state it is in\. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft\. If the PR is ready for review but not admitted, CI Agent converts it to draft too\. This also applies to PRs being held out of admission\. CI Agent posts one `ci-conflict` note per head\. Once the PR is a draft, the owner's Build Agent merges `main` \(never rebases\), resolves the conflicts and marks the PR ready again\. \|$/);
+  assert.match(rows[1], /^\| 2 \| CI \| CI Agent \(Maintainer\) \| none \| Watch CI on ready PRs/);
+  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) moves every open PR that conflicts with `main` to draft, whatever state it is in\. CI Agent cancels its runs and converts it to draft\. CI Agent posts one `ci-conflict` note per head\. Once the PR is a draft, the owner's Build Agent merges `main` \(never rebases\), resolves the conflicts and marks the PR ready again\. \|$/);
   assert.match(rows[3], /^\| 4 \| Fix \| Build Agent \(Maintainer or Contributor\) \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
   assert.match(rows[4], /^\| 5 \| Review and merge \| Code Review Agent \(Maintainer\) reviews, CI Agent \(Maintainer\) merges \|.*`claim_pr_job` with `job_type: "pr_review"`/);
   assert.match(rows[5], /^\| 6 \| Post-merge verification \| Build Agent \(Contributor\) \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
@@ -160,7 +160,15 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   const server = read("backend/app/pr_lifecycle.py");
   const jobs = server.match(/^JOB_TYPES\s*=.*$/m);
   assert.ok(jobs, "server should define JOB_TYPES");
-  assert.match(server, /"address_ci_failures": \("mark_ready",\)/);
+  // Delegated exact-head pushes are stage-4 repair actions only. Keep the
+  // original owner mark-ready action and the other scopes strictly bounded.
+  assert.match(server, /^PUSH_REPAIR = "push_delegated_head"$/m);
+  assert.match(server, /"address_ci_failures": \("mark_ready", PUSH_REPAIR\),/);
+  assert.match(server, /"pr_review": \(\),/);
+  const cancel = server.match(/_tool\("cancel_pr_action",[\s\S]*?\n\s*\(\*PROOF, "action", "verified_not_applied"\)\)/);
+  assert.ok(cancel, "delegated push cancellation requires the existing fencing proof and verified outcome");
+  assert.match(cancel[0], /"action": _field\("string", const=PUSH_REPAIR\)/);
+  assert.match(cancel[0], /"verified_not_applied": _field\("boolean", const=True,/);
   assert.match(server, /"post_merge_verification": \("mark_fixed", "sync_fork", "close_feedback"\)/);
   for (const job of ["address_ci_failures", "post_merge_verification", "pr_review"]) {
     assert.ok(server.includes('= "' + job + '"'), "server should define job type " + job);
@@ -182,7 +190,7 @@ test("every link to the lifecycle-claims section resolves", () => {
 });
 
 test("workflow documentation no longer requires CI or a claim before the first ready", () => {
-  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/bot-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
+  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/agent-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
     assert.doesNotMatch(text, /Claim `address_ci_failures` before marking a pull request ready/, doc);

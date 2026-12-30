@@ -3,18 +3,18 @@ on:
   push:
     branches: [main, backend-test-isolation]
   pull_request:
-    # Marking a pull request ready starts no tests (feedback #315).
+    # Feedback #402: the CI admission label and gate are removed.
+    # Ready (non-draft) pull requests run CI on open, push and ready-for-review;
+    # draft pull requests are gated by their draft state. No label event starts CI.
     # edited re-runs enforce-rules when a title or body changes, as before.
-    # labeled and unlabeled are needed so adding or removing ci:admitted
-    # starts heavy CI or stops it (feedback #305). GitHub cannot filter these
-    # events by label, so the jobs skip every other label change.
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
-# One workflow per pull request (feedback #305). Multiplayer browser and
-# Isolated Game Arena preview are called from this workflow, so every pull
-# request has one run in the group lobby-pr-<number>. Only opened, synchronize,
-# reopened, and adding or removing ci:admitted enter that group and cancel the
+# One workflow per pull request (feedback #305), so every pull request has
+# one run in the group lobby-pr-<number>. Browser suites run separately in
+# browser-tests.yml, nightly or on manual dispatch (feedback #371).
+# Only opened, synchronize,
+# reopened and ready_for_review enter that group and cancel the
 # older run. edited only re-runs enforce-rules; other label changes start no
 # jobs. Both get a group per run so they cannot cancel or displace a full run.
 # Pushes to main and manual runs use a group per run and never cancel each
@@ -28,8 +28,7 @@ concurrency:
         || github.event.action == 'synchronize'
         || github.event.action == 'reopened'
         || (
-          (github.event.action == 'labeled' || github.event.action == 'unlabeled')
-          && github.event.label.name == 'ci:admitted'
+          github.event.action == 'ready_for_review'
         )
       )
       && format('lobby-pr-{0}', github.event.pull_request.number)
@@ -43,8 +42,7 @@ concurrency:
         || github.event.action == 'synchronize'
         || github.event.action == 'reopened'
         || (
-          (github.event.action == 'labeled' || github.event.action == 'unlabeled')
-          && github.event.label.name == 'ci:admitted'
+          github.event.action == 'ready_for_review'
         )
       )
     }}
@@ -52,9 +50,12 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-  # Lets the Test Suites telemetry reporter resolve the numeric job id (feedback #251).
+  # Lets a failed mandatory check cancel the rest of a pull request run
+  # (feedback #260). Pushes to main never run that step. write also covers the
+  # read the Test Suites telemetry reporter needs for the numeric job id (feedback #251)
+  # and priority-lane preemption/label handling (feedback #272).
   actions: write
-  issues: write
+  issues: read
 
 jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
@@ -63,13 +64,19 @@ jobs:
     name: plan
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_suites: ${{ steps.plan.outputs.has_suites }}
       browser: ${{ steps.plan.outputs.browser }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # plan posts priority-lane comments.
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,163 +106,108 @@ jobs:
             # than silently scheduling an obsolete subset of the browser checks.
           fi
 
-  # Admission (feedback #305). Heavy CI runs only for pull requests labeled
-  # ci:admitted. The queue manager keeps at most 2 pull requests admitted (feedback #316).
-  # Not being admitted is not a failure (feedback #315). The job is green and
-  # reports admitted=true/false; heavy jobs read that output. Only a failed
-  # live lookup makes this job fail, and then no heavy job runs.
+  # Feedback #402: the CI admission label and gate are removed. The
+  # ci-admission job stays, always green, so a required check named
+  # ci-admission never waits on a check that no longer runs. Draft pull
+  # requests skip CI; ready pull requests run it.
   ci-admission:
     name: ci-admission
-    # Feedback #312: run the admission gate after the short plan job so the
-    # initial phase uses at most 5 jobs. It still reports when plan fails.
+    # Feedback #312: run after the short plan job so the initial phase uses at
+    # most 5 jobs. It still reports when plan fails.
     needs: plan
     if: >-
       !cancelled() &&
       (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
-    outputs:
-      admitted: ${{ steps.admission.outputs.admitted }}
     steps:
-      - name: Read the live ci:admitted label
-        id: admission
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os, re, sys, time
-          import urllib.error, urllib.request
-
-          def fail(reason):
-              reason = reason.replace("\r", " ").replace("\n", " ")
-              print("::error title=CI admission lookup failed::ci-admission could not determine whether this run is admitted: " + reason + ". Heavy CI will not run.")
-              try:
-                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-                      f.write("Admitted: unknown — heavy CI will skip. " + reason + "\n")
-              except OSError:
-                  pass
-              sys.exit(1)
-
-          event = os.environ.get("EVENT_NAME", "")
-          if event in ("push", "workflow_dispatch"):
-              admitted = True
-          elif event == "pull_request":
-              number = os.environ.get("PR_NUMBER", "")
-              repo = os.environ.get("GITHUB_REPOSITORY", "")
-              token = os.environ.get("GH_TOKEN", "")
-              if not number.isdigit() or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
-                  fail("missing or invalid pull request or repository")
-              if not token:
-                  fail("GITHUB_TOKEN is missing")
-              api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
-              url = f"{api}/repos/{repo}/pulls/{number}"
-              error = "unknown error"
-              admitted = None
-              for attempt in range(1, 4):
-                  delay = 2 ** attempt
-                  try:
-                      req = urllib.request.Request(url, headers={
-                          "Accept": "application/vnd.github+json",
-                          "Authorization": "Bearer " + token,
-                          "X-GitHub-Api-Version": "2022-11-28",
-                          "User-Agent": "Game-Arena-CI",
-                      })
-                      with urllib.request.urlopen(req, timeout=15) as response:
-                          data = json.loads(response.read().decode("utf-8"))
-                      if not isinstance(data, dict) or str(data.get("number")) != number:
-                          raise ValueError("unexpected pull request response")
-                      labels = data.get("labels")
-                      if not isinstance(labels, list) or any(
-                          not isinstance(label, dict) or not isinstance(label.get("name"), str)
-                          for label in labels
-                      ):
-                          raise ValueError("pull request response has no valid labels")
-                      admitted = any(label["name"].lower() == "ci:admitted" for label in labels)
-                      break
-                  except urllib.error.HTTPError as e:
-                      error = f"HTTP {e.code}"
-                      retry_after = e.headers.get("Retry-After", "") if e.headers else ""
-                      if retry_after.isdigit():
-                          delay = max(delay, int(retry_after))
-                  except Exception as e:
-                      error = type(e).__name__ + ": " + str(e)
-                  print(f"Attempt {attempt}/3 to read pull request labels failed: {error}", file=sys.stderr)
-                  if attempt < 3:
-                      if delay > 30:
-                          fail(error + f"; GitHub asked to retry after {delay} seconds")
-                      time.sleep(delay)
-              if admitted is None:
-                  fail(f"GitHub API lookup failed after 3 attempts ({error})")
-          else:
-              fail("unsupported event " + event)
-
-          summary = ("Admitted: yes — heavy CI will run" if admitted
-                     else "Admitted: no — heavy CI will skip")
-          print(summary)
-          print("::notice title=ci-admission::" + summary)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write(summary + "\n")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write("admitted=" + ("true" if admitted else "false") + "\n")
-          PY
-      # The Actions jobs API returns step names and results, unlike job outputs
-      # and summaries, so external readers can tell whether this run was admitted.
-      - name: "Admitted: yes — heavy CI will run"
-        if: steps.admission.outputs.admitted == 'true'
-        run: 'echo "Admitted: yes — heavy CI will run"'
-      - name: "Admitted: no — heavy CI will skip"
-        if: steps.admission.outputs.admitted == 'false'
-        run: 'echo "Admitted: no — heavy CI will skip"'
+      - name: CI admission is removed; ready pull requests run CI
+        run: 'echo "The CI admission label and gate are removed (feedback #402)."'
 
   enforce-rules:
     # Only pull requests have rules to enforce; pushes to main skip this job.
     if: >-
       github.event_name == 'pull_request' &&
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     name: enforce-rules
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     runs-on: ubuntu-latest
+    outputs:
+      approval_pending: ${{ steps.rules.outputs.approval_pending }}
     # Leave room for the shared retry budget to fail with the infra message (#307).
     timeout-minutes: 12
     env:
       GITHUB_API_RETRY_BUDGET_MINUTES: "8"
     steps:
+      # The checker, the approver lookup and its config come from the BASE
+      # commit, so a pull request cannot rewrite its own gate. The pull
+      # request's changed files are read through the API, not from a checkout.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Check PR rules
+        id: rules
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" pr-files-pages.json
+          node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" pr-reviews-pages.json
+          # Trusted approvers come from the single config tools/maintainer-approvers.json.
+          node tools/maintainer_approvers.mjs pr-reviews-pages.json pr-trusted-approvers.json
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));
             const files = pages.flat().map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status }));
+            const reviewPages = JSON.parse(readFileSync("pr-reviews-pages.json", "utf8"));
+            const reviews = reviewPages.flat().map((r) => ({
+              id: r.id,
+              state: r.state,
+              commit_id: r.commit_id,
+              submitted_at: r.submitted_at,
+              user: { login: r.user?.login ?? "", type: r.user?.type ?? "" },
+            }));
+            const trustedApprovers = JSON.parse(readFileSync("pr-trusted-approvers.json", "utf8"));
             writeFileSync("pr-rules-input.json", JSON.stringify({
               author: process.env.PR_AUTHOR ?? "",
               title: process.env.PR_TITLE ?? "",
               body: process.env.PR_BODY ?? "",
               files,
+              reviews,
+              headSha: process.env.PR_HEAD_SHA ?? "",
+              trustedApprovers,
             }));
           '
+          # Exit 3 means the only failure is a missing human maintainer
+          # approval. Record it so gate-fail-fast leaves the other checks alone.
+          set +e
           node tools/check_pr_rules.mjs pr-rules-input.json
+          status=$?
+          set -e
+          if [ "$status" -eq 3 ]; then
+            echo "approval_pending=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=enforce-rules::Waiting for a human maintainer approval on the current head."
+          fi
+          exit "$status"
       - name: Check priority labels were applied by the maintainer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -264,28 +216,46 @@ jobs:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels) }}
         run: node tools/ci-priority-lane.mjs check-labels
 
-  security:
-    # security never ran on manual runs; title or body edits only re-run enforce-rules.
+      - name: Cancel the pull request run after enforce-rules fails
+        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
+        # failure. The helper schedules a detached worker that waits for this
+        # job to finish, so this job keeps its failure conclusion, then cancels
+        # the remaining sibling jobs. It always exits 0 (fork pull requests get
+        # a read-only token and answer 403), and continue-on-error keeps it
+        # from ever changing this job's result.
+        # Waiting only for human approval does not cancel the other checks.
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited' && steps.rules.outputs.approval_pending != 'true'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANDATORY_CHECK: enforce-rules
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "Mandatory check enforce-rules failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
+          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
+            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
+          fi
+          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
+            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
+          fi
+          exit 0
+
+
+  security-prepare:
+    # Prepare the exact candidate and shard plan on full Lobby startup runs.
+    # Title or body edits only re-run enforce-rules.
     if: >-
-      github.event_name != 'workflow_dispatch' &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: arena_ci
-          POSTGRES_PASSWORD: local_ci_only
-          POSTGRES_DB: arena_test
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -U arena_ci -d arena_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    outputs:
+      node: ${{ steps.scope.outputs.node }}
+      web: ${{ steps.scope.outputs.web }}
+      backend_matrix: ${{ steps.scope.outputs.backend_matrix }}
+      backend_required: ${{ steps.scope.outputs.backend_required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -350,8 +320,10 @@ jobs:
               echo "backend=$backend_scope" >> "$GITHUB_OUTPUT"
             fi
           fi
+          python3 tools/ci-security-shards.py plan "$GITHUB_OUTPUT"
           grep -E '^(backend|node|web)=' "$GITHUB_OUTPUT" | cut -c1-400
       - name: Install npm dependencies (root and client)
+        if: steps.scope.outputs.web == 'true'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix client --ignore-scripts --no-audit --no-fund
@@ -371,34 +343,130 @@ jobs:
           compression-level: 1
           if-no-files-found: error
       - run: python3 tools/check_db_guard.py
+
+  # Two file-balanced shards, each with its own PostgreSQL service and xdist workers.
+  security-backend:
+    name: security-backend (${{ matrix.shard }})
+    needs: [security-prepare, ci-admission, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      needs.security-prepare.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
+      needs.security-prepare.outputs.backend_required == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.security-prepare.outputs.backend_matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: arena_ci
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: arena_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U arena_ci -d arena_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Download exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web
+      - name: Unpack exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
       - name: Run backend tests against disposable Postgres
         id: backend-tests
-        if: steps.scope.outputs.backend != ''
         env:
           TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
           PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/backend-results.xml --durations=25
-          BACKEND_SCOPE: ${{ steps.scope.outputs.backend }}
+          BACKEND_SCOPE: ${{ matrix.paths }}
         run: |
-          if [ "$BACKEND_SCOPE" = "all" ]; then
-            bash tools/test-backend.sh
-          else
-            bash tools/test-backend.sh $BACKEND_SCOPE
-          fi
-      - name: Report backend pytest telemetry
-        if: always() && steps.backend-tests.outcome != 'skipped'
-        env:
-          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
-          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit "${{ runner.temp }}/backend-results.xml" --status "${{ steps.backend-tests.outcome }}"
-      - name: Verify no cache-header tests were skipped
-        if: steps.scope.outputs.web == 'true'
-        run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
+          test -n "$BACKEND_SCOPE"
+          bash tools/test-backend.sh $BACKEND_SCOPE
+      - name: Publish backend shard JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-pytest-${{ github.sha }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-results.xml
+          retention-days: 1
+          if-no-files-found: error
+
+  # Runs concurrently with the backend shards once the short initial gates finish.
+  security-node:
+    needs: [security-prepare, ci-admission, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      needs.security-prepare.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - name: Install npm dependencies (root and client)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
+      - name: Download exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web
+      - name: Unpack exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
+      # Feedback #379: pull requests never commit the generated test catalog, so
+      # check on every run that the generator still runs cleanly and writes a
+      # valid catalog to a temporary file. The committed catalog is not compared.
+      - name: Check the test catalog generator
+        run: node tools/check-test-catalog.mjs
       - name: Run Node test suites
         id: node-tests
-        if: steps.scope.outputs.node != ''
+        if: needs.security-prepare.outputs.node != ''
         env:
-          NODE_SCOPE: ${{ steps.scope.outputs.node }}
+          NODE_SCOPE: ${{ needs.security-prepare.outputs.node }}
         run: |
           if [ "$NODE_SCOPE" = "all" ]; then
             node --test tools/*.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/node-junit.xml
@@ -413,202 +481,99 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
 
-  # Manual runs have no security job; produce the same full web artifact once.
-  manual-browser-build:
-    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.has_suites == 'true'
-    needs: [plan]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      EXPO_NO_TELEMETRY: 1
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            client/package-lock.json
-      - run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm ci --prefix client --ignore-scripts --no-audit --no-fund
-          npm run build
-          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web/
-          retention-days: 1
-          compression-level: 1
-          if-no-files-found: error
-
-  lobby:
-    # Separate checks let the smoke test finish independently of the dialog suite.
-    name: ${{ matrix.check }}
-    # Parallel CI (feedback #317): the plan job decides which browser
-    # checks this run needs, so checks a pull request does not need never queue
-    # and never boot a runner. The browser checks start alongside the four
-    # mandatory checks instead of waiting for them; a gate-fail-fast job cancels
-    # this run as soon as a mandatory check fails. At most 4 run at once on pull
-    # requests (4 on main) so each run leaves runner slots for other work.
-    needs: [plan, manual-browser-build, ci-admission]
+  # The original mandatory check is a fail-closed aggregate, never a partial pass.
+  security:
+    name: security
+    needs: [security-prepare, security-backend, security-node]
     if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      !cancelled() && needs.plan.result == 'success' &&
-      needs.plan.outputs.has_suites == 'true' &&
-      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
-       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch')
-    strategy:
-      fail-fast: false
-      # Runner budget (feedback #316): 2 admitted pull requests × 7 runners each,
-      # across this run and its called workflows.
-      # GitHub Free allows 20 concurrent hosted jobs for the whole account.
-      #                                  pull request    main / manual
-      #   Lobby browser shards                4               4
-      #   browser startup check               1               1
-      #   Multiplayer browser                 1               2
-      #   Isolated Game Arena preview         1               1
-      #   Total                               7               8
-      # Only concurrency is limited; every shard and check is retained.
-      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
-      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-24.04
-    # Some browser checks play whole runs under software rendering.
-    # Includes waiting for the shared web build that security publishes.
-    timeout-minutes: ${{ matrix.minutes || 35 }}
-    env:
-      EXPO_NO_TELEMETRY: 1
+      !cancelled() &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Parallel CI (feedback #317): security (or manual-browser-build) publishes
-      # the shared web build while this shard runs, so wait for it here.
-      - name: Wait for the shared browser build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+      - name: Require all selected security jobs
+        if: >-
+          needs.security-prepare.result != 'success' ||
+          needs.security-node.result != 'success' ||
+          (needs.security-prepare.outputs.backend_required != 'true' && needs.security-prepare.outputs.backend_required != 'false') ||
+          (needs.security-prepare.outputs.backend_required == 'true' && needs.security-backend.result != 'success') ||
+          (needs.security-prepare.outputs.backend_required == 'false' && needs.security-backend.result != 'skipped')
         run: |
-          set -euo pipefail
-          deadline=$((SECONDS + 1500))
-          while true; do
-            found="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
-              --jq ".artifacts[] | select(.name == \"${ARTIFACT_NAME}\" and (.expired | not)) | .name" 2>/dev/null || true)"
-            if [ -n "$found" ]; then
-              echo "Shared browser build ${ARTIFACT_NAME} is available."
-              break
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error title=shared browser build missing::${ARTIFACT_NAME} was not published within 25 minutes."
-              exit 1
-            fi
-            sleep 10
-          done
-      - uses: actions/download-artifact@v4
+          echo "::error::A required security job failed, was cancelled, or did not run."
+          exit 1
+      - name: Download exact backend shard reports
+        if: always() && needs.security-prepare.outputs.backend_required == 'true'
+        uses: actions/download-artifact@v4
         with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web
-      - name: Verify and unpack the exact-revision shared build
-        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
-      - name: Exercise the exported app
+          pattern: security-pytest-${{ github.sha }}-${{ github.run_attempt }}-shard-*
+          path: ${{ runner.temp }}/security-reports
+      - name: Combine all expected backend reports
+        if: always() && needs.security-prepare.outputs.backend_required == 'true'
         env:
-          STORY_VIEWS: ${{ matrix.storyView }}
-          BROWSER_CHECK: ${{ matrix.check }}
+          BACKEND_SHARD_MATRIX: ${{ needs.security-prepare.outputs.backend_matrix }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Lobby startup performance'
-        with:
-          name: Lobby startup performance review screenshots
-          path: startup-performance-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Git Workflow UI'
-        with:
-          name: Git Workflow UI review screenshots
-          path: git-workflow-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Account Info UI'
-        with:
-          name: Account Info UI review screenshots
-          path: account-info-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Arena Shop UI'
-        with:
-          name: Arena Shop UI review screenshots
-          path: arena-shop-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Turbo Tracks UI'
-        with:
-          name: Turbo Tracks UI review screenshots
-          path: turbo-track-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Strike Zone UI'
-        with:
-          name: Strike Zone UI review screenshots
-          path: strike-camera-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Hyper Puck UI'
-        with:
-          name: Hyper Puck comfort review screenshots
-          path: hyperpuck-comfort-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.storyView != ''
-        with:
-          name: Story campaign screenshots (${{ matrix.storyView }})
-          path: story-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: ${{ matrix.check }} screenshots
-          path: failure-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - name: Notify grok-bot of CI failure
-        if: failure() && github.event_name == 'pull_request'
+          python3 tools/ci-security-shards.py combine "$BACKEND_SHARD_MATRIX" "$RUNNER_TEMP/security-reports" "$RUNNER_TEMP/backend-results.xml" --prefix "security-pytest-${{ github.sha }}-${{ github.run_attempt }}-"
+      - name: Report combined backend pytest telemetry
+        if: always() && needs.security-prepare.outputs.backend_required == 'true'
+        env:
+          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
+          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit "${{ runner.temp }}/backend-results.xml" --status "${{ needs.security-backend.result }}"
+      - name: Verify no cache-header tests were skipped
+        if: needs.security-prepare.outputs.web == 'true'
+        run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
+
+      - name: Cancel the pull request run after security fails
+        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
+        # failure. The helper schedules a detached worker that waits for this
+        # job to finish, so this job keeps its failure conclusion, then cancels
+        # the remaining sibling jobs. It always exits 0 (fork pull requests get
+        # a read-only token and answer 403), and continue-on-error keeps it
+        # from ever changing this job's result.
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
         continue-on-error: true
-        uses: ./.github/actions/notify-failure
-        with:
-          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-          job-name: ${{ matrix.check }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANDATORY_CHECK: security
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "Mandatory check security failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
+          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
+            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
+          fi
+          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
+            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
+          fi
+          exit 0
 
   game-performance:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -630,11 +595,42 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
+      - name: Cancel the pull request run after game-performance fails
+        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
+        # failure. The helper schedules a detached worker that waits for this
+        # job to finish, so this job keeps its failure conclusion, then cancels
+        # the remaining sibling jobs. It always exits 0 (fork pull requests get
+        # a read-only token and answer 403), and continue-on-error keeps it
+        # from ever changing this job's result.
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANDATORY_CHECK: game-performance
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "Mandatory check game-performance failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
+          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
+            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
+          fi
+          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
+            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
+          fi
+          exit 0
+
   watchdog:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -652,120 +648,42 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "watchdog" --type rules_infra --junit /tmp/watchdog-junit.xml --status "${{ steps.watchdog-tests.outcome }}"
 
-  browser:
-    # Parallel CI (feedback #317): the plan job decides whether this
-    # pull request needs the browser startup check, so it never boots a runner
-    # just to skip itself. It starts alongside the mandatory checks.
-    # Pushes to main keep the production alias check and guarded rollback.
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      !cancelled() && needs.plan.result == 'success' &&
-      (github.event_name != 'pull_request' || needs.plan.outputs.browser == 'true') &&
-      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
-      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena'))
-    needs: [plan, ci-admission]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 26
-    concurrency:
-      group: lobby-deploy-${{ github.ref }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
-      - name: Install isolated browser tools
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Exercise healthy, failed and recovered startup
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/startup.browser.mjs
-      - name: Check the deployed production alias
-        id: smoke
-        if: github.event_name != 'pull_request'
-        env:
-          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
-      - name: Restore verified previous deployment after three startup failures
-        if: >-
-          failure() && !cancelled() && github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
-          steps.smoke.outputs.failed_build != ''
-        env:
-          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
-          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
-      - name: Notify grok-bot of CI failure
-        if: failure() && github.event_name == 'pull_request'
+      - name: Cancel the pull request run after watchdog fails
+        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
+        # failure. The helper schedules a detached worker that waits for this
+        # job to finish, so this job keeps its failure conclusion, then cancels
+        # the remaining sibling jobs. It always exits 0 (fork pull requests get
+        # a read-only token and answer 403), and continue-on-error keeps it
+        # from ever changing this job's result.
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
         continue-on-error: true
-        uses: ./.github/actions/notify-failure
-        with:
-          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-          job-name: browser
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANDATORY_CHECK: watchdog
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "Mandatory check watchdog failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
+          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
+            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
+          fi
+          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
+            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
+          fi
+          exit 0
 
-  # Heavy CI folded into this workflow (feedback #305). Called workflows run
-  # alongside the mandatory checks (feedback #317), and only when ci-admission
-  # outputs admitted=true. Main pushes and manual runs are always admitted.
-  multiplayer:
-    name: multiplayer
-    needs: [plan, ci-admission]
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      !cancelled() &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      needs.plan.result == 'success'
-    uses: ./.github/workflows/multiplayer-browser.yml
-    secrets:
-      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      issues: write
-
-  preview:
-    name: preview
-    needs: [plan, ci-admission]
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      !cancelled() &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      needs.plan.result == 'success'
-    uses: ./.github/workflows/isolated-preview.yml
-    secrets:
-      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      issues: write
-
-  # Fail-fast (feedback #317). The heavy jobs start alongside the four mandatory
-  # checks, so when one of those checks fails its watcher cancels the rest of
-  # this same run and heavy runners are not wasted. Each watcher needs only its
-  # own mandatory check, so it starts as soon as that check fails instead of
-  # waiting for the other mandatory checks. It cancels only github.run_id and
+  # Fail-fast (feedback #317). Each watcher needs only its own mandatory check,
+  # so it starts as soon as that check fails. It cancels only github.run_id and
   # never looks at any other run. A cancelled mandatory check is not a failure,
   # so a run cancelled by a newer pull request event does not trigger it.
   gate-fail-fast-enforce-rules:
     name: gate-fail-fast (enforce-rules)
     needs: enforce-rules
-    if: failure()
+    # A missing human maintainer approval fails enforce-rules but does not
+    # cancel the other mandatory checks, so a later approval can make the
+    # head green by re-running only enforce-rules.
+    if: failure() && needs.enforce-rules.outputs.approval_pending != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -882,33 +800,84 @@ jobs:
           echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
           exit 1
 
+  # Feedback #371: production monitoring stays on every push to main.
+  # Vercel deploys the pushed commit; the alias check waits for that deploy.
+  # This job tests the deployed site and builds nothing.
+  production-alias:
+    name: production-alias
+    needs: [plan, ci-admission]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena') &&
+      needs.ci-admission.result == 'success' &&
+      needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    concurrency:
+      group: lobby-deploy-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check the deployed production alias
+        id: smoke
+        env:
+          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
+      - name: Restore verified previous deployment after three startup failures
+        if: >-
+          failure() && !cancelled() && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
+          steps.smoke.outputs.failed_build != ''
+        env:
+          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+
   # All-green callback (feedback #313, Action 2). Runs once, after every other
-  # job in this workflow has finished, and only for an admitted pull request
+  # job in this workflow has finished, and only for a ready (non-draft) pull request
   # whose run had no failure and no cancellation. It tells grok-bot the whole
   # Lobby startup run passed, so grok-bot can ask the Contributor Agent to mark the
-  # pull request ready for review. It starts only after the heavy jobs end, so
-  # it never adds to the per-pull-request runner budget while they run.
-  # Skipped needs are allowed: manual-browser-build is skipped on pull
-  # requests, and path-scoped runs can skip the Lobby shards or browser.
+  # pull request ready for review. Browser suites are not part of this run
+  # (feedback #371); they run in browser-tests.yml.
+  # Skipped needs are allowed: enforce-rules is skipped on pushes, and
+  # gate-fail-fast watchers are skipped unless their check failed.
   # success() would skip this job whenever a need was skipped, so the
   # condition checks for failure and cancellation instead. Title or body edits
-  # only re-run enforce-rules and skip heavy CI, so edited runs send nothing.
+  # only re-run enforce-rules, so edited runs send nothing.
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security, manual-browser-build, lobby, game-performance, watchdog, browser, multiplayer, preview, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'pull_request' &&
       github.event.action != 'edited' &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      contains(github.event.pull_request.labels.*.name, 'ci:admitted')
+      github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 2
     continue-on-error: true
     steps:
-      - name: Notify grok-bot that the admitted run passed
+      - name: Notify grok-bot that the run passed
         continue-on-error: true
         env:
           SECRET: ${{ secrets.GROK_READY_WEBHOOK_SECRET }}

@@ -1,0 +1,490 @@
+name: Browser tests
+
+# Browser suites moved out of pull request and push CI (feedback #371).
+# They run nightly and on manual dispatch only. This workflow is not a
+# required check, is not part of pull request CI, and posts no
+# notify-green callback.
+on:
+  schedule:
+    # 10:00 UTC daily (02:00 PT while daylight time is in effect).
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test. Empty uses the ref selected for the run.
+        required: false
+        type: string
+        default: ''
+
+# Its own group, separate from the Lobby startup pull request groups.
+# A newer browser run does not cancel one that is still running.
+concurrency:
+  group: browser-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  # Lets the Test Suites telemetry reporter resolve the numeric job id (feedback #251).
+  actions: write
+  issues: write
+
+jobs:
+  # Resolve the revision under test once. The optional ref input lets a manual
+  # run test a branch, tag or commit other than the ref selected for the run.
+  resolve-ref:
+    name: resolve-ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      is_main: ${{ steps.resolve.outputs.is_main }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Record the revision under test
+        id: resolve
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # Empty input means the run ref. Strip refs/heads/ so main and
+          # refs/heads/main are identical; accept the current main commit SHA too.
+          requested="${REQUESTED_REF:-$GITHUB_REF}"
+          normalized="${requested#refs/heads/}"
+          is_main=false
+          if [ "$normalized" = main ]; then
+            is_main=true
+          elif [[ "$normalized" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            prefix="$(printf '%s' "$normalized" | tr 'A-F' 'a-f')"
+            if [ "${sha#"$prefix"}" != "$sha" ]; then
+              if [ "$GITHUB_REF" = refs/heads/main ] && [ "$sha" = "$GITHUB_SHA" ]; then
+                is_main=true
+              else
+                main_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha || true)"
+                if [ -n "$main_sha" ] && [ "$sha" = "$main_sha" ]; then is_main=true; fi
+              fi
+            fi
+          fi
+          echo "is_main=$is_main" >> "$GITHUB_OUTPUT"
+          echo "Browser tests run on $sha"
+
+  plan:
+    name: plan
+    needs: resolve-ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_suites: ${{ steps.plan.outputs.has_suites }}
+      browser: ${{ steps.plan.outputs.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Plan the browser checks for this run
+        id: plan
+        env:
+          GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Browser tests (feedback #371) always run the full browser suite on the
+          # nightly schedule and on manual runs. Any error plans the full suite.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            node tools/ci-affected-checks.mjs --plan --event "$EVENT_NAME" || true
+          elif [ -f tools/ci-affected-checks.mjs ]; then
+            git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA" || true
+            node tools/ci-affected-checks.mjs --plan --event pull_request --base "$BASE_SHA" --head "$HEAD_SHA" || true
+          fi
+          if ! grep -q '^matrix=' "$GITHUB_OUTPUT" 2>/dev/null ||
+             ! grep -q '^has_suites=' "$GITHUB_OUTPUT" ||
+             ! grep -q '^browser=' "$GITHUB_OUTPUT"; then
+            echo "Planning failed; running the full browser suite."
+            node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\n");'
+            # If even the full matrix cannot be constructed, fail the plan rather
+            # than silently scheduling an obsolete subset of the browser checks.
+          fi
+
+  browser-build:
+    # Builds the shared web output once for every Lobby shard (security does
+    # not run in this workflow).
+    if: needs.plan.outputs.has_suites == 'true'
+    needs: [resolve-ref, plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+      GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
+          npm run build
+          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arena-web-${{ needs.resolve-ref.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+
+  lobby:
+    # Separate checks let the smoke test finish independently of the dialog suite.
+    name: ${{ matrix.check }}
+    # Parallel CI (feedback #317): the plan job decides which browser
+    # checks this run needs, so checks a pull request does not need never queue
+    # and never boot a runner. The browser checks start alongside the four
+    # mandatory checks instead of waiting for them; a gate-fail-fast job cancels
+    # this run as soon as a mandatory check fails. At most 4 run at once on pull
+    # requests (4 on main) so each run leaves runner slots for other work.
+    needs: [resolve-ref, plan, browser-build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      needs.browser-build.result == 'success'
+    strategy:
+      fail-fast: false
+      # Runner budget (feedback #316): 2 pull request runs × 7 runners each,
+      # across this run and its called workflows.
+      # GitHub Free allows 20 concurrent hosted jobs for the whole account.
+      #                                  pull request    main / manual
+      #   Lobby browser shards                4               4
+      #   browser startup check               1               1
+      #   Multiplayer browser                 1               2
+      #   Isolated Game Arena preview         1               1
+      #   Total                               7               8
+      # Only concurrency is limited; every shard and check is retained.
+      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    # Feedback  PR #283)/ PR #283): the synthetic Lobby matrix runs in
+    # the version-pinned Playwright image, which already contains the matching
+    # browsers, system libraries and fonts, so no Chromium or apt install runs.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    # Some browser checks play whole runs under software rendering.
+    # Includes waiting for the shared web build that browser-build publishes.
+    timeout-minutes: ${{ matrix.minutes || 35 }}
+    # Container jobs default to sh; native Ubuntu jobs use bash. Keep bash so
+    # the existing scripts (set -o pipefail and Bash-specific syntax) still work.
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPO_NO_TELEMETRY: 1
+      GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      # Trust only this workspace in every Lobby step, including build verification.
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # browser-build publishes the shared web build; wait for it here in case
+      # this shard starts first.
+      - name: Wait for the shared browser build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: arena-web-${{ needs.resolve-ref.outputs.sha }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 1500))
+          while true; do
+            # The Playwright container has curl and Node 22 but no GitHub CLI.
+            found="$(curl -fsS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" 2>/dev/null \
+              | ARTIFACT_NAME="${ARTIFACT_NAME}" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const a of JSON.parse(s).artifacts||[])if(a.name===process.env.ARTIFACT_NAME&&!a.expired)console.log(a.name)}catch{}})' || true)"
+            if [ -n "$found" ]; then
+              echo "Shared browser build ${ARTIFACT_NAME} is available."
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error title=shared browser build missing::${ARTIFACT_NAME} was not published within 25 minutes."
+              exit 1
+            fi
+            sleep 10
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: arena-web-${{ needs.resolve-ref.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web
+      - name: Verify and unpack the exact-revision shared build
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
+      - name: Install pinned browser tools
+        run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
+      # Fail closed before the suites if the image, package or SwiftShader WebGL2 is wrong.
+      - name: Verify the pre-provisioned Playwright runtime
+        run: |
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-playwright-runtime.mjs
+      - name: Exercise the exported app
+        env:
+          STORY_VIEWS: ${{ matrix.storyView }}
+          BROWSER_CHECK: ${{ matrix.check }}
+        run: |
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Lobby startup performance'
+        with:
+          name: Lobby startup performance review screenshots
+          path: startup-performance-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Git Workflow UI'
+        with:
+          name: Git Workflow UI review screenshots
+          path: git-workflow-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Account Info UI'
+        with:
+          name: Account Info UI review screenshots
+          path: account-info-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Arena Shop UI'
+        with:
+          name: Arena Shop UI review screenshots
+          path: arena-shop-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Turbo Tracks UI'
+        with:
+          name: Turbo Tracks UI review screenshots
+          path: turbo-track-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Strike Zone UI'
+        with:
+          name: Strike Zone UI review screenshots
+          path: strike-camera-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'Hyper Puck UI'
+        with:
+          name: Hyper Puck comfort review screenshots
+          path: hyperpuck-comfort-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.storyView != ''
+        with:
+          name: Story campaign screenshots (${{ matrix.storyView }})
+          path: story-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.check }} screenshots
+          path: failure-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: ${{ matrix.check }}
+
+  browser:
+    # Parallel CI (feedback #317): the plan job decides whether this
+    # pull request needs the browser startup check, so it never boots a runner
+    # just to skip itself. It starts alongside the mandatory checks.
+    # Pushes to main run the production alias check and guarded rollback in
+    # lobby-smoke.yml (production-alias). This job repeats only the alias check.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.browser == 'true' &&
+      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena')
+    needs: [resolve-ref, plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    concurrency:
+      group: browser-tests-startup-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-ref.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise healthy, failed and recovered startup
+        env:
+          GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/startup.browser.mjs
+      - name: Check the deployed production alias
+        id: smoke
+        # Extra nightly check. resolve-ref normalizes empty, main,
+        # refs/heads/main and the main commit SHA to the same result.
+        if: needs.resolve-ref.outputs.is_main == 'true'
+        env:
+          GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: browser
+
+  multiplayer:
+    name: multiplayer
+    needs: [resolve-ref, plan]
+    if: >-
+      !cancelled() &&
+      needs.plan.result == 'success'
+    uses: ./.github/workflows/multiplayer-browser.yml
+    with:
+      sha: ${{ needs.resolve-ref.outputs.sha }}
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      issues: write
+
+  preview:
+    name: preview
+    needs: [resolve-ref, plan]
+    if: >-
+      !cancelled() &&
+      needs.plan.result == 'success'
+    uses: ./.github/workflows/isolated-preview.yml
+    with:
+      sha: ${{ needs.resolve-ref.outputs.sha }}
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      issues: write
+
+  # Reports one failure of a scheduled or dispatched Browser tests run on main.
+  # Uses the existing CI failure callback and leaves a GitHub issue for CI Agent.
+  notify-browser-failure:
+    name: notify-browser-failure
+    needs: [resolve-ref, plan, browser-build, lobby, browser, multiplayer, preview]
+    if: >-
+      !cancelled() &&
+      contains(needs.*.result, 'failure') &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
+      (needs.resolve-ref.result != 'success' || needs.resolve-ref.outputs.is_main == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the main browser failure issue
+        id: issue
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: ${{ toJSON(needs) }}
+          TESTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Browser tests failed on main"
+          marker="<!-- browser-tests-main-failure -->"
+          failed="$(jq -r 'to_entries | map(select(.value.result == "failure") | .key) | join(", ")' <<< "$JOBS")"
+          body="$(printf '%s\nCI Agent: investigate this Browser tests failure on main.\n\n- Event: %s\n- Tested commit: %s\n- Failed jobs: %s\n- Run: %s\n\nThis separate workflow does not change pull request admission and does not roll back production.\n' \
+            "$marker" "$GITHUB_EVENT_NAME" "${TESTED_SHA:-$GITHUB_SHA}" "$failed" "$RUN_URL")"
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]") | select((.body // "") | contains("<!-- browser-tests-main-failure -->")) | .number' | sed -n '1p')" || existing=""
+          if [ -n "$existing" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$existing/comments" -f body="$body" --silent
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --silent
+          fi
+      - name: Send failure callback to CI Agent
+        id: callback
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          JOBS: ${{ toJSON(needs) }}
+          TESTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SECRET:-}" ]; then
+            echo "GROK_FAILFAST_WEBHOOK_SECRET is not set; see the GitHub issue for this failure."
+            exit 0
+          fi
+          JSON="$(jq -nc \
+            --argjson jobs "$JOBS" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg sha "${TESTED_SHA:-$GITHUB_SHA}" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg url "$RUN_URL" \
+            '($jobs | to_entries | map(select(.value.result == "failure") | .key)) as $failed |
+             {action:"completed",source:"actions-callback",
+              workflow_job:{name:("browser-tests: " + ($failed | join(", "))),conclusion:"failure",head_branch:"main",head_sha:$sha,run_id:($run_id|tonumber),html_url:$url},
+              workflow_run:{name:"Browser tests",conclusion:"failure",event:$event,head_branch:"main",head_sha:$sha,id:($run_id|tonumber),html_url:$url}}')"
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/ed7760b3-d44f-5ff0-9e5c-8af3a26d99a9 \
+            -H "Authorization: Bearer $SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: workflow_job" \
+            --output /dev/null \
+            -d "$JSON"
+      - name: Report undelivered failure notification
+        if: ${{ !cancelled() && steps.issue.outcome != 'success' }}
+        run: |
+          echo "::error::Could not open or update the GitHub issue for the failed Browser tests run."
+          exit 1

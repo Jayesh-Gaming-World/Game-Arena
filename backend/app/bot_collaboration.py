@@ -1,18 +1,16 @@
 """Private, persistent PR question mailbox. This protocol never mutates GitHub."""
 from datetime import timedelta
 import json
-import os
 import re
 
 import httpx
 
 from app.db import get_connection
+from app.contributors import has_active_mcp_owner, is_mcp_owner
 from app.mcp_oauth import READ, WRITE, Identity
 
 REPOSITORY = "Jayesh-Gaming-World/Game-Arena"
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
-MAINTAINER_LOGIN = "jayeshvenkat"
-MAINTAINER_ID_ENV = "BOT_COLLAB_MAINTAINER_GITHUB_ID"
 TOPICS = ("pr_status", "review_blocker", "clarify_review", "review_timing", "action_required")
 QUESTION_MAX = 1000
 RESPONSE_MAX = 4000
@@ -32,22 +30,9 @@ class BotCollaborationError(Exception):
     """Safe validation/authorization/coordination error returned by MCP."""
 
 
-def _configured_maintainer_id():
-    value = os.environ.get(MAINTAINER_ID_ENV, "").strip()
-    return value if re.fullmatch(r"[1-9][0-9]{0,19}", value) else None
-
-
 def is_maintainer(identity: Identity) -> bool:
-    """Require BOTH the repository maintainer login and its configured numeric GitHub id."""
-    configured_id = _configured_maintainer_id()
-    return (
-        configured_id is not None
-        and isinstance(identity.login, str)
-        and identity.login.casefold() == MAINTAINER_LOGIN
-        and identity.user_id == configured_id
-        and WRITE in identity.scopes
-    )
-
+    """Compatibility entry point for the shared live Owner authorization."""
+    return is_mcp_owner(identity)
 
 def _lock(connection):
     # Never hold across network calls. Serialize short enqueue/budget transactions.
@@ -88,6 +73,9 @@ def init_bot_collaboration() -> None:
                 CHECK (response IS NULL OR (invocation_id IS NOT NULL AND lease_expires_at IS NULL))
             )
         """)
+        connection.execute(
+            "ALTER TABLE bot_collaboration_requests ADD COLUMN IF NOT EXISTS claimed_owner_id TEXT"
+        )
         connection.execute("""
             CREATE INDEX IF NOT EXISTS bot_collaboration_owner_requests
             ON bot_collaboration_requests (requester_id, created_at DESC, request_id DESC)
@@ -365,7 +353,7 @@ def _ask(args, identity):
         existing = _by_key(connection, identity, key)
         if existing:
             return _replay_request(existing, pr_number, actor, topic, question)
-        if _configured_maintainer_id() is None:
+        if not has_active_mcp_owner(connection):
             raise BotCollaborationError("Maintainer inbox is not configured; try later.")
         _check_backlog(connection, identity)
 
@@ -400,6 +388,8 @@ def _claim(args, identity):
     request_id = _positive_int(args["request_id"], "request_id")
     invocation = _identifier(args["invocation_id"], "invocation_id")
     with get_connection() as connection:
+        if not is_mcp_owner(identity, connection=connection):
+            raise BotCollaborationError("Maintainer identity required.")
         row = _get(connection, request_id, lock=True)
         if not row:
             raise BotCollaborationError("Request not found.")
@@ -407,18 +397,18 @@ def _claim(args, identity):
         if status in ("answered", "expired"):
             return _claim_result(row, invocation, acquired=False, reason=status)
         if status == "claimed":
-            same = row["invocation_id"] == invocation
+            same = row["invocation_id"] == invocation and row["claimed_owner_id"] == identity.user_id
             return _claim_result(row, invocation, acquired=same, reason="already_claimed" if same else "busy")
         row = connection.execute("""
             UPDATE bot_collaboration_requests
-            SET generation = generation + 1, invocation_id = %s,
+            SET generation = generation + 1, invocation_id = %s, claimed_owner_id = %s,
                 claimed_at = clock_timestamp(),
                 lease_expires_at = clock_timestamp() + (%s * INTERVAL '1 second')
             WHERE request_id = %s AND response IS NULL
               AND (lease_expires_at IS NULL OR lease_expires_at <= clock_timestamp())
               AND created_at > clock_timestamp() - INTERVAL '7 days'
             RETURNING *, clock_timestamp() AS db_now
-        """, (invocation, LEASE_SECONDS, request_id)).fetchone()
+        """, (invocation, identity.user_id, LEASE_SECONDS, request_id)).fetchone()
         if row is None:
             raise BotCollaborationError("Request expired before claim; recheck the inbox.")
         return _claim_result(row, invocation, acquired=True, reason="claimed")
@@ -437,6 +427,8 @@ def _check_reply(row, identity, invocation, generation, observed_sha, response):
         raise BotCollaborationError("Request already answered; replies are immutable.")
     if status != "claimed":
         raise BotCollaborationError("Claim is expired or not active.")
+    if row["claimed_owner_id"] != identity.user_id:
+        raise BotCollaborationError("Claim is owned by a different authenticated maintainer.")
     return None
 
 
@@ -447,6 +439,8 @@ def _reply(args, identity):
     observed_sha = _sha(args["observed_head_sha"], "observed_head_sha")
     response = _text(args["response"], "response", RESPONSE_MAX)
     with get_connection() as connection:
+        if not is_mcp_owner(identity, connection=connection):
+            raise BotCollaborationError("Maintainer identity required.")
         row = _get(connection, request_id, lock=True)
         replay = _check_reply(row, identity, invocation, generation, observed_sha, response)
         if replay is not None:
@@ -460,6 +454,8 @@ def _reply(args, identity):
         raise BotCollaborationError("GitHub PR head changed or observed_head_sha does not match; recheck GitHub.")
 
     with get_connection() as connection:
+        if not is_mcp_owner(identity, connection=connection):
+            raise BotCollaborationError("Maintainer identity required.")
         row = _get(connection, request_id, lock=True)
         # A different worker may have reclaimed the request while GitHub was being queried.
         replay = _check_reply(row, identity, invocation, generation, observed_sha, response)
@@ -520,6 +516,8 @@ def dispatch(name: str, args: dict, identity: Identity) -> dict:
                 WHERE requester_id = %s ORDER BY created_at DESC, request_id DESC LIMIT %s
             """, (identity.user_id, limit)).fetchall()
         else:  # list_maintainer_inbox
+            if not is_mcp_owner(identity, connection=connection):
+                raise BotCollaborationError("Maintainer identity required.")
             rows = connection.execute("""
                 SELECT *, clock_timestamp() AS db_now FROM bot_collaboration_requests
                 WHERE response IS NULL AND created_at > clock_timestamp() - INTERVAL '7 days'
