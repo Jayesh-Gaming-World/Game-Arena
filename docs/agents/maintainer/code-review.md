@@ -77,6 +77,8 @@ Request changes, and list the fix, when a PR:
 - When reviewing docs PRs, check that every item in the CI Agent's master
   list of rules landed in some doc.
 
+- **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
+
 ## Never
 
 The Code Review Agent never merges, touches labels or draft state, pushes code,

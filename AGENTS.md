@@ -510,6 +510,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `tools/review_verdict.mjs`
 - `.github/workflows/lobby-smoke.yml`
 - `.github/workflows/enforce-rules-review.yml`
+- `docs/ci.md`
 
 - **Maintainer-only edits.** Only the repository maintainer
   (`jayeshVenkat`) may modify `AGENTS.md` or any other protected
@@ -575,6 +576,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   check is the contributor's own responsibility.
 - **Everyone is covered.** This rule applies to every human, AI
   assistant, agent, and automated scheduler.
+- **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
 - **`enforce-rules` stays as a backstop.** The existing
   `enforce-rules` CI check is retained as a secondary enforcement
   mechanism. It does not replace this pre-submission validation, and
