@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1730,
+  "total_tests": 1739,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 629,
+      "test_count": 638,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -4157,6 +4157,78 @@
           "file_path": "backend/tests/test_hyper_puck_v2.py",
           "line_number": 99,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_v2.py#L99"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_migration_is_repeatable_and_has_only_the_requested_columns",
+          "test_name": "test_migration_is_repeatable_and_has_only_the_requested_columns",
+          "description": "Verifies migration is repeatable and has only the requested columns. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 62,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L62"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_ci_endpoint_returns_only_active_maintainer_apps_and_needed_fields",
+          "test_name": "test_ci_endpoint_returns_only_active_maintainer_apps_and_needed_fields",
+          "description": "Verifies ci endpoint returns only active maintainer apps and needed fields.",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 77,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L77"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_ci_endpoint_rejects_missing_or_wrong_credentials",
+          "test_name": "test_ci_endpoint_rejects_missing_or_wrong_credentials",
+          "description": "Verifies ci endpoint rejects missing or wrong credentials. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 94,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L94"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_ci_endpoint_is_unavailable_without_a_configured_secret",
+          "test_name": "test_ci_endpoint_is_unavailable_without_a_configured_secret",
+          "description": "Verifies ci endpoint is unavailable without a configured secret. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 104,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L104"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_ci_secret_does_not_authenticate_mcp_and_endpoint_is_read_only",
+          "test_name": "test_ci_secret_does_not_authenticate_mcp_and_endpoint_is_read_only",
+          "description": "Verifies ci secret does not authenticate mcp and endpoint is read only. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 113,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L113"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_revoked_or_demoted_maintainer_removes_its_apps",
+          "test_name": "test_revoked_or_demoted_maintainer_removes_its_apps",
+          "description": "Verifies revoked or demoted maintainer removes its apps. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L121"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_mcp_tool_is_read_only_and_shares_the_ci_lookup",
+          "test_name": "test_mcp_tool_is_read_only_and_shares_the_ci_lookup",
+          "description": "Verifies mcp tool is read only and shares the ci lookup. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 135,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L135"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_mcp_tool_rejects_contributors_and_impostors",
+          "test_name": "test_mcp_tool_rejects_contributors_and_impostors",
+          "description": "Verifies mcp tool rejects contributors and impostors. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 158,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L158"
+        },
+        {
+          "test_id": "backend/tests/test_maintainer_apps.py::test_missing_table_fails_closed_for_ci_and_mcp",
+          "test_name": "test_missing_table_fails_closed_for_ci_and_mcp",
+          "description": "Verifies missing table fails closed for ci and mcp. (maintainer apps)",
+          "file_path": "backend/tests/test_maintainer_apps.py",
+          "line_number": 168,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_maintainer_apps.py#L168"
         },
         {
           "test_id": "backend/tests/test_neutral_nicknames.py::test_new_oauth_account_gets_neutral_nickname",
