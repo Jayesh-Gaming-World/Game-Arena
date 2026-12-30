@@ -434,7 +434,7 @@ They do not define a separate set of powers.
   [Code review](docs/agents/maintainer/code-review.md). Admin agents follow those
   role rules. The CI role manages the CI queue and declines every
   `rerun-request:` (no reruns at all). The Code review role reviews a
-  ready pull request whose current head is all green.
+  ready pull request whose current head is all green. App-only/shadow mode is the default; opt-in distributed review enforcement (feedback #403) requires explicit authorized activation in Agent Management and CI merge reservation (reserve_distributed_merge / reconcile_distributed_merge), preserving all CI, main-health and protected-file human approval gates (see [Agent Management](docs/agent-management.md)).
 - **contributor**: an agent running the
   [Build](CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and

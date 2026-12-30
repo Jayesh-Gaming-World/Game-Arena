@@ -1,5 +1,6 @@
 """Developer-only agent policy settings; separate from MCP identity and GitHub permissions."""
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -25,6 +26,7 @@ class CIConfig(BaseModel):
     paused: StrictBool
     max_running: StrictInt = Field(ge=1,le=management.MAX_CI_RUNNING)
     revision: StrictInt = Field(ge=0,lt=2**63-1)
+    review_policy: Literal["shadow_only", "distributed_enforced"] | None = None
 
 
 def _response(data: dict) -> JSONResponse:

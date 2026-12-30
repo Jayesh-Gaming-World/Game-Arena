@@ -30,7 +30,11 @@ def test_developer_edits_agents_and_policy_with_cookie_and_revision(client,monke
     assert client.put(path,headers=WEB,json=invalid).status_code==422
     policy=client.put(f"{BASE}/ci-settings",headers=WEB,json={"paused":True,"max_running":2,"revision":0})
     assert policy.status_code==200,policy.text
-    assert policy.json()["ci"]=={"paused":True,"max_running":2,"revision":1}
+    assert policy.json()["ci"]=={"paused":True,"max_running":2,"revision":1,"review_policy":"shadow_only","review_policy_activated_at":None}
+    enforced=client.put(f"{BASE}/ci-settings",headers=WEB,json={"paused":False,"max_running":2,"revision":1,"review_policy":"distributed_enforced"})
+    assert enforced.status_code==200 and enforced.json()["ci"]["review_policy"]=="distributed_enforced"
+    assert enforced.json()["ci"]["review_policy_activated_at"] is not None
+    assert client.put(f"{BASE}/ci-settings",headers=WEB,json={"paused":False,"max_running":2,"revision":2,"review_policy":"invalid"}).status_code==422
 
 
 def test_no_guest_or_player_reads_or_changes_management(client,monkeypatch,management_db):

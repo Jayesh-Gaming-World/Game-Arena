@@ -16,6 +16,8 @@ from app.db import get_connection
 from app.mcp_oauth import Identity
 
 ROLES = (*agent_work.CAPABILITIES, "ci", "review", "merge")
+REVIEW_POLICIES = ("shadow_only", "distributed_enforced")
+DEFAULT_REVIEW_POLICY = "shadow_only"
 MAINTAINER_ROLES = ("ci", "review", "merge")
 MAX_CONCURRENCY = 10
 MAX_CI_RUNNING = 15
@@ -60,9 +62,13 @@ def init_agent_management() -> None:
                 singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
                 paused BOOLEAN NOT NULL DEFAULT FALSE,
                 max_running INTEGER NOT NULL CHECK (max_running BETWEEN 1 AND 15),
-                revision BIGINT NOT NULL CHECK (revision >= 0)
+                revision BIGINT NOT NULL CHECK (revision >= 0),
+                review_policy TEXT NOT NULL DEFAULT 'shadow_only' CHECK (review_policy IN ('shadow_only', 'distributed_enforced')),
+                review_policy_activated_at TIMESTAMPTZ
             )
         """)
+        connection.execute("""ALTER TABLE agent_management_ci ADD COLUMN IF NOT EXISTS review_policy TEXT NOT NULL DEFAULT 'shadow_only' CHECK (review_policy IN ('shadow_only', 'distributed_enforced'))""")
+        connection.execute("ALTER TABLE agent_management_ci ADD COLUMN IF NOT EXISTS review_policy_activated_at TIMESTAMPTZ")
         connection.execute("""
             INSERT INTO agent_management_ci(singleton, paused, max_running, revision)
             VALUES (TRUE,FALSE,%s,0) ON CONFLICT (singleton) DO NOTHING
@@ -144,11 +150,15 @@ def require_role(connection, identity: Identity, actor: str, environment: str, r
 
 
 def ci_policy(connection, *, lock: bool = True) -> dict:
-    row = connection.execute("SELECT paused,max_running,revision FROM agent_management_ci WHERE singleton"
-                             + (" FOR SHARE" if lock else "")).fetchone()
+    row = connection.execute(
+        "SELECT paused,max_running,revision,review_policy,review_policy_activated_at FROM agent_management_ci WHERE singleton"
+        + (" FOR SHARE" if lock else "")
+    ).fetchone()
     if row is None:
         raise AgentManagementError("CI management policy is unavailable.")
-    return dict(row)
+    data = dict(row)
+    data["review_policy_activated_at"] = agent_work._iso(data["review_policy_activated_at"])
+    return data
 
 
 def _snapshot(connection) -> dict:
@@ -254,21 +264,34 @@ def update_agent(agent_id: int, *, roles: list, enabled: bool, concurrency_limit
         return _snapshot(connection)
 
 
-def update_ci_policy(*, paused: bool, max_running: int, revision: int, admin_user_id: str) -> dict:
+def update_ci_policy(*, paused: bool, max_running: int, revision: int, admin_user_id: str,
+                     review_policy: str | None = None) -> dict:
     paused = _bool(paused,"paused")
     max_running = _bounded(max_running,"max_running",1,MAX_CI_RUNNING)
     revision = _bounded(revision,"revision",0,agent_work.MAX_GENERATION-1)
+    if review_policy is not None and review_policy not in REVIEW_POLICIES:
+        raise AgentManagementError("Unknown review_policy.")
     with get_connection() as connection:
         _lock(connection)
         old = ci_policy(connection)
         if revision != old["revision"]:
             raise AgentManagementConflict("CI settings changed; refresh and retry.")
-        new = {"paused":paused,"max_running":max_running,"revision":revision}
+        target_policy = old["review_policy"] if review_policy is None else review_policy
+        now = agent_work._now(connection)
+        if target_policy == "distributed_enforced":
+            activated_at = now if old["review_policy"] != "distributed_enforced" or old["review_policy_activated_at"] is None else old["review_policy_activated_at"]
+        else:
+            activated_at = None
+        activated_iso = agent_work._iso(activated_at) if not isinstance(activated_at, str) else activated_at
+        new = {"paused":paused,"max_running":max_running,"revision":revision,
+               "review_policy":target_policy,"review_policy_activated_at":activated_iso}
         if old == new:
             return _snapshot(connection)
         new["revision"] += 1
-        connection.execute("UPDATE agent_management_ci SET paused=%s,max_running=%s,revision=%s WHERE singleton",
-                           (paused,max_running,new["revision"]))
+        connection.execute(
+            "UPDATE agent_management_ci SET paused=%s,max_running=%s,revision=%s,review_policy=%s,review_policy_activated_at=%s WHERE singleton",
+            (paused,max_running,new["revision"],target_policy,activated_at)
+        )
         _audit(connection,admin_user_id,"ci_configured",old,new)
         return _snapshot(connection)
 

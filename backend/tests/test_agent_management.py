@@ -28,7 +28,7 @@ def management_db(disposable_database):
         connection.execute("TRUNCATE agent_work_events,agent_work_requests,agent_work_agents RESTART IDENTITY")
         connection.execute("TRUNCATE agent_management_config,agent_management_audit RESTART IDENTITY")
         connection.execute("TRUNCATE distributed_review_claims,distributed_review_events,distributed_review_github_attempts RESTART IDENTITY")
-        connection.execute("UPDATE agent_management_ci SET paused=FALSE,max_running=3,revision=0 WHERE singleton")
+        connection.execute("UPDATE agent_management_ci SET paused=FALSE,max_running=3,revision=0,review_policy='shadow_only',review_policy_activated_at=NULL WHERE singleton")
         connection.execute("DELETE FROM approved_contributors WHERE github_login_lower=ANY(%s)",(names,))
         for identity,role in [(OWNER,"owner"),(CONTRIBUTOR,"contributor")]:
             connection.execute("""INSERT INTO approved_contributors(github_login,github_login_lower,role,status,added_by)
@@ -42,7 +42,7 @@ def management_db(disposable_database):
             connection.execute("TRUNCATE agent_work_events,agent_work_requests,agent_work_agents RESTART IDENTITY")
             connection.execute("TRUNCATE agent_management_config,agent_management_audit RESTART IDENTITY")
             connection.execute("TRUNCATE distributed_review_claims,distributed_review_events,distributed_review_github_attempts RESTART IDENTITY")
-            connection.execute("UPDATE agent_management_ci SET paused=FALSE,max_running=3,revision=0 WHERE singleton")
+            connection.execute("UPDATE agent_management_ci SET paused=FALSE,max_running=3,revision=0,review_policy='shadow_only',review_policy_activated_at=NULL WHERE singleton")
             connection.execute("DELETE FROM approved_contributors WHERE github_login_lower=ANY(%s)",(names,))
 
 
@@ -78,7 +78,7 @@ def test_defaults_do_not_grant_elevated_roles_and_policy_persists(management_db)
     policy=management.dispatch("get_agent_management_policy",ACTOR,OWNER)
     assert policy["agent"]["effective_roles"]==["build","review"]
     assert "audit" not in policy and "github_user_id" not in policy["agent"]
-    assert policy["ci"]=={"paused":False,"max_running":3,"revision":0}
+    assert policy["ci"]=={"paused":False,"max_running":3,"revision":0,"review_policy":"shadow_only","review_policy_activated_at":None}
 
 
 def test_invalid_role_not_granted_and_demoted_or_disabled_fail_closed(management_db):
@@ -140,7 +140,7 @@ def test_competing_edits_only_one_revision_and_noop_is_not_audited(management_db
 
 def test_ci_pause_limit_revision_and_audit(management_db):
     saved=management.update_ci_policy(paused=True,max_running=2,revision=0,admin_user_id="123")
-    assert saved["ci"]=={"paused":True,"max_running":2,"revision":1}
+    assert saved["ci"]=={"paused":True,"max_running":2,"revision":1,"review_policy":"shadow_only","review_policy_activated_at":None}
     audit=saved["audit"][0]
     assert audit["event"]=="ci_configured" and audit["agent_id"] is None
     assert audit["old"]["paused"] is False and audit["new"]["paused"] is True
@@ -170,3 +170,20 @@ def test_new_a2a_claim_checks_management_but_active_claim_can_finish(management_
     assert result["request"]["progress"]=="Isolated tests running"
     result=agent_work.dispatch("submit_agent_result",{**proof,"result":"Passed","outcome":"passed"},CONTRIBUTOR)
     assert result["request"]["status"]=="result_submitted"
+
+
+def test_review_policy_activation_and_rollback(management_db):
+    activated = management.update_ci_policy(
+        paused=False, max_running=3, revision=0, admin_user_id="123", review_policy="distributed_enforced"
+    )
+    assert activated["ci"]["review_policy"] == "distributed_enforced"
+    assert activated["ci"]["review_policy_activated_at"] is not None
+    assert activated["ci"]["revision"] == 1
+    rolled_back = management.update_ci_policy(
+        paused=False, max_running=3, revision=1, admin_user_id="123", review_policy="shadow_only"
+    )
+    assert rolled_back["ci"]["review_policy"] == "shadow_only"
+    assert rolled_back["ci"]["review_policy_activated_at"] is None
+    assert rolled_back["ci"]["revision"] == 2
+    with pytest.raises(management.AgentManagementError, match="review_policy"):
+        management.update_ci_policy(paused=False, max_running=3, revision=2, admin_user_id="123", review_policy="bogus")

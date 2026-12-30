@@ -33,12 +33,14 @@ test("new roles require current qualification; lost qualifications can be remove
 });
 
 test("CI pause and concurrency reject invalid input and stale writes", () => {
-  const ci = { paused: false, max_running: 3, revision: 1 };
+  const ci = { paused: false, max_running: 3, revision: 1, review_policy: "shadow_only" };
   const initial = model.ciDraft(ci);
   assert.equal(model.ciChanged(initial, ci), false);
-  const draft = { ...initial, paused: true, maxRunning: "5" };
+  assert.equal(initial.reviewPolicy, "shadow_only");
+  const draft = { ...initial, paused: true, maxRunning: "5", reviewPolicy: "distributed_enforced" };
   assert.equal(model.ciChanged(draft, ci), true);
-  assert.deepEqual(model.buildCiSettings(draft, ci), { paused: true, max_running: 5, revision: 1 });
+  assert.deepEqual(model.buildCiSettings(draft, ci), { paused: true, max_running: 5, revision: 1, review_policy: "distributed_enforced" });
+  assert.equal(model.buildCiSettings({ ...draft, reviewPolicy: "invalid" }, ci), null);
   assert.equal(model.buildCiSettings(draft, { ...ci, revision: 2 }), null);
   for (const invalid of ["", "1.3", "0", "1e1", "16", "-1", "NaN", " 3"]) assert.equal(model.parseLimit(invalid, model.CI_MAX), null);
   assert.equal(model.parseLimit("10", model.CONCURRENCY_MAX), 10);

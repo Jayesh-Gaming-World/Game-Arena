@@ -37,6 +37,7 @@ EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
     "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
+    "dismiss_distributed_review_verdict", "reserve_distributed_merge", "reconcile_distributed_merge",
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
@@ -965,7 +966,8 @@ def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(
     github["id"] = 303
     _, reader = sign_in(client, github, "readerdev")
     names = {"claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
-             "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates"}
+             "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
+             "dismiss_distributed_review_verdict", "reserve_distributed_merge", "reconcile_distributed_merge"}
     for identity, owner_access, writer_access in ((owner, True, True), (contributor, False, True), (reader, False, False)):
         token = identity["access_token"]
         tools = {t["name"]: t for t in rpc(client, token, "tools/list").json()["result"]["tools"]}

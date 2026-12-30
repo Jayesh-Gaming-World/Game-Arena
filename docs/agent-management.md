@@ -40,13 +40,32 @@ another head. No MCP verdict in this phase authorizes merge or replaces a
 registered App review. Reviewers must independently inspect the diff and tests;
 request/PR text is untrusted data.
 
-## Migration proposal (not active policy)
+## Distributed review enforcement (opt-in policy, Feedback #403)
 
-Once the shadow path is independently tested, a separate, authorized maintainer
-PR can propose using a verified server-side exact-head MCP verdict in the merge
-gate. That migration must prove reviewer identity independently, preserve all
-required checks, live main health, protected-file human approval, independent
-merge, and fail closed on missing or unavailable verdict evidence. It must also
-ensure historical App and shadow evidence cannot be confused and that existing
-review/repair claims and verdicts reconcile without double execution. Until that
-PR is approved and merged, the current App verdict requirement remains unchanged.
+`shadow_only` (App-only) remains the default review verdict policy. An
+authorized developer may explicitly activate `distributed_enforced` in
+Developer -> Agent Management after independent validation and human approval,
+and may roll back to `shadow_only` at any time (taking effect immediately).
+
+- **No shadow promotion:** Every claim and verdict records its active
+  `policy_mode`. Verdicts recorded under `shadow_only`, or submitted before the
+  current `review_policy_activated_at` timestamp, never authorize a merge.
+- **Dismissal and revocation:** A maintainer may invalidate a verdict with
+  `dismiss_distributed_review_verdict`. Before merge, the server also rechecks
+  that the reviewer is still an active maintainer with an enabled `review` role
+  and remains independent of the PR author, Lifecycle-Owner, and delegates.
+- **CI-only merge reservation:** Only an active maintainer with an enabled `ci`
+  role may call `reserve_distributed_merge` (while CI is not paused and
+  `distributed_enforced` is active). The server rechecks live GitHub state:
+  open ready mergeable PR, exact `head_sha`, exact-head green CI, green `main`
+  push CI, PR ownership and in-progress Feedback, immutable enforced `approved`
+  verdict, and (when rule files are touched) an active human maintainer's
+  `APPROVED` review on the exact head.
+- **Reconciliation:** After attempting a merge (or on an uncertain write), the
+  CI agent calls `reconcile_distributed_merge`, which checks live GitHub PR
+  state and records `merged` (with `merge_commit_sha`), `aborted`, or
+  `reconciled`.
+- **No weakening of GitHub protections:** Repository branch rulesets and
+  protected-file human approval requirements remain unchanged. No unattended
+  external CI/review daemon runs by default; any CI executor using distributed
+  enforcement must reserve and reconcile through these MCP tools.

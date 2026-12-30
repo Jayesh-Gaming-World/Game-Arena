@@ -36,7 +36,8 @@ def review_db(disposable_database, monkeypatch):
     monkeypatch.setattr(review, "MAX_LOOKUPS_HOUR", 1000)
     monkeypatch.setattr(review, "MAX_LOOKUPS_PER_ACCOUNT_HOUR", 1000)
     with db.get_connection() as connection:
-        connection.execute("TRUNCATE distributed_review_claims, distributed_review_events, distributed_review_github_attempts RESTART IDENTITY")
+        connection.execute("TRUNCATE distributed_review_claims, distributed_review_events, distributed_review_github_attempts, distributed_merge_reservations, distributed_merge_events RESTART IDENTITY")
+        connection.execute("UPDATE agent_management_ci SET paused=FALSE,max_running=3,revision=0,review_policy='shadow_only',review_policy_activated_at=NULL WHERE singleton")
         connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
         connection.execute("DELETE FROM agent_management_config WHERE github_user_id = ANY(%s)", ([p.user_id for p in PEOPLE],))
         connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", ([p.login for p in PEOPLE],))
@@ -60,11 +61,15 @@ def review_db(disposable_database, monkeypatch):
     raws = {PR: raw, PR + 1: make_pr(PR + 1, feedback.id)}
     monkeypatch.setattr(review, "_fetch_pr", lambda number: copy.deepcopy(raws[number]))
     monkeypatch.setattr(review, "_verified_ci", lambda binding: 10001 if binding["head_sha"] == HEAD else 10002)
+    monkeypatch.setattr(review, "_verified_main_green", lambda: 20001)
+    monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "client/src/app.ts"}])
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [])
     try:
         yield raws, ids
     finally:
         with db.get_connection() as connection:
-            connection.execute("TRUNCATE distributed_review_claims, distributed_review_events, distributed_review_github_attempts RESTART IDENTITY")
+            connection.execute("TRUNCATE distributed_review_claims, distributed_review_events, distributed_review_github_attempts, distributed_merge_reservations, distributed_merge_events RESTART IDENTITY")
+            connection.execute("UPDATE agent_management_ci SET paused=FALSE,max_running=3,revision=0,review_policy='shadow_only',review_policy_activated_at=NULL WHERE singleton")
             connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
             connection.execute("DELETE FROM agent_management_config WHERE github_user_id = ANY(%s)", ([p.user_id for p in PEOPLE],))
             connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", ([p.login for p in PEOPLE],))
@@ -302,3 +307,92 @@ def test_candidate_hints_are_role_checked_cached_and_exclude_self_and_busy(revie
         invoke(CONTRIBUTOR, "list_distributed_review_candidates", **ACTOR)
     monkeypatch.setattr(monitor, "github_snapshot", lambda: replace(snapshot, status="stale"))
     assert not invoke(OTHER, "list_distributed_review_candidates", **ACTOR)["candidates"]
+
+
+def _activate_enforced(revision=0, paused=False):
+    return agent_management.update_ci_policy(
+        paused=paused, max_running=3, revision=revision, admin_user_id="123", review_policy="distributed_enforced"
+    )
+
+
+def _grant_ci(agent_id, revision=1, roles=("build", "ci", "review")):
+    return agent_management.update_agent(
+        agent_id, roles=list(roles), enabled=True, concurrency_limit=2, revision=revision, admin_user_id="123"
+    )
+
+
+def test_shadow_default_blocks_merge_and_historical_shadow_verdict_not_promoted(review_db):
+    raws, ids = review_db
+    _grant_ci(ids[OTHER.login], revision=1, roles=("build", "ci"))
+    p = proof(claim(REVIEWER))
+    stored = submit(p)["review"]
+    assert stored["policy_mode"] == "shadow_only"
+    with pytest.raises(review.DistributedReviewError, match="not active"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-1"))
+    _activate_enforced(revision=0)
+    with pytest.raises(review.DistributedReviewError, match="Historical shadow"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-2"))
+
+
+def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_db, monkeypatch):
+    raws, ids = review_db
+    _grant_ci(ids[OTHER.login], revision=1, roles=("build", "ci"))
+    _activate_enforced(revision=0)
+
+    p = proof(claim(REVIEWER, invocation_id="enf-1"), invocation_id="enf-1")
+    res = submit(p)
+    assert res["mode"] == "distributed_enforced" and res["review"]["policy_mode"] == "distributed_enforced"
+
+    with pytest.raises(review.DistributedReviewError, match="ci"):
+        invoke(REVIEWER, "reserve_distributed_merge", **params(invocation="merge-non-ci"))
+
+    monkeypatch.setattr(review, "_verified_main_green", lambda: (_ for _ in ()).throw(review.DistributedReviewError("Main branch CI is not green")))
+    with pytest.raises(review.DistributedReviewError, match="Main branch CI is not green"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-red"))
+    monkeypatch.setattr(review, "_verified_main_green", lambda: 20001)
+
+    monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md"}])
+    with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-no-human"))
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [{
+        "id": 1, "state": "APPROVED", "commit_id": HEAD, "submitted_at": "2026-12-30T11:00:00Z",
+        "user": {"login": OTHER.login, "type": "User"}
+    }])
+    reserved = invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-ok"))
+    assert reserved["acquired"] is True and reserved["rule_files_touched"] is True
+    assert reserved["reservation"]["state"] == "reserved"
+    gen = reserved["reservation"]["generation"]
+
+    busy = invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-race"))
+    assert busy["acquired"] is False and busy["reason"] == "busy"
+
+    aborted = invoke(OTHER, "reconcile_distributed_merge", **ACTOR, pr_number=PR,
+                     generation=gen, invocation_id="merge-ok", note="Timed out before merge")
+    assert aborted["reservation"]["state"] == "aborted"
+
+    dismissed = invoke(OTHER, "dismiss_distributed_review_verdict", pr_number=PR, head_sha=HEAD, reason="Stale finding")
+    assert dismissed["review"]["state"] == "dismissed"
+    with pytest.raises(review.DistributedReviewError, match="approved distributed review verdict"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-after-dismiss"))
+
+    p2 = proof(claim(REVIEWER, invocation_id="enf-2"), invocation_id="enf-2")
+    submit(p2)
+    agent_management.update_agent(ids[REVIEWER.login], roles=["build"], enabled=True,
+                                  concurrency_limit=2, revision=1, admin_user_id="123")
+    with pytest.raises(review.DistributedReviewError, match="Review role"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-revoked-reviewer"))
+    agent_management.update_agent(ids[REVIEWER.login], roles=["build", "review"], enabled=True,
+                                  concurrency_limit=2, revision=2, admin_user_id="123")
+
+    reserved2 = invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-final"))
+    assert reserved2["acquired"] is True
+    raws[PR]["merged"] = True
+    raws[PR]["state"] = "closed"
+    raws[PR]["merge_commit_sha"] = "c" * 40
+    merged = invoke(OTHER, "reconcile_distributed_merge", **ACTOR, pr_number=PR,
+                    generation=reserved2["reservation"]["generation"], invocation_id="merge-final")
+    assert merged["reservation"]["state"] == "merged" and merged["reservation"]["merge_commit_sha"] == "c" * 40
+
+    agent_management.update_ci_policy(paused=False, max_running=3, revision=1, admin_user_id="123", review_policy="shadow_only")
+    with pytest.raises(review.DistributedReviewError, match="not active"):
+        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-after-rollback"))

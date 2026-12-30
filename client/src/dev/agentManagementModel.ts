@@ -7,6 +7,8 @@ export const ROLE_LABELS: Record<AgentRole, string> = {
 };
 export const CONCURRENCY_MAX = 10;
 export const CI_MAX = 15;
+export type ReviewPolicy = "shadow_only" | "distributed_enforced";
+export const REVIEW_POLICIES: readonly ReviewPolicy[] = ["shadow_only", "distributed_enforced"];
 
 export interface ManagedAgent extends RegisteredAgent {
   roles: AgentRole[];
@@ -17,7 +19,7 @@ export interface ManagedAgent extends RegisteredAgent {
   maintainer: boolean;
   approved: boolean;
 }
-export interface CiSettings { paused: boolean; max_running: number; revision: number; }
+export interface CiSettings { paused: boolean; max_running: number; revision: number; review_policy?: ReviewPolicy; review_policy_activated_at?: string | null; }
 export interface AgentManagementAudit {
   event_id: number;
   actor_user_id: number | string;
@@ -38,7 +40,11 @@ export interface DistributedReviewRecord {
   reviewer_environment: "local" | "cloud";
   reviewer_agent_id: number;
   generation: number;
-  state: "claimed" | "verdict_submitted" | "released" | "lease_expired";
+  state: "claimed" | "verdict_submitted" | "released" | "lease_expired" | "dismissed";
+  policy_mode?: ReviewPolicy;
+  dismissed_by_login?: string | null;
+  dismissed_reason?: string | null;
+  dismissed_at?: string | null;
   verdict: "approved" | "changes_requested" | null;
   findings: string | null;
   ci_run_id: number;
@@ -48,7 +54,7 @@ export interface DistributedReviewRecord {
   submitted_at: string | null;
 }
 export interface ReviewHistory {
-  mode: "shadow_only";
+  mode: ReviewPolicy;
   review_currency: "historical_only";
   reviews: DistributedReviewRecord[];
   notice: string;
@@ -64,12 +70,12 @@ export interface AgentManagementSnapshot {
 }
 export interface AgentSettings { roles: AgentRole[]; enabled: boolean; concurrency_limit: number; revision: number; }
 export interface AgentDraft { roles: AgentRole[]; enabled: boolean; concurrency: string; revision: number; }
-export interface CiDraft { paused: boolean; maxRunning: string; revision: number; }
+export interface CiDraft { paused: boolean; maxRunning: string; revision: number; reviewPolicy: ReviewPolicy; }
 export function agentDraft(agent: ManagedAgent): AgentDraft {
   return { roles: [...agent.roles], enabled: agent.enabled, concurrency: String(agent.concurrency_limit), revision: agent.config_revision };
 }
 export function ciDraft(ci: CiSettings): CiDraft {
-  return { paused: ci.paused, maxRunning: String(ci.max_running), revision: ci.revision };
+  return { paused: ci.paused, maxRunning: String(ci.max_running), revision: ci.revision, reviewPolicy: ci.review_policy ?? "shadow_only" };
 }
 export function parseLimit(value: string, max: number): number | null {
   if (!/^\d+$/.test(value)) return null;
@@ -95,12 +101,13 @@ export function buildAgentSettings(draft: AgentDraft, agent: ManagedAgent): Agen
 }
 export function buildCiSettings(draft: CiDraft, ci: CiSettings): CiSettings | null {
   const limit = parseLimit(draft.maxRunning, CI_MAX);
-  return limit === null || draft.revision !== ci.revision ? null : { paused: draft.paused, max_running: limit, revision: draft.revision };
+  if (limit === null || draft.revision !== ci.revision || !REVIEW_POLICIES.includes(draft.reviewPolicy)) return null;
+  return { paused: draft.paused, max_running: limit, revision: draft.revision, review_policy: draft.reviewPolicy };
 }
 export function agentChanged(draft: AgentDraft, agent: ManagedAgent): boolean {
   return draft.enabled !== agent.enabled || draft.concurrency !== String(agent.concurrency_limit)
     || draft.roles.length !== agent.roles.length || draft.roles.some(role => !agent.roles.includes(role));
 }
 export function ciChanged(draft: CiDraft, ci: CiSettings): boolean {
-  return draft.paused !== ci.paused || draft.maxRunning !== String(ci.max_running);
+  return draft.paused !== ci.paused || draft.maxRunning !== String(ci.max_running) || draft.reviewPolicy !== (ci.review_policy ?? "shadow_only");
 }
