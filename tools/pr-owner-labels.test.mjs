@@ -24,6 +24,16 @@ import {
   reportOwnerLabels,
 } from "./pr-owner-labels.mjs";
 
+import { refreshMaintainerApps } from "./maintainer_apps.mjs";
+const trustedResponse = (ok = true) => ({
+  env: { MAINTAINER_APPS_CI_TOKEN: "test-only-token" },
+  log: () => {},
+  fetchImpl: async () => new Response(JSON.stringify({
+    apps: ok ? [{ bot_user_id: 374928987, maintainer_login: "jayeshVenkat" }] : [],
+  }), { status: 200 }),
+});
+await refreshMaintainerApps(trustedResponse());
+
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const registryText = read("docs/agents/owners.yml");
 const registry = loadRegistry(new URL("../docs/agents/owners.yml", import.meta.url).pathname);
@@ -426,12 +436,14 @@ test("rules helper finds the latest rules change locally and through the API", a
   }
 });
 
+const fixtureUser = (login) => !login ? null
+  : login === "game-arena-grok-bot[bot]" ? { id: 374928987, login, type: "Bot" } : { login };
 function verifiedClient(p, { committer = "game-arena-grok-bot[bot]", files = [] } = {}) {
   const client = fakeClient([p]);
   client.getCommit = async (sha) => ({
     sha,
-    author: committer ? { login: committer } : null,
-    committer: committer ? { login: committer } : null,
+    author: fixtureUser(committer),
+    committer: fixtureUser(committer),
   });
   client.listFiles = async () => files;
   return client;
@@ -440,7 +452,7 @@ function verifiedClient(p, { committer = "game-arena-grok-bot[bot]", files = [] 
 test("ownership matches the real GitHub author and committer", async () => {
   const owner = resolveOwnerPair(hdr("jayeshVenkat (grok-bot)"), registry.owners);
   const good = pr(10, "jayeshVenkat (grok-bot)", { user: { login: "jayeshVenkat" } });
-  const linked = (a, c = a) => ({ sha: SHA, author: a ? { login: a } : null, committer: c ? { login: c } : null });
+  const linked = (a, c = a) => ({ sha: SHA, author: fixtureUser(a), committer: fixtureUser(c) });
   assert.deepEqual(checkIdentity({ pr: good, owner, commit: linked("game-arena-grok-bot[bot]") }), []);
   assert.deepEqual(checkIdentity({ pr: good, owner, commit: linked("jayeshVenkat", "web-flow") }), []);
   assert.ok(checkIdentity({ pr: { ...good, user: { login: "vsundramurthy" } }, owner, commit: linked("jayeshVenkat") }).length > 0);
@@ -557,11 +569,11 @@ test("the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)
     assert.equal(client.calls.filter((c) => c[0] === "add").length, 0, claimed);
     assert.match(client.store[20][0].body, /Lifecycle-Owner: jayeshVenkat \(grok-bot\)/);
   }
-  const app = pr(21, "jayeshVenkat (review)", { user: { login: "game-arena-grok-bot[bot]" }, body: hdr("jayeshVenkat (review)") + "\nRules: " + RULES });
+  const app = pr(21, "jayeshVenkat (review)", { user: fixtureUser("game-arena-grok-bot[bot]"), body: hdr("jayeshVenkat (review)") + "\nRules: " + RULES });
   const appClient = verifiedClient(app);
   const ra = await runOwnerLabels({ client: appClient, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
   assert.ok(ra.problems.some((x) => /#21: every agent on the jayeshVenkat account/.test(x)));
-  const ok = pr(22, "jayeshVenkat (grok-bot)", { user: { login: "game-arena-grok-bot[bot]" }, body: hdr("jayeshVenkat (grok-bot)") + "\nRules: " + RULES });
+  const ok = pr(22, "jayeshVenkat (grok-bot)", { user: fixtureUser("game-arena-grok-bot[bot]"), body: hdr("jayeshVenkat (grok-bot)") + "\nRules: " + RULES });
   const okClient = verifiedClient(ok);
   assert.deepEqual((await runOwnerLabels({ client: okClient, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true })).problems, []);
   // Contributors keep free-form actor names.
@@ -587,4 +599,25 @@ test("a maintainer's agent App is recognized by its registered bot user ID, not 
   const impostorActor = { ...impostor, body: hdr("jayeshVenkat (review)") };
   // The Lifecycle-Owner line names jayeshVenkat, so the actor rule still applies to it.
   assert.ok(checkMaintainerActor({ pr: impostorActor, owner: resolveOwnerPair(impostorActor.body, registry.owners) }).length > 0);
+});
+
+test("owner labels stop trusting an App when the backend lookup fails, even under its old login", async () => {
+  const ok = pr(40, "jayeshVenkat (grok-bot)", {
+    user: fixtureUser("game-arena-grok-bot[bot]"),
+    body: hdr("jayeshVenkat (grok-bot)") + "\nRules: " + RULES,
+  });
+  const run = () => runOwnerLabels({ client: verifiedClient(ok), registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  assert.deepEqual((await run()).problems, []);
+  try {
+    await refreshMaintainerApps(trustedResponse(false));
+    const r = await run();
+    assert.ok(r.problems.some((x) => /pull request author game-arena-grok-bot\[bot\] is not a registered identity/.test(x)), JSON.stringify(r.problems));
+    assert.ok(r.problems.some((x) => /head committer game-arena-grok-bot/.test(x)), JSON.stringify(r.problems));
+    // A legacy name entry cannot restore trust.
+    const owner = resolveOwnerPair(ok.body, registry.owners);
+    owner.entry.identities.push("game-arena-grok-bot[bot]");
+    assert.ok(checkIdentity({ pr: ok, owner, commit: { sha: SHA, author: ok.user, committer: ok.user } }).length > 0);
+  } finally {
+    await refreshMaintainerApps(trustedResponse());
+  }
 });

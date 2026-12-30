@@ -246,6 +246,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_RULES_CHECK_MAINTAINER_APPS: "1"
+          MAINTAINER_APPS_CI_TOKEN: ${{ secrets.MAINTAINER_APPS_CI_TOKEN }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -266,11 +270,17 @@ jobs:
               state: r.state,
               commit_id: r.commit_id,
               submitted_at: r.submitted_at,
-              user: { login: r.user?.login ?? "", type: r.user?.type ?? "" },
+              body: r.body ?? "",
+              user: { id: r.user?.id ?? null, login: r.user?.login ?? "", type: r.user?.type ?? "" },
             }));
             const trustedApprovers = JSON.parse(readFileSync("pr-trusted-approvers.json", "utf8"));
             writeFileSync("pr-rules-input.json", JSON.stringify({
               author: process.env.PR_AUTHOR ?? "",
+              authorUser: {
+                id: Number(process.env.PR_AUTHOR_ID || 0),
+                login: process.env.PR_AUTHOR ?? "",
+                type: process.env.PR_AUTHOR_TYPE ?? "",
+              },
               title: process.env.PR_TITLE ?? "",
               body: process.env.PR_BODY ?? "",
               files,

@@ -12,6 +12,8 @@
 import { readFileSync, appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contributor_gate.mjs";
+import { fetchMaintainerApps, registeredAppFor } from "./maintainer_apps.mjs";
+import { codeReviewVerdict } from "./review_verdict.mjs";
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
 
@@ -27,7 +29,6 @@ export const PROTECTED_PATHS = [
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
   "tools/maintainer_apps.mjs",
-  "tools/maintainer-apps.json",
   ".github/workflows/lobby-smoke.yml",
   ".github/workflows/enforce-rules-review.yml",
   "docs/ci.md",
@@ -325,7 +326,32 @@ export function loadInput(argv = process.argv.slice(2), env = process.env) {
 /** Exit code when the only failure is a missing human maintainer approval. */
 export const EXIT_APPROVAL_PENDING = 3;
 
-function main() {
+/**
+ * Read the registered maintainer Apps from the backend and report the Code
+ * Review Agent's verdict. The verdict never replaces a human maintainer's
+ * approval. An unavailable registry trusts no App and leaves any human
+ * maintainer approval unchanged.
+ */
+export async function evaluateCiPrRules(input, options = {}) {
+  const apps = await fetchMaintainerApps(options);
+  const reviews = Array.isArray(input?.reviews) ? input.reviews : [];
+  // A registered App's account is never a human maintainer.
+  const registeredIds = new Set(apps.map((a) => String(a.bot_user_id)));
+  const humanReviews = reviews.filter((r) => !(r?.user && registeredIds.has(String(r.user.id))));
+  const result = { ...evaluatePrRules({ ...input, reviews: humanReviews }) };
+  let verdict = null;
+  try {
+    verdict = codeReviewVerdict(reviews, input?.headSha, input?.authorUser ?? null, apps);
+  } catch (err) {
+    result.errors = [...result.errors, String(err?.message ?? err)];
+    result.ok = false;
+    result.approvalPending = false;
+  }
+  const appAuthor = Boolean(input?.authorUser && registeredAppFor(input.authorUser, apps));
+  return { ...result, codeReview: { registryAvailable: apps.length > 0, verdict, registeredAppAuthor: appAuthor } };
+}
+
+async function main() {
   let input;
   try {
     input = loadInput();
@@ -333,8 +359,20 @@ function main() {
     console.error(`enforce-rules: could not read PR input: ${err.message}`);
     process.exit(2);
   }
-  const result = evaluatePrRules(input);
-  const summary = formatSummary(result, input);
+  const result = process.env.PR_RULES_CHECK_MAINTAINER_APPS === "1"
+    ? await evaluateCiPrRules(input)
+    : evaluatePrRules(input);
+  let summary = formatSummary(result, input);
+  if (result.codeReview) {
+    const c = result.codeReview;
+    if (!summary.endsWith("\n")) summary += "\n";
+    summary += [
+      "- Maintainer Apps registry: " + (c.registryAvailable ? "loaded" : "unavailable; no App is trusted"),
+      "- Author is a registered maintainer App: " + (c.registeredAppAuthor ? "yes" : "no"),
+      "- Code Review Agent verdict on the current head: " + (c.verdict ?? "none") + " (not a human maintainer approval)",
+      "",
+    ].join("\n");
+  }
   if (process.env.GITHUB_STEP_SUMMARY) {
     try {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
@@ -357,4 +395,4 @@ function main() {
 }
 
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

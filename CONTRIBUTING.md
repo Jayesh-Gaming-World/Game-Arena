@@ -758,7 +758,6 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `tools/maintainer-approvers.json`
 - `tools/review_verdict.mjs`
 - `tools/maintainer_apps.mjs`
-- `tools/maintainer-apps.json`
 - `.github/workflows/lobby-smoke.yml`
 - `.github/workflows/enforce-rules-review.yml`
 - `docs/ci.md`
@@ -818,22 +817,29 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   - Each maintainer's agent App is named `<maintainer login>-<AI tool>`, for
     example `jayeshVenkat-grok`, `vsundramurthy-chatgpt` or
     `vsundramurthy-claude`. The name is for display only.
-  - Trust comes only from an App ID or bot user ID registered to that
-    maintainer in the private Neon contributor table. GitHub App names are
+  - Trust comes only from a registered Bot-type user id: the account's
+    `user.type` must be `Bot`, and its `user.id` must be the `bot_user_id` of an active row in
+    the private Neon admin table `maintainer_apps`, whose maintainer is still a
+    maintainer. That table holds non-secret identifiers only
+    (`app_id`, `bot_user_id`, `slug`, `maintainer_login`, `ai_tool`, `active`). GitHub App names are
     global, so anyone can register a look-alike name, and a name or login is
-    never trusted. Until that table exposes the registered IDs, CI reads
-    them from the protected file `tools/maintainer-apps.json`. A missing or
-    unreadable registry trusts no App. The current App, now shown as
-    `game-arena-grok-bot[bot]`, stays trusted by its IDs after it is renamed.
+    never trusted. `enforce-rules`, the verdict helpers and the owner labeler read
+    the ids from the authenticated production backend endpoint
+    `GET /api/ci/maintainer-apps`. Verified maintainers can read the same list through the
+    read-only Feedback MCP tool `list_maintainer_apps`. A network error, a non-200 response,
+    an empty list or a malformed response trusts no App. The App id is
+    recorded for setup and display; renaming an App does not change its ids.
   - A bot's approval never counts as a maintainer's approval.
   - A new maintainer sets up an agent App as follows:
     1. Create a GitHub App named `<maintainer login>-<AI tool>`.
     2. Give it only the permissions it needs: read and write on Contents
        and Pull requests, plus read on Metadata.
     3. Install it on this repository only.
-    4. Register its App ID and its bot user ID to that maintainer in the
-       private Neon contributor table (and, until CI reads that table, in
-       `tools/maintainer-apps.json` through a rule-file pull request).
+    4. Have a maintainer register it in the private Neon admin table
+       `maintainer_apps`: the App ID in `app_id`, the id of the App's GitHub account
+       `<slug>[bot]` in `bot_user_id`, its slug, the maintainer's
+       login, the AI tool, and `active = true`. Verify it with the Feedback MCP
+       tool `list_maintainer_apps`. Setting `active = false` revokes the App.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for

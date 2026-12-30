@@ -2,7 +2,7 @@
 // (feedback #365, decision of Dec 29, 2026).
 //
 // The Code Review Agent posts verdicts only as a registered maintainer agent
-// GitHub App (tools/maintainer-apps.json): the review's user must have type Bot
+// GitHub App (private maintainer_apps table, read through the backend): the review's user must have type Bot
 // and a registered numeric bot user ID; logins and names are never trusted):
 //   - APPROVED or CHANGES_REQUESTED reviews from the App, or
 //   - on a pull request the App itself authored (GitHub blocks self-review),
@@ -13,7 +13,7 @@
 // read as the Code Review Agent's verdict. A verdict counts only for the
 // pull request's current head SHA.
 
-import { loadMaintainerApps, registeredAppFor } from "./maintainer_apps.mjs";
+import { fetchMaintainerApps, loadMaintainerApps, registeredAppFor } from "./maintainer_apps.mjs";
 
 // Kept for callers that display the current App login. Never used for trust.
 export const REVIEW_APP_LOGIN = "game-arena-grok-bot[bot]";
@@ -35,7 +35,8 @@ function validId(id) {
 
 /** Throw unless prAuthor is the pull request's user object with a valid id. */
 function requirePrAuthor(prAuthor) {
-  if (!prAuthor || typeof prAuthor !== "object" || Array.isArray(prAuthor) || "user" in prAuthor || !validId(prAuthor.id)) {
+  if (!prAuthor || typeof prAuthor !== "object" || Array.isArray(prAuthor) || "user" in prAuthor || !validId(prAuthor.id)
+      || !["User", "Bot", "Organization"].includes(prAuthor.type)) {
     throw new TypeError(
       "review_verdict: prAuthor must be the pull request's user object (pr.user) with a valid numeric id and type; " +
       "a login string, an object without an id, or a missing author is not accepted",
@@ -99,4 +100,11 @@ export function codeReviewVerdict(reviews, headSha, prAuthor = null, apps = load
     else if ((state === "APPROVED" || state === "CHANGES_REQUESTED") && sha(review?.commit_id) !== sha(headSha)) verdict = null;
   }
   return verdict;
+}
+
+/** Fetch the current registry and read the verdict. An unavailable registry gives null. */
+export async function fetchCodeReviewVerdict(reviews, headSha, prAuthor = null, options = {}) {
+  requirePrAuthor(prAuthor);
+  const apps = await fetchMaintainerApps(options);
+  return codeReviewVerdict(reviews, headSha, prAuthor, apps);
 }

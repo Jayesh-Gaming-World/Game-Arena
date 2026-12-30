@@ -54,6 +54,7 @@ jobs:
       - name: Apply owner labels and notes
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MAINTAINER_APPS_CI_TOKEN: ${{ secrets.MAINTAINER_APPS_CI_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}

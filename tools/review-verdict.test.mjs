@@ -1,11 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { verdictOfReview, codeReviewVerdict } from "./review_verdict.mjs";
-import { loadMaintainerApps, registeredAppFor } from "./maintainer_apps.mjs";
-import { maintainerApprovedCurrentHead } from "./check_pr_rules.mjs";
+import { readFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { verdictOfReview, codeReviewVerdict, fetchCodeReviewVerdict } from "./review_verdict.mjs";
+import { loadMaintainerApps, registeredAppFor, fetchMaintainerApps, refreshMaintainerApps, MAINTAINER_APPS_URL } from "./maintainer_apps.mjs";
+import { maintainerApprovedCurrentHead, evaluateCiPrRules } from "./check_pr_rules.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -19,9 +18,31 @@ const APP_AUTHOR = { id: BOT_USER_ID, login: "game-arena-grok-bot[bot]", type: "
 const HUMAN_AUTHOR = { id: 12345, login: "some-contributor", type: "User" };
 const rv = (over = {}) => ({ id: 1, state: "APPROVED", commit_id: HEAD, submitted_at: "2026-12-29T20:00:00Z", user: APP, body: "", ...over });
 
-test("the checked-in registry registers the current App by its IDs", () => {
-  const apps = loadMaintainerApps();
-  assert.ok(apps.some((a) => a.app_id === APP_ID && a.bot_user_id === BOT_USER_ID));
+const ENV = { MAINTAINER_APPS_CI_TOKEN: "test-only-token" };
+const quiet = () => {};
+const reply = (data, status = 200) => async () => new Response(typeof data === "string" ? data : JSON.stringify(data), { status });
+const good = { apps: [{ bot_user_id: BOT_USER_ID, maintainer_login: "maintainer-one" }] };
+const opts = (fetchImpl) => ({ env: ENV, fetchImpl, log: quiet });
+
+test("no App is trusted before the registry is fetched, and there is no repository registry", () => {
+  assert.deepEqual(initialApps, []);
+  assert.equal(existsSync(new URL("./maintainer-apps.json", import.meta.url)), false);
+});
+const initialApps = [...loadMaintainerApps()];
+await refreshMaintainerApps(opts(reply(good)));
+
+test("the registry is fetched from the authenticated backend endpoint", async () => {
+  const calls = [];
+  const apps = await fetchMaintainerApps(opts(async (url, init) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify(good), { status: 200 });
+  }));
+  assert.deepEqual(apps, [{ bot_user_id: BOT_USER_ID, maintainer: "maintainer-one" }]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, MAINTAINER_APPS_URL);
+  assert.equal(calls[0].init.method, "GET");
+  assert.equal(calls[0].init.headers.Authorization, "Bearer test-only-token");
+  assert.equal(calls[0].init.redirect, "error");
 });
 
 test("App APPROVED and CHANGES_REQUESTED on the current head are verdicts", () => {
@@ -72,19 +93,103 @@ test("an unregistered App with a maintainer-looking name is not trusted", () => 
   assert.equal(verdictOfReview(rv({ user: { login: "game-arena-grok-bot[bot]", type: "Bot" } }), HEAD, HUMAN_AUTHOR), null);
 });
 
-test("a failed registry lookup means untrusted", () => {
-  const dir = mkdtempSync(join(tmpdir(), "maintainer-apps-"));
-  const missing = join(dir, "missing.json");
-  const broken = join(dir, "broken.json");
-  writeFileSync(broken, "{ not json");
-  const wrongShape = join(dir, "shape.json");
-  writeFileSync(wrongShape, JSON.stringify({ apps: "nope" }));
-  for (const path of [missing, broken, wrongShape]) {
-    const apps = loadMaintainerApps(path);
-    assert.deepEqual(apps, [], path);
-    assert.equal(verdictOfReview(rv(), HEAD, APP_AUTHOR, apps), null, path);
-    assert.equal(codeReviewVerdict([rv()], HEAD, APP_AUTHOR, apps), null, path);
+const failures = [
+  ["network error", opts(async () => { throw new Error("offline"); })],
+  ["timeout", opts(async () => { throw new DOMException("timeout", "TimeoutError"); })],
+  ["unauthorized", opts(reply(good, 401))],
+  ["unavailable", opts(reply(good, 503))],
+  ["other success status", opts(reply(good, 201))],
+  ["empty list", opts(reply({ apps: [] }))],
+  ["invalid JSON", opts(reply("{ not json"))],
+  ["null", opts(reply(null))],
+  ["array", opts(reply([]))],
+  ["wrong shape", opts(reply({ apps: "nope" }))],
+  ["string id", opts(reply({ apps: [{ bot_user_id: String(BOT_USER_ID), maintainer_login: "maintainer-one" }] }))],
+  ["missing maintainer", opts(reply({ apps: [{ bot_user_id: BOT_USER_ID }] }))],
+  ["inactive", opts(reply({ apps: [{ ...good.apps[0], active: false }] }))],
+  ["duplicate", opts(reply({ apps: [...good.apps, ...good.apps] }))],
+  ["partially malformed", opts(reply({ apps: [...good.apps, null] }))],
+  ["missing secret", { env: {}, fetchImpl: async () => { throw new Error("must not be called"); }, log: quiet }],
+];
+
+test("a failed registry lookup means untrusted", async () => {
+  for (const [name, options] of failures) {
+    const apps = await fetchMaintainerApps(options);
+    assert.deepEqual(apps, [], name);
+    assert.equal(verdictOfReview(rv(), HEAD, APP_AUTHOR, apps), null, name);
+    assert.equal(codeReviewVerdict([rv()], HEAD, APP_AUTHOR, apps), null, name);
+    assert.equal(await fetchCodeReviewVerdict([rv()], HEAD, APP_AUTHOR, options), null, name);
   }
+  assert.equal(await fetchCodeReviewVerdict([rv()], HEAD, APP_AUTHOR, opts(reply(good))), "approved");
+});
+
+const ciInput = (reviews, over = {}) => ({
+  author: APP.login,
+  authorUser: APP_AUTHOR,
+  title: "Change rules (#377)",
+  body: "Feedback: " + String.fromCharCode(96) + "#377" + String.fromCharCode(96) + "\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  files: ["AGENTS.md"],
+  reviews,
+  headSha: HEAD,
+  trustedApprovers: ["maintainer-one", APP.login],
+  ...over,
+});
+const humanApproval = { id: 3, state: "APPROVED", commit_id: HEAD, submitted_at: "2026-12-29T20:00:00Z", user: { id: 77, login: "maintainer-one", type: "User" } };
+
+test("enforce-rules reads the Code Review Agent verdict from the backend registry", async () => {
+  const marker = rv({ state: "COMMENTED", body: "<!-- review-approved:" + HEAD + " -->" });
+  const r = await evaluateCiPrRules(ciInput([marker]), opts(reply(good)));
+  assert.deepEqual(r.codeReview, { registryAvailable: true, verdict: "approved", registeredAppAuthor: true });
+  // The App verdict never satisfies the human maintainer gate.
+  assert.equal(r.ok, false);
+  assert.equal(r.approvalPending, true);
+  const both = await evaluateCiPrRules(ciInput([rv(), humanApproval]), opts(reply(good)));
+  assert.equal(both.ok, true);
+  assert.equal(both.codeReview.verdict, "approved");
+  const disguised = rv({ user: { id: BOT_USER_ID, login: "maintainer-one", type: "User" } });
+  assert.equal((await evaluateCiPrRules(ciInput([disguised]), opts(reply(good)))).ok, false);
+});
+
+test("enforce-rules fails closed when the backend registry is unavailable", async () => {
+  for (const [name, options] of failures) {
+    const r = await evaluateCiPrRules(ciInput([rv()]), options);
+    assert.deepEqual(r.codeReview, { registryAvailable: false, verdict: null, registeredAppAuthor: false }, name);
+    assert.equal(r.ok, false, name);
+    assert.equal(r.approvalPending, true, name);
+    // A human maintainer's approval is independent of the App registry.
+    assert.equal((await evaluateCiPrRules(ciInput([humanApproval]), options)).ok, true, name);
+  }
+});
+
+test("verdict readers and enforce-rules reject an author object with an id but no type", async () => {
+  for (const type of [undefined, null, "", "bot", 1]) {
+    const author = { id: BOT_USER_ID, login: APP.login };
+    if (type !== undefined) author.type = type;
+    assert.throws(() => verdictOfReview(rv(), HEAD, author), TypeError);
+    assert.throws(() => codeReviewVerdict([rv()], HEAD, author), TypeError);
+    await assert.rejects(() => fetchCodeReviewVerdict([rv()], HEAD, author, opts(reply(good))), TypeError);
+    const r = await evaluateCiPrRules(ciInput([humanApproval], { authorUser: author }), opts(reply(good)));
+    assert.equal(r.ok, false);
+    assert.equal(r.approvalPending, false);
+  }
+});
+
+test("both enforce-rules workflows pass the author, review identities and registry secret", () => {
+  const yaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml");
+  for (const name of ["lobby-smoke.yml", "enforce-rules-review.yml"]) {
+    const doc = yaml.load(readFileSync(new URL("../.github/workflows/" + name, import.meta.url), "utf8"));
+    const step = doc.jobs["enforce-rules"].steps.find((x) => x.id === "rules");
+    assert.equal(step.env.PR_RULES_CHECK_MAINTAINER_APPS, "1");
+    assert.equal(step.env.MAINTAINER_APPS_CI_TOKEN, "$" + "{{ secrets.MAINTAINER_APPS_CI_TOKEN }}");
+    assert.equal(step.env.PR_AUTHOR_ID, "$" + "{{ github.event.pull_request.user.id }}");
+    assert.equal(step.env.PR_AUTHOR_TYPE, "$" + "{{ github.event.pull_request.user.type }}");
+    assert.match(step.run, /authorUser:/);
+    assert.match(step.run, /id: r\.user\?\.id/);
+    assert.match(step.run, /body: r\.body/);
+  }
+  const owners = yaml.load(readFileSync(new URL("../.github/workflows/pr-owner-labels.yml", import.meta.url), "utf8"));
+  const step = owners.jobs["pr-owner-labels"].steps.find((x) => x.env?.GITHUB_TOKEN);
+  assert.equal(step.env.MAINTAINER_APPS_CI_TOKEN, "$" + "{{ secrets.MAINTAINER_APPS_CI_TOKEN }}");
 });
 
 test("a bot approval never satisfies the human maintainer check", () => {

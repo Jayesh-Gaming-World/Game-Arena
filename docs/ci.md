@@ -146,9 +146,15 @@ Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
 maintainer's account or token, and reviews from bot accounts (a reviewer
 whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
 The Code Review Agent's verdict is the review posted by a registered
-maintainer agent GitHub App, trusted only by its registered App ID or bot
-user ID (see **Maintainer agent Apps** in `AGENTS.md`); it is a code review,
+maintainer agent GitHub App, trusted only by its registered Bot-type user id (see **Maintainer agent Apps** in `AGENTS.md`); it is a code review,
 not a maintainer approval.
+`enforce-rules` fetches the registered Bot-type user ids from the production
+backend with the GitHub Actions secret `MAINTAINER_APPS_CI_TOKEN`, which matches the Vercel
+Production environment variable of the same name. It reports the Code
+Review Agent's verdict for the current head. If the lookup fails, no App is
+trusted; a human maintainer's approval still counts. Fork pull requests do
+not receive the secret, so their runs trust no App.
+
 An App approval never counts as the human maintainer approval that
 rule-file changes need. Maintainers must not give agents tokens that can
 submit reviews as them.

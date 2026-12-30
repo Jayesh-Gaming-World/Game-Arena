@@ -101,7 +101,7 @@ maintainer, never by the pull request's author. Every other pull request of a
 maintainer's agents is authored under the maintainer's own GitHub user and
 approved by the agents, meaning the Code Review Agent's verdict from a
 registered App. A maintainer's agent App is trusted only by its registered Bot-type user id
-in the private Neon contributor database,
+in the private Neon `maintainer_apps` table,
 never by its name. See **Maintainer agent Apps** in
 [AGENTS.md](../../AGENTS.md).
 Only the maintainer agents, CI Agent and Code Review Agent, may change any rule file.

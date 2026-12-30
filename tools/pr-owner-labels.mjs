@@ -11,7 +11,7 @@
 //
 // Only Node built-ins are used.
 
-import { registeredAppFor } from "./maintainer_apps.mjs";
+import { registeredAppFor, refreshMaintainerApps } from "./maintainer_apps.mjs";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
@@ -232,8 +232,8 @@ export const MAINTAINER_LOGIN = "jayeshvenkat";
 export const MAINTAINER_ACTOR = "grok-bot";
 const MAINTAINER_AUTHORS = new Set(["jayeshvenkat"]);
 
-// A maintainer's agent App is recognized by its registered numeric bot user
-// ID (tools/maintainer-apps.json), never by its login, which changes when the
+// A maintainer's agent App is recognized by its registered numeric Bot-type
+// user ID fetched from the backend, never by its login, which changes when the
 // App is renamed and which anyone could imitate with a look-alike App name.
 function isMaintainerAgentApp(user) {
   const app = registeredAppFor(user ?? null);
@@ -260,7 +260,9 @@ export function checkMaintainerActor({ pr, owner }) {
  */
 export function checkIdentity({ pr, owner, commit }) {
   if (!owner.ok) return ["the pull request author cannot be matched to a Lifecycle-Owner because the line is missing or malformed"];
-  const allowed = new Set((owner.entry.identities ?? []).map(lower));
+  // App identities listed by name in owners.yml are ignored: only the backend registry trusts an App.
+  const allowed = new Set((owner.entry.identities ?? []).map(lower).filter((id) => !/\[bot\]$/.test(id)));
+  const named = (user, login) => Boolean(login && user?.type !== "Bot" && !/\[bot\]$/i.test(login) && allowed.has(lower(login)));
   const problems = [];
   const who = owner.login + " (" + owner.actor + ")";
   const author = pr?.user?.login ?? "";
@@ -268,7 +270,7 @@ export function checkIdentity({ pr, owner, commit }) {
     const app = registeredAppFor(user ?? null);
     return Boolean(app && lower(app.maintainer) === lower(owner.login));
   };
-  if (!appMatches(pr?.user) && (!author || !allowed.has(lower(author)))) {
+  if (!appMatches(pr?.user) && !named(pr?.user, author)) {
     problems.push("pull request author " + (author || "(unknown)") + " is not a registered identity for " + who);
   }
   if (!commit) {
@@ -281,10 +283,10 @@ export function checkIdentity({ pr, owner, commit }) {
   // GitHub (web-flow) commits edits made in the web interface or through the API.
   const pusher = lower(committer) === "web-flow" ? commitAuthor : committer;
   const pusherUser = lower(committer) === "web-flow" ? commit.author : commit.committer;
-  if (!appMatches(pusherUser) && (!pusher || !allowed.has(lower(pusher)))) {
+  if (!appMatches(pusherUser) && !named(pusherUser, pusher)) {
     problems.push("head committer " + (pusher || "(unknown)") + " is not a registered identity for " + who);
   }
-  if (commitAuthor && commitAuthor !== pusher && !appMatches(commit.author) && !allowed.has(lower(commitAuthor))) {
+  if (commitAuthor && commitAuthor !== pusher && !appMatches(commit.author) && !named(commit.author, commitAuthor)) {
     problems.push("head commit author " + commitAuthor + " is not a registered identity for " + who);
   }
   return problems;
@@ -659,6 +661,7 @@ if (isMain) {
     console.log("::error title=PR owner labeler::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
     process.exit(1);
   }
+  await refreshMaintainerApps();
   const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true });
   process.exitCode = reportOwnerLabels(result, {
     eventName: process.env.EVENT_NAME ?? "",

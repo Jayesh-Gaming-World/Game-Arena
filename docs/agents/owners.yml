@@ -23,8 +23,10 @@
 # tools/pr-owner-labels.test.mjs validates it.
 # AGENTS.md on main is the primary rulebook. Only the maintainer agents below
 # may change rule files.
-# "identities" lists the real GitHub accounts and apps allowed to open pull
+# "identities" lists the real human GitHub accounts allowed to open pull
 # requests for that login and to write its head commit.
+# Maintainer agent Apps are recognized only by their registered Bot-type user
+# id in the private Neon maintainer_apps table, read through the backend.
 version: 1
 
 owners:
@@ -38,7 +40,6 @@ owners:
       - build
     identities:
       - jayeshVenkat
-      - game-arena-grok-bot[bot]
   - login: vsundramurthy
     actor: chatgpt
     label: actor:chatgpt

@@ -32,7 +32,7 @@ Only maintainers can run the Code Review Agent.
   summary.
 - **Verdict identity.** The Code Review Agent posts reviews as the GitHub
   App registered to a maintainer, never through a maintainer's account.
-  CI Agent trusts that App only by its registered App ID or bot user ID,
+  CI Agent trusts that App only by its registered Bot-type user id,
   never by its name (see **Maintainer agent Apps** in `AGENTS.md`). On a pull
   request the App itself authored, its `COMMENT` review carries
   `<!-- review-approved:<full head sha> -->` or
