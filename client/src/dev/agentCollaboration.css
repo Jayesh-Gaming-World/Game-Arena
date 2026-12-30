@@ -72,7 +72,7 @@
 .devac-perm-state[data-allowed="true"], .devac-perm-state[data-effective="true"] { color: #a8f0c6; }
 
 @media (max-width: 640px) {
-  .devac-perm-row { grid-template-columns: 44px repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; font-size: 11px; }
+  .devac-perm-row { grid-template-columns: minmax(60px, auto) repeat(3, minmax(0, 1fr)); gap: 4px; padding: 6px 8px; font-size: 11px; }
   .devac { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
   .devac-header { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .devac-header h1 { order: -1; grid-column: 1 / -1; font-size: 19px; }

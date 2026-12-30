@@ -406,3 +406,71 @@ def test_effective_permissions_heartbeat_persistence_and_blocked_reasons(work_db
     assert snap_ok[assigned["request_id"]]["blocked_reason"] is None
     proof = claim(assigned, BOB, GROK)
     assert proof["generation"] == 1
+
+
+def test_failing_preflight_remains_unavailable_even_when_allowed_in_management(work_db):
+    from app import agent_management as management
+    register(ALICE, LOCAL)
+    bob = register(BOB, GROK, docker_access=False)
+    # Explicitly allow build, test and fix while docker_access is False.
+    management.update_agent(bob["agent_id"], roles=["build", "test", "fix"], enabled=True, concurrency_limit=1,
+                            revision=0, admin_user_id="123")
+    agents = {a["agent_id"]: a for a in call(ALICE, "list_agents")["agents"]}
+    assert agents[bob["agent_id"]]["detected_capabilities"] == ["build"]
+    assert agents[bob["agent_id"]]["allowed_capabilities"] == ["build", "test", "fix"]
+    assert agents[bob["agent_id"]]["effective_capabilities"] == ["build"]
+    assert agents[bob["agent_id"]]["capabilities"] == ["build"]
+    # Generic test request is not claimable by BOB; targeting BOB for test fails.
+    generic = request(idempotency_key="preflight-pool")
+    assert generic["request_id"] not in {r["request_id"] for r in listed(BOB, GROK)}
+    with pytest.raises(work.AgentWorkError, match="effective Test capability"):
+        request(target_agent_id=bob["agent_id"], idempotency_key="preflight-target")
+    with pytest.raises(work.AgentWorkError, match="not visible|not claimable"):
+        claim(generic, BOB, GROK)
+
+
+def test_assigned_request_blocked_reasons_for_inactive_and_revoked_target(work_db):
+    register(ALICE, LOCAL)
+    bob = register(BOB, GROK)
+    assigned = request(target_agent_id=bob["agent_id"], idempotency_key="assigned-inactive-revoked")
+
+    # Expire BOB presence -> assigned request stays visible with inactive blocked_reason.
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE agent_work_agents SET last_active_at = clock_timestamp() - INTERVAL '5 minutes' WHERE agent_id = %s",
+            (bob["agent_id"],),
+        )
+    snap_inactive = {r["request_id"]: r for r in work.developer_snapshot()["requests"]}
+    assert "inactive" in snap_inactive[assigned["request_id"]]["blocked_reason"].lower()
+
+    # Revoke BOB contributor status -> assigned request stays visible with revoked blocked_reason and BOB cannot act.
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE approved_contributors SET status = 'revoked' WHERE github_login_lower = %s",
+            (BOB.login,),
+        )
+    snap_revoked = work.developer_snapshot()
+    bob_view = next(a for a in snap_revoked["agents"] if a["agent_id"] == bob["agent_id"])
+    assert bob_view["approved"] is False and bob_view["effective_capabilities"] == []
+    req_view = next(r for r in snap_revoked["requests"] if r["request_id"] == assigned["request_id"])
+    assert "revoked" in req_view["blocked_reason"].lower()
+    with pytest.raises(work.AgentWorkError, match="approved"):
+        claim(assigned, BOB, GROK)
+
+
+def test_revoked_capability_blocks_renewal_but_allows_release_and_result(work_db):
+    from app import agent_management as management
+    register(ALICE, LOCAL)
+    bob = register(BOB, GROK)
+    assigned = request(target_agent_id=bob["agent_id"], idempotency_key="live-revoke")
+    proof = claim(assigned, BOB, GROK)
+    management.update_agent(bob["agent_id"], roles=["build"], enabled=True, concurrency_limit=1,
+                            revision=0, admin_user_id="123")
+    with pytest.raises(work.AgentWorkError, match="management policy"):
+        call(BOB, "renew_agent_claim", GROK, **proof)
+    released = call(BOB, "release_agent_request", GROK, **proof, reason="Permission revoked")["request"]
+    assert released["status"] == "pending"
+    # Once released, BOB cannot reclaim while Test is denied, and sees blocked_reason.
+    assert "denied in Agent Management" in call(BOB, "get_agent_request", GROK, request_id=assigned["request_id"])["request"]["blocked_reason"]
+    with pytest.raises(work.AgentWorkError, match="management policy"):
+        claim(assigned, BOB, GROK, invocation="run2")
