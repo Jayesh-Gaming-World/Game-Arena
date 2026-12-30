@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1717,
+  "total_tests": 1719,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 640,
+      "test_count": 642,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -3173,6 +3173,22 @@
           "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
           "line_number": 176,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L176"
+        },
+        {
+          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_owner_record_review_learning_requires_grok_bot",
+          "test_name": "test_owner_record_review_learning_requires_grok_bot",
+          "description": "Verifies owner record review learning requires grok bot. (feedback mcp actor enforcement)",
+          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
+          "line_number": 199,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L199"
+        },
+        {
+          "test_id": "backend/tests/test_feedback_mcp_actor_enforcement.py::test_owner_ask_maintainer_requires_grok_bot",
+          "test_name": "test_owner_ask_maintainer_requires_grok_bot",
+          "description": "Verifies owner ask maintainer requires grok bot. (feedback mcp actor enforcement)",
+          "file_path": "backend/tests/test_feedback_mcp_actor_enforcement.py",
+          "line_number": 224,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp_actor_enforcement.py#L224"
         },
         {
           "test_id": "backend/tests/test_feedback_provider.py::test_signed_in_report_is_tagged_once_from_the_session",
