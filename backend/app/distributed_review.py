@@ -55,7 +55,7 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.
-OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "check-pr-conflicts", "security-backend",
+OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "check-pr-conflicts", "contributor-approval-label", "security-backend",
                               *(f"gate-fail-fast ({name})" for name in MANDATORY)))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}
@@ -404,10 +404,8 @@ def _pr_binding(raw: dict, pr_number: int, *, eligible: bool = True) -> dict:
         labels = raw["labels"]
         if not isinstance(labels, list):
             raise ValueError("labels")
-        names = {label["name"] for label in labels}
         if eligible and (raw["state"] != "open" or raw["draft"] is not False
-                         or raw.get("mergeable") is not True
-                         or "needs-maintainer-approval" in names):
+                         or raw.get("mergeable") is not True):
             raise ValueError("not eligible")
         author = raw["user"]
         if type(author["id"]) is not int or author["id"] < 1 or author["type"] not in ("User", "Bot"):
@@ -1127,7 +1125,6 @@ def _candidates(connection, identity, snapshot, limit):
     for pull in snapshot.pulls:
         if (pull.state != "ready" or not pull.feedback_id or not pull.head_sha or not pull.actor
                 or pull.login.casefold() == identity.login.casefold()
-                or "needs-maintainer-approval" in pull.labels
                 or pull.total_checks <= 0 or pull.passed_checks != pull.total_checks
                 or pull.failed_checks or pull.running_checks or pull.queued_checks):
             continue

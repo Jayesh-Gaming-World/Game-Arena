@@ -200,7 +200,7 @@ and independent policy-specific code review gates apply regardless of the
 authoring identity. `security` runs on pull requests, pushes and
 manual Lobby startup runs.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. Fork pull request runs are read-only; pushes to `main`, manual runs and a scheduled run every 30 minutes reconcile all open pull requests, including forks, from the default branch.
+**Contributor approval label.** The main workflow runs the `contributor-approval-label` job alongside `check-pr-conflicts` after required main checks pass. It reconciles `approval:contributor` on open contributor PRs that change sensitive authority or automation files and lack a valid independent approval. PR CI enforces protected-file approval independently of this label. The label may lag until the next successful main push.
 
 **Order.**
 

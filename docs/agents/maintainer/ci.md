@@ -71,7 +71,7 @@ re-runs when a review is submitted or dismissed, in the separate workflow
 `.github/workflows/enforce-rules-review.yml` are protected files in
 `PROTECTED_PATHS`.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. See [Maintainer approval label workflow](../../../.github/workflows/maintainer-approval-label.yml).
+**Contributor approval label.** The main workflow runs the `contributor-approval-label` job alongside `check-pr-conflicts` after required main checks pass. It reconciles `approval:contributor` on open contributor PRs that change sensitive authority or automation files and lack a valid independent approval. PR CI enforces protected-file approval independently of this label. The label may lag until the next successful main push.
 
 **PR authoring.** An authorized CI Agent or Code Review Agent may open a
 protected-file draft under its own authenticated GitHub maintainer login

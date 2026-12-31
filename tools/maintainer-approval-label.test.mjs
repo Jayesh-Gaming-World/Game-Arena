@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   LABEL, ruleFileChanges, needsMaintainerApproval, labelAction,
-  createClient, syncLabel, selectPulls,
+  createClient, syncLabel,
 } from "./maintainer-approval-label.mjs";
 import { resolveTrustedApprovers, loadApproverConfig } from "./maintainer_approvers.mjs";
 
 const OLD = "a".repeat(40);
 const NEW = "b".repeat(40);
+const LEGACY_LABEL = "needs-maintainer-approval";
 const REPO = "Jayesh-Gaming-World/Game-Arena";
 let reviewId = 0;
 const review = (login = "maintainer", over = {}) => {
@@ -56,8 +57,13 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
       if (who === "outsider") return json({ permission: "write" });
       return json({ message: "Not Found" }, 404);
     }
-    if (method === "GET" && path === "labels/" + LABEL) {
+    if (method === "GET" && path === "labels/" + encodeURIComponent(LABEL)) {
       return state.labelExists ? json({ name: LABEL }) : json({ message: "Not Found" }, 404);
+    }
+    if (method === "POST" && path === "labels") { state.labelExists = true; return json({ name: LABEL }, 201); }
+    if (method === "DELETE" && path === "issues/7/labels/" + encodeURIComponent(LEGACY_LABEL)) {
+      state.pr.labels = state.pr.labels.filter(l => l.name !== LEGACY_LABEL);
+      return json(state.pr.labels);
     }
     if (method === "POST" && path === "issues/7/labels") {
       const body = JSON.parse(options.body);
@@ -65,7 +71,7 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
       if (state.afterWrite) { const fn = state.afterWrite; state.afterWrite = null; fn(); }
       return json(state.pr.labels);
     }
-    if (method === "DELETE" && path === "issues/7/labels/" + LABEL) {
+    if (method === "DELETE" && path === "issues/7/labels/" + encodeURIComponent(LABEL)) {
       state.pr.labels = state.pr.labels.filter((l) => l.name !== LABEL);
       if (state.afterWrite) { const fn = state.afterWrite; state.afterWrite = null; fn(); }
       return json(state.pr.labels);
@@ -85,10 +91,10 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
 
 test("every rule file needs approval, including deleted and renamed rule files", () => {
   const rules = [
-    "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/agents/ownership.md",
-    "docs/agents/maintainer/ci.md", "docs/bots/owners.yml", "docs/ci.md",
-    "docs/pr-lifecycle-claims.md", "docs/review-knowledge.md",
-    ".github/CODEOWNERS", ".github/workflows/ci.yml",
+    "AGENTS.md", "CONTRIBUTING.md", "docs/agents/ownership.md",
+    "docs/agents/maintainer/ci.md", "docs/skillsets/bot-admin/README.md", "docs/ci.md",
+    "docs/pr-lifecycle-claims.md", ".github/actions/notify-failure/action.yml",
+    ".github/CODEOWNERS", ".github/workflows/ci.yml", "tools/approved_contributor_gate.mjs",
   ];
   for (const p of rules) {
     assert.equal(needsMaintainerApproval({ files: [p], headSha: OLD, author: "a" }), true, p);
@@ -98,7 +104,7 @@ test("every rule file needs approval, including deleted and renamed rule files",
 });
 
 test("other files and similarly named paths do not need the label", () => {
-  const files = ["README.md", "docs/ci-commands.md", "docs/agents-old/a.md", "docs/bots.md", ".github-other/a", "client/AGENTS.md"];
+  const files = ["README.md", "CLAUDE.md", "docs/review-knowledge.md", "docs/feedback-mcp.md", ".github/PULL_REQUEST_TEMPLATE.md", "docs/ci-commands.md", "docs/agents-old/a.md", "client/AGENTS.md"];
   assert.deepEqual(ruleFileChanges(files), []);
   assert.equal(needsMaintainerApproval({ files, headSha: OLD, author: "a" }), false);
   assert.equal(needsMaintainerApproval({ files, incompleteFiles: true, headSha: OLD, author: "a" }), true);
@@ -177,30 +183,19 @@ test("a pull request that no longer touches rule files loses only the approval l
   assert.deepEqual(none.writes(), []);
 });
 
-test("fork runs report the decision without writing", async () => {
-  const f = fixture();
-  f.state.pr.head.repo = { id: 2, full_name: "someone/Game-Arena" };
-  for (const eventName of ["pull_request", "pull_request_review"]) {
-    assert.deepEqual(
-      await selectPulls({ eventName, event: { pull_request: f.state.pr }, repo: REPO }, f.client),
-      { numbers: [7], canWrite: false },
-    );
-  }
-  const result = await f.sync(false);
-  assert.equal(result.action, "add");
-  assert.deepEqual(f.writes(), []);
-
-  for (const eventName of ["push", "schedule", "workflow_dispatch"]) {
-    assert.deepEqual(await selectPulls({ eventName, repo: REPO }, f.client), { numbers: [7], canWrite: true });
-  }
+test("maintainer authors and non-sensitive files do not receive the contributor label", async () => {
+  const maintainer = fixture({ author: "maintainer", labels: [LABEL] });
+  await syncLabel(7, { client: maintainer.client, isMaintainer: async () => true, resolveApprovers: async () => [] , log: () => {} });
+  assert.deepEqual(maintainer.labelsNow(), []);
+  const ordinary = fixture({ files: ["CLAUDE.md", "docs/review-knowledge.md", ".github/PULL_REQUEST_TEMPLATE.md"] });
+  await ordinary.sync();
+  assert.deepEqual(ordinary.labelsNow(), []);
 });
 
-test("same-repository pull requests can write; deleted forks and missing events are handled", async () => {
-  const f = fixture();
-  assert.equal((await selectPulls({ eventName: "pull_request", event: { pull_request: f.state.pr }, repo: REPO }, f.client)).canWrite, true);
-  f.state.pr.head.repo = null;
-  assert.equal((await selectPulls({ eventName: "pull_request", event: { pull_request: f.state.pr }, repo: REPO }, f.client)).canWrite, false);
-  await assert.rejects(selectPulls({ eventName: "pull_request", event: {}, repo: REPO }, f.client), /no pull request/);
+test("legacy approval label is removed during main reconciliation", async () => {
+  const f = fixture({ labels: [LEGACY_LABEL] });
+  await f.sync();
+  assert.deepEqual(f.labelsNow(), [LABEL]);
 });
 
 test("approval lookup failure adds the label and reports the error", async () => {
@@ -213,11 +208,12 @@ test("approval lookup failure adds the label and reports the error", async () =>
   assert.deepEqual(f.labelsNow(), []);
 });
 
-test("a missing repository label is not recreated", async () => {
+test("creates the new repository label when missing", async () => {
   const f = fixture();
   f.state.labelExists = false;
-  await assert.rejects(f.sync(), /HTTP 404/);
-  assert.deepEqual(f.writes(), []);
+  await f.sync();
+  assert.deepEqual(f.labelsNow(), [LABEL]);
+  assert.ok(f.writes().some(call => call === "POST labels"));
 });
 
 test("a push racing with label removal restores the label", async () => {
@@ -251,35 +247,13 @@ test("label decisions are idempotent", () => {
   assert.equal(labelAction({ labels: [] }, false), "none");
 });
 
-test("workflow uses trusted default-branch code, minimal permissions and required events", () => {
-  const wf = readFileSync(new URL("../.github/workflows/maintainer-approval-label.yml", import.meta.url), "utf8");
-  assert.match(wf, /pull_request:\n\s+types: \[opened, edited, synchronize, reopened, ready_for_review, unlabeled\]/);
-  assert.match(wf, /github\.event\.action != 'unlabeled' \|\|\s+github\.event\.label\.name == 'needs-maintainer-approval'/);
-  assert.match(wf, /pull_request_review:\n\s+types: \[submitted, dismissed\]/);
-  assert.doesNotMatch(wf, /^  push:/m);
-  assert.match(wf, /^  schedule:\n    - cron: /m);
-  assert.match(wf, /^  workflow_dispatch:/m);
-  assert.doesNotMatch(wf, /^\s*pull_request_target\s*:/m);
-  assert.match(wf, /ref: [^\n]*github\.event\.repository\.default_branch/);
-  assert.match(wf, /persist-credentials: false/);
-  assert.equal((wf.match(/actions\/checkout@/g) || []).length, 1);
-  assert.match(wf, /permissions:\n\s+contents: read\n\s+pull-requests: write\n/);
-  assert.doesNotMatch(wf, /contents: write|issues: write|actions: write|secrets\./);
-  assert.match(wf, /cancel-in-progress: false/);
-  // Before the introducing pull request merges, the default branch lacks the script.
-  assert.match(wf, /if \[ ! -f tools\/maintainer-approval-label\.mjs \]; then/);
-});
-
-test("all maintainer rule documents describe the label consistently", () => {
-  for (const doc of ["AGENTS.md", "CONTRIBUTING.md", "docs/ci.md", "docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md"]) {
-    const text = readFileSync(new URL("../" + doc, import.meta.url), "utf8");
-    const line = text.split("\n").find((l) => l.includes("**Maintainer approval label.**"));
-    assert.ok(line, doc);
-    assert.match(line, /needs-maintainer-approval/);
-    assert.match(line, /removes the label automatically/);
-    assert.match(line, /any new push puts the label back/);
-    assert.match(line, /Agents never remove the label by hand/);
-  }
+test("main workflow runs contributor approval beside conflict scanning", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  const approval = workflow.split("\n  contributor-approval-label:\n")[1].split("\n  notify-green:\n")[0];
+  assert.match(approval, /needs: \[plan, ci-admission, security, game-performance, watchdog\]/);
+  assert.match(approval, /github.event_name == 'push'/);
+  assert.doesNotMatch(approval, /needs: \[[^\]]*check-pr-conflicts/);
+  assert.match(workflow.split("\n  notify-green:\n")[1], /check-pr-conflicts, contributor-approval-label/);
 });
 
 test("the human Lifecycle-Owner of an App PR cannot clear the label", async () => {

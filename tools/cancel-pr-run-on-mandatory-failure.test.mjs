@@ -663,7 +663,7 @@ test("issue write permission is limited to authorized CI and label jobs", () => 
     assert.match(called.split("\njobs:\n")[0], /^  issues: write$/m, file);
   }
   assert.match(job("check-pr-conflicts"), /^    permissions:\n      contents: read\n      # Convert confirmed conflicting PRs to draft\. Only this job needs PR write\.\n      pull-requests: write\n      issues: write$/m);
-  assert.equal((workflow.match(/issues: write/g) || []).length, 6);
+  assert.equal((workflow.match(/issues: write/g) || []).length, 7);
   assert.equal((workflow.match(/pull-requests: write/g) || []).length, 1);
 });
 
