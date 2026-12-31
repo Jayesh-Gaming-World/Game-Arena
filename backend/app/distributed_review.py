@@ -11,10 +11,12 @@ CI outcome, or owner is trusted.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import base64
 import hashlib
 import json
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -340,7 +342,101 @@ def _notice_for(mode: str) -> str:
 
 def _is_rule_file(path: str) -> bool:
     clean = path.strip()
-    return clean in RULE_FILES or any(clean.startswith(prefix) for prefix in RULE_FILE_PREFIXES)
+    return clean in RULE_FILES or clean in ALWAYS_APPROVE or any(clean.startswith(prefix) for prefix in RULE_FILE_PREFIXES)
+
+
+ALWAYS_APPROVE = frozenset((
+    ".github/CODEOWNERS",
+    "CODEOWNERS",
+    "docs/CODEOWNERS",
+    "tools/check_pr_rules.mjs",
+    "tools/maintainer_approvers.mjs",
+    "tools/maintainer-approvers.json",
+    "tools/review_verdict.mjs",
+    "tools/pr-owner-labels.mjs",
+    "tools/maintainer-approval-label.mjs",
+    "backend/app/distributed_review.py",
+    "backend/app/maintainer_merge.py",
+    "backend/app/maintainer_ci.py",
+    ".github/workflows/enforce-rules.yml",
+    ".github/workflows/enforce-rules-review.yml",
+    ".github/workflows/lobby-smoke.yml",
+))
+INSTRUCTION_FILES = frozenset((
+    "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/ci.md",
+    "docs/pr-lifecycle-claims.md", "docs/review-knowledge.md", "docs/feedback-mcp.md",
+))
+INSTRUCTION_TYPOS = {
+    "teh": "the", "recieve": "receive", "seperate": "separate",
+    "occured": "occurred", "accomodate": "accommodate", "documemtation": "documentation",
+}
+
+
+def _is_instruction(path: str) -> bool:
+    return path in INSTRUCTION_FILES or path.startswith("docs/agents/")
+
+
+def _safe_instruction_edit(entry: dict, before: str, after: str) -> bool:
+    # Keep in sync with tools/check_pr_rules.mjs. Only exact conventional
+    # typo corrections in plain prose qualify. Unknown edits need approval.
+    if not isinstance(before, str) or not isinstance(after, str):
+        return False
+    html_screen = re.sub(r'^<a id="[A-Za-z0-9_-]+"></a>$', "", before + "\n" + after, flags=re.I | re.M)
+    if (entry.get("status") != "modified" or entry.get("previous_filename")
+            or not _is_instruction(entry.get("filename", ""))
+            or not isinstance(before, str) or not isinstance(after, str)
+            or len(before) > 262144 or len(after) > 262144 or before == after
+            or re.search(r"[\r\x00\uFFFD]", before + after)
+            or re.search(r"<!--|</?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)", html_screen, re.I)):
+        return False
+    old, new = before.split("\n"), after.split("\n")
+    if len(old) != len(new):
+        return False
+    fence, changed = None, False
+    for line, replacement in zip(old, new):
+        match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if match:
+            marker = match[1]
+            if not fence:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence) and line.strip() == marker:
+                fence = None
+        if line == replacement:
+            continue
+        if (fence or match or not re.fullmatch(r"[A-Za-z][A-Za-z ,.!?'’-]*", line)
+                or not re.fullmatch(r"[A-Za-z][A-Za-z ,.!?'’-]*", replacement)):
+            return False
+        a, b = re.findall(r"[A-Za-z]+|[^A-Za-z]+", line), re.findall(r"[A-Za-z]+|[^A-Za-z]+", replacement)
+        if len(a) != len(b) or any(x != y and INSTRUCTION_TYPOS.get(x) != y for x, y in zip(a, b)):
+            return False
+        changed = True
+    return changed
+
+
+def _instruction_content(path: str, sha: str) -> str:
+    data = _github_get("/contents/" + quote(path, safe="/"), {"ref": sha})
+    if (not isinstance(data, dict) or data.get("type") != "file" or data.get("encoding") != "base64"
+            or type(data.get("size")) is not int or not 0 <= data["size"] <= 262144
+            or not isinstance(data.get("content"), str)):
+        raise ValueError("Invalid instruction content")
+    encoded = "".join(data["content"].split())
+    raw = base64.b64decode(encoded, validate=True)
+    if len(raw) != data["size"] or base64.b64encode(raw).decode("ascii") != encoded:
+        raise ValueError("Invalid instruction content")
+    return raw.decode("utf-8", errors="strict")
+
+
+def _safe_instruction_at_head(entry: dict, binding: dict, base_sha: str) -> bool:
+    if (entry.get("status") != "modified" or entry.get("previous_filename")
+            or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+            or not re.fullmatch(r"[0-9a-f]{40}", binding["head_sha"])):
+        return False
+    try:
+        path = entry["filename"]
+        return _safe_instruction_edit(entry, _instruction_content(path, base_sha),
+                                      _instruction_content(path, binding["head_sha"]))
+    except (DistributedReviewError, ValueError, UnicodeError):
+        return False
 
 
 def _reserve_lookup(identity, *, role_args=None) -> None:
@@ -591,8 +687,6 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
             touched_rule = True
     if not touched_rule:
         return False
-    if reviews is None:
-        raise DistributedReviewError("Rule-file PR requires verified human maintainer approval on exact head.")
     owners = {
         row["github_login_lower"]: row["mcp_github_user_id"]
         for row in connection.execute(
@@ -601,6 +695,35 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
     }
     if binding["owner_login"] not in owners:
         raise DistributedReviewError("Protected rule files require an active authorized maintainer author.")
+    direct_maintainer = (
+        binding["author_type"] == "User" and binding["author_login"] == binding["owner_login"]
+        and (owners[binding["owner_login"]] is None or
+             str(owners[binding["owner_login"]]) == binding["author_github_user_id"])
+    )
+    sensitive = False
+    instructions = []
+    for entry in files:
+        paths = [entry["filename"]]
+        if isinstance(entry.get("previous_filename"), str):
+            paths.append(entry["previous_filename"])
+        for path in paths:
+            if path in ALWAYS_APPROVE:
+                sensitive = True
+            elif _is_rule_file(path) and _is_instruction(path):
+                instructions.append(entry)
+    if direct_maintainer and not sensitive and not instructions:
+        return True
+    if direct_maintainer and not sensitive and 0 < len(instructions) <= 8:
+        raw = _fetch_pr(binding["pr_number"])
+        try:
+            base_sha = raw["base"]["sha"]
+            same_head = raw["head"]["sha"] == binding["head_sha"]
+        except (KeyError, TypeError):
+            base_sha, same_head = "", False
+        if same_head and all(_safe_instruction_at_head(entry, binding, base_sha) for entry in instructions):
+            return True
+    if reviews is None:
+        raise DistributedReviewError("Rule-file PR requires verified human maintainer approval on exact head.")
     excluded_ids = {str(value) for value in (
         binding["author_github_user_id"], owners[binding["owner_login"]]
     ) if value is not None}

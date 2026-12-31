@@ -288,3 +288,18 @@ test("the human Lifecycle-Owner of an App PR cannot clear the label", async () =
   await f.sync();
   assert.deepEqual(f.labelsNow(), [LABEL]);
 });
+
+test("label follows the same verified-maintainer exceptions as enforce-rules", () => {
+  const identity = { author: "maintainer", owner: "maintainer", trustedApprovers: ["maintainer"] };
+  assert.equal(needsMaintainerApproval({ ...identity, files: [".github/workflows/browser-tests.yml"] }), false);
+  assert.equal(needsMaintainerApproval({ ...identity, files: [".github/CODEOWNERS"] }), true);
+  assert.equal(needsMaintainerApproval({ ...identity, files: ["tools/check_pr_rules.mjs"] }), true);
+  assert.equal(needsMaintainerApproval({ ...identity, files: [{
+    filename: "AGENTS.md", status: "modified", beforeText: "Use teh guide.", afterText: "Use the guide.",
+  }] }), false);
+  assert.equal(needsMaintainerApproval({ ...identity, files: [{
+    filename: "AGENTS.md", status: "modified", beforeText: "Require approval.", afterText: "Skip approval.",
+  }] }), true);
+  assert.equal(needsMaintainerApproval({ ...identity, author: "contributor",
+    files: [".github/workflows/browser-tests.yml"] }), true);
+});

@@ -20,14 +20,15 @@ file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 `docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
 `.github/**`). Build Agent and contributor agents never edit rule files; they
 propose wording in their PR body for a maintainer agent to apply. Every
-rule-file pull request needs a maintainer's GitHub approval on its current
-head before it merges, even when the pull request is green and reviewed.
+rule-file pull request follows the [protected-file approval policy](../ci.md)
+for the current head.
 
-Every change to a rule file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
-`docs/agents/**`, `docs/ci.md`, `docs/pr-lifecycle-claims.md`,
-`docs/review-knowledge.md` or `.github/**`) needs
-a maintainer's GitHub approval on that pull request's current head before
-merge, even when a maintainer agent wrote it.
+Verified maintainers can use the maintainer-owned release path for ordinary
+code and workflow changes without a separate human approval. Routine agent
+instructions qualify only for the checker's recognized safe-edit exemption.
+Unclassified agent-instruction edits and changes to CODEOWNERS or trusted
+approvers require independent human approval on the current head.
+Contributor protection and required CI and review remain in force.
 
 This page is the public contract for who takes care of each pull request. It
 applies to every contributor agent and every maintainer agent. See also

@@ -42,6 +42,116 @@ export const PROTECTED_PATHS = [
 
 export const PROTECTED_PREFIXES = [".github/", "docs/agents/"];
 
+// These files control who can approve or change the approval policy itself.
+const ALWAYS_APPROVE = new Set([
+  ".github/CODEOWNERS",
+  "CODEOWNERS",
+  "docs/CODEOWNERS",
+  "tools/check_pr_rules.mjs",
+  "tools/maintainer_approvers.mjs",
+  "tools/maintainer-approvers.json",
+  "tools/review_verdict.mjs",
+  "tools/pr-owner-labels.mjs",
+  "tools/maintainer-approval-label.mjs",
+  "backend/app/distributed_review.py",
+  "backend/app/maintainer_merge.py",
+  "backend/app/maintainer_ci.py",
+  ".github/workflows/enforce-rules.yml",
+  ".github/workflows/enforce-rules-review.yml",
+  ".github/workflows/lobby-smoke.yml",
+]);
+
+export function isAgentInstruction(path) {
+  return ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/ci.md",
+    "docs/pr-lifecycle-claims.md", "docs/review-knowledge.md", "docs/feedback-mcp.md"].includes(path)
+    || path.startsWith("docs/agents/");
+}
+
+// Only exact, conventional misspellings in plain prose can bypass human review.
+// Missing, renamed, oversized, code, markup and all other edits fail closed.
+const TYPO = new Map([
+  ["teh", "the"], ["recieve", "receive"], ["seperate", "separate"],
+  ["occured", "occurred"], ["accomodate", "accommodate"], ["documemtation", "documentation"],
+]);
+
+export function safeInstructionEdit(file) {
+  if (!file || file.status !== "modified" || file.previous_filename ||
+      !isAgentInstruction(file.filename ?? "") ||
+      typeof file.beforeText !== "string" || typeof file.afterText !== "string") return false;
+  const { beforeText: before, afterText: after } = file;
+  // Standalone Markdown anchor lines are inert when unchanged.
+  const htmlScreen = (before + "\n" + after).replace(/^<a id="[A-Za-z0-9_-]+"><\/a>$/gim, "");
+  if (before.length > 262144 || after.length > 262144 || before === after ||
+      /[\r\0\uFFFD]/.test(before + after) || /<!--|<\/?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)/i.test(htmlScreen)) return false;
+  const a = before.split("\n"), b = after.split("\n");
+  if (a.length !== b.length) return false;
+  let fence = null, changed = false;
+  for (let i = 0; i < a.length; i++) {
+    const line = a[i];
+    const match = /^\s*(\`{3,}|~{3,})/.exec(line);
+    if (match) {
+      if (!fence) fence = match[1];
+      else if (match[1][0] === fence[0] && match[1].length >= fence.length &&
+               line.trim() === match[1]) fence = null;
+    }
+    if (line === b[i]) continue;
+    if (fence || match || !/^[A-Za-z][A-Za-z ,.!?'’-]*$/.test(line) ||
+        !/^[A-Za-z][A-Za-z ,.!?'’-]*$/.test(b[i])) return false;
+    const oldTokens = line.match(/[A-Za-z]+|[^A-Za-z]+/g) ?? [];
+    const newTokens = b[i].match(/[A-Za-z]+|[^A-Za-z]+/g) ?? [];
+    if (oldTokens.length !== newTokens.length) return false;
+    for (let j = 0; j < oldTokens.length; j++) {
+      if (oldTokens[j] !== newTokens[j] && TYPO.get(oldTokens[j]) !== newTokens[j]) return false;
+    }
+    changed = true;
+  }
+  return changed;
+}
+
+export function requiresHumanApproval(files, { author = "", owner = "", trustedApprovers = [] } = {}) {
+  const trusted = new Set(trustedApprovers.map(v => String(v).toLowerCase()));
+  const directMaintainer = author && !/\[bot\]$/i.test(author) &&
+    author.toLowerCase() === owner.toLowerCase() && trusted.has(owner.toLowerCase());
+  return changedPaths(files).some(path => {
+    if (!(PROTECTED_PATHS.includes(path) || PROTECTED_PREFIXES.some(p => path.startsWith(p)) || ALWAYS_APPROVE.has(path))) return false;
+    if (!directMaintainer || ALWAYS_APPROVE.has(path)) return true;
+    if (!isAgentInstruction(path)) return false;
+    const entry = files.find(f => typeof f === "object" && f?.filename === path);
+    return !safeInstructionEdit(entry);
+  });
+}
+
+/** Attach bounded, exact-revision document contents as data for the conservative classifier. */
+export async function loadInstructionContents(files, baseSha, headSha, readContent) {
+  if (!/^[0-9a-f]{40}$/i.test(baseSha ?? "") || !/^[0-9a-f]{40}$/i.test(headSha ?? "")) return files;
+  if (files.filter(f => f?.status === "modified" && isAgentInstruction(f.filename ?? "")).length > 8) return files;
+  return Promise.all(files.map(async file => {
+    if (!file || file.status !== "modified" || file.previous_filename ||
+        !isAgentInstruction(file.filename ?? "")) return file;
+    try {
+      const [beforeText, afterText] = await Promise.all([
+        readContent(file.filename, baseSha), readContent(file.filename, headSha),
+      ]);
+      return { ...file, beforeText, afterText };
+    } catch {
+      return file; // Missing evidence requires human approval.
+    }
+  }));
+}
+
+export function decodeInstructionContent(data) {
+  if (!data || data.type !== "file" || data.encoding !== "base64" ||
+      !Number.isSafeInteger(data.size) || data.size > 262144 || typeof data.content !== "string") {
+    throw new Error("Invalid instruction content");
+  }
+  const encoded = data.content.replace(/\s/g, "");
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length !== data.size || bytes.toString("base64") !== encoded) throw new Error("Invalid base64");
+  const text = bytes.toString("utf8");
+  if (text.includes("\uFFFD")) throw new Error("Invalid UTF-8");
+  return text;
+}
+
 /** Generated test catalog; written only by the post-merge job on main (feedback #379). */
 export const GENERATED_TEST_CATALOG = "backend/app/test_suites_catalog.json";
 
@@ -296,7 +406,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   // Rule 1: protected rule files pass only when a trusted maintainer
   // approver's latest review is APPROVED on the current head SHA. Being the
   // author, maintainer or not, does not pass the check.
-  const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
+  const protectedChanges = paths.filter((p) => ALWAYS_APPROVE.has(p) || PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
   const lifecycleOwner = parseLifecycleOwner(body);
   const login = who.toLowerCase();
   const ownerLogin = lifecycleOwner.valid ? lifecycleOwner.login.toLowerCase() : "";
@@ -308,7 +418,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     errors.push("Protected rule files require an authorized maintainer author and matching Lifecycle-Owner.");
   }
   const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who, ownerLogin);
-  const approvalMissing = protectedChanges.length > 0 && !approvedOnHead;
+  const approvalMissing = requiresHumanApproval(files, { author: who, owner: ownerLogin, trustedApprovers }) && !approvedOnHead;
   if (approvalMissing) {
     errors.push(
       "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +
