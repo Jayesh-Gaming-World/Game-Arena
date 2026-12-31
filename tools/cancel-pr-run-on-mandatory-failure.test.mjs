@@ -644,7 +644,7 @@ test("no comment is posted outside cancellation events or when no run was cancel
   });
 });
 
-test("comment write permission is limited to the mandatory jobs, the planner and called workflows", () => {
+test("comment write permission is limited to authorized CI, browser and owner label jobs", () => {
   const defaults = workflow.slice(workflow.indexOf("\npermissions:\n"), workflow.indexOf("\njobs:\n"));
   assert.match(defaults, /^  issues: read$/m);
   assert.match(defaults, /^  pull-requests: read$/m);
@@ -662,8 +662,11 @@ test("comment write permission is limited to the mandatory jobs, the planner and
     const called = readFileSync(new URL(".github/workflows/" + file, root), "utf8");
     assert.match(called.split("\njobs:\n")[0], /^  issues: write$/m, file);
   }
-  assert.equal((workflow.match(/issues: write/g) || []).length, 5);
-  assert.doesNotMatch(workflow, /pull-requests: write/);
+  const ownerLabels = job("post-merge-owner-labels");
+  assert.match(ownerLabels, /^    if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(ownerLabels, /^    permissions:\n      contents: read\n      pull-requests: write\n      issues: write$/m);
+  assert.equal((workflow.match(/issues: write/g) || []).length, 6);
+  assert.equal((workflow.match(/pull-requests: write/g) || []).length, 1);
 });
 
 test("the worker cancels nothing when the completed mandatory job did not conclude failure", async () => {

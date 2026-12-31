@@ -1,4 +1,6 @@
 name: Lobby startup
+# Keep the workflow identity used by merge verification. Name main runs in the Actions list.
+run-name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'GameArena Workflow' || '' }}
 on:
   push:
     branches: [main, backend-test-isolation]
@@ -800,6 +802,45 @@ jobs:
           echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
           exit 1
 
+  # These jobs previously ran in separate workflows on main. Keep their
+  # failures visible without making them part of the main CI success gate.
+  post-merge-owner-labels:
+    name: post-merge-owner-labels
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    continue-on-error: true
+    concurrency:
+      group: pr-owner-labels
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check out the default branch only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reconcile owner labels and notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/pr-owner-labels.mjs
+
+  post-merge-test-catalog:
+    name: post-merge-test-catalog
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-catalog-post-merge.yml
+    secrets:
+      CATALOG_APP_ID: ${{ secrets.CATALOG_APP_ID }}
+      CATALOG_APP_PRIVATE_KEY: ${{ secrets.CATALOG_APP_PRIVATE_KEY }}
+
   # Feedback #371: production monitoring stays on every push to main.
   # Vercel deploys the pushed commit; the alias check waits for that deploy.
   # This job tests the deployed site and builds nothing.
@@ -852,8 +893,8 @@ jobs:
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
 
-  # All-green callback (feedback #313, Action 2). Runs once, after every other
-  # job in this workflow has finished, and only for a ready (non-draft) pull request
+  # All-green callback (feedback #313, Action 2). Runs once, after the PR CI
+  # jobs finish, and only for a ready (non-draft) pull request
   # whose run had no failure and no cancellation. It tells grok-bot the whole
   # Lobby startup run passed, so grok-bot can ask the Contributor Agent to mark the
   # pull request ready for review. Browser suites are not part of this run

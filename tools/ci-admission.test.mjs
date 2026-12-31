@@ -71,7 +71,10 @@ test("only Lobby startup runs on pull requests; multiplayer and preview are call
   for (const name of ["lobby", "browser", "multiplayer", "preview", "manual-browser-build"]) {
     assert.equal(lobby.jobs[name], undefined, name + " no longer runs in Lobby startup");
   }
-  assert.doesNotMatch(lobbyText, /uses: \.\/\.github\/workflows\//);
+  assert.deepEqual(
+    Object.values(lobby.jobs).map((job) => job.uses).filter(Boolean),
+    ["./.github/workflows/test-catalog-post-merge.yml"],
+  );
   assert.equal(browsers.jobs.multiplayer.uses, "./.github/workflows/multiplayer-browser.yml");
   assert.equal(browsers.jobs.preview.uses, "./.github/workflows/isolated-preview.yml");
   assert.ok(!existsSync(new URL(".github/workflows/priority-lane.yml", root)));
@@ -127,12 +130,32 @@ test("ready and non-admission label events neither start jobs nor cancel running
     assert.deepEqual(selected(prEvent(321, "edited", labels, true)), [], "edited on a draft");
   }
   const main = { event_name: "push", ref: "refs/heads/main", run_id: 600, repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
-  assert.deepEqual(selected(main), ["plan", "ci-admission", "security-prepare", "security-backend", "security-node", "security", "game-performance", "watchdog", "production-alias"]);
+  assert.deepEqual(selected(main).sort(), ["plan", "ci-admission", "security-prepare", "security-backend", "security-node", "security", "game-performance", "watchdog", "production-alias", "post-merge-owner-labels", "post-merge-test-catalog"].sort());
   const manual = { ...main, event_name: "workflow_dispatch" };
   assert.deepEqual(selected(manual), ["plan", "ci-admission", "security-prepare", "security-backend", "security-node", "security", "game-performance", "watchdog"]);
   for (const e of [main, manual]) {
     assert.equal(evaluate(lobby.concurrency.group, e), "lobby-run-600");
     assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], e), false);
+  }
+});
+
+test("main merges display one GameArena Workflow run with independent post-merge jobs", () => {
+  const main = { event_name: "push", ref: "refs/heads/main", repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
+  const labeler = lobby.jobs["post-merge-owner-labels"];
+  const catalog = lobby.jobs["post-merge-test-catalog"];
+  assert.equal(lobby.name, "Lobby startup");
+  assert.equal(evaluate(lobby["run-name"], main), "GameArena Workflow");
+  for (const job of [labeler, catalog]) {
+    assert.equal(job.needs, undefined);
+    assert.equal(evaluate(job.if, main), true);
+    for (const event of [
+      prEvent(321, "synchronize"),
+      { ...main, event_name: "workflow_dispatch" },
+      { ...main, ref: "refs/heads/backend-test-isolation" },
+    ]) {
+      assert.equal(evaluate(job.if, event), false);
+      assert.notEqual(evaluate(lobby["run-name"], event), "GameArena Workflow");
+    }
   }
 });
 
@@ -224,7 +247,10 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
   assert.ok(checks.some((entry) => entry.check === "Agent Skillset UI"));
 
   // The initial phase starts plan and the four mandatory checks together.
-  const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);
+  const readyPr = prEvent(321, "synchronize");
+  const initialRoots = Object.entries(lobby.jobs)
+    .filter(([, job]) => !job.needs && evaluate(job.if, readyPr))
+    .map(([name]) => name);
   assert.deepEqual(initialRoots, ["plan", "enforce-rules", "security-prepare", "game-performance", "watchdog"]);
   for (const name of ["security-backend", "security-node"]) assert.deepEqual(lobby.jobs[name].needs, ["security-prepare", "ci-admission", "game-performance", "watchdog"]);
   assert.equal(lobby.jobs["security-backend"].strategy["max-parallel"], 2);
@@ -240,7 +266,7 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
 
   // Every Lobby startup job is one of the kept checks (feedback #371).
   const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
-  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "security-backend", "security-node", "security", "ci-admission", "production-alias", ...watchers, "notify-green"].sort());
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "security-backend", "security-node", "security", "ci-admission", "production-alias", ...watchers, "notify-green", "post-merge-owner-labels", "post-merge-test-catalog"].sort());
   assert.ok(initialRoots.length <= 5);
   assert.deepEqual(Object.keys(browsers.jobs), ["resolve-ref", "plan", "browser-build", "lobby", "browser", "multiplayer", "preview", "notify-browser-failure"]);
   assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);

@@ -519,8 +519,11 @@ Maintainer Agent and human contributors.
 almost every merge to `main` changed it and made the other open pull
 requests conflict (feedback #379). Now only the post-merge job owns it.
 
-- **Post-merge job.** `.github/workflows/test-catalog-post-merge.yml` runs on
-  every push to `main` and on manual dispatch. Runs share the concurrency
+- **Post-merge job.** On pushes to `main`, the Actions list shows **GameArena Workflow**
+  for `.github/workflows/lobby-smoke.yml`. That run includes separate owner-label and
+  test-catalog jobs alongside CI. The catalog job calls
+  `.github/workflows/test-catalog-post-merge.yml`, which also supports manual dispatch.
+  Runs share the concurrency
   group `test-catalog-main` and never cancel each other. The job checks out
   the latest `main`, runs the generator and commits
   `chore: regenerate test catalog [catalog-bot]` only when the file changed.

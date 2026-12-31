@@ -61,6 +61,19 @@ class MaintainerCiTests(TestCase):
         shard.update(name="security-backend", conclusion="skipped")
         self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
 
+    def test_post_merge_jobs_are_skipped_on_pull_requests(self):
+        post_merge_jobs = ("post-merge-owner-labels", "post-merge-test-catalog",
+                           "post-merge-test-catalog / regenerate-test-catalog")
+        self.add_run(12, LOBBY, FULL + SHARDS, post_merge_jobs)
+        self.add_run(13, LOBBY, ("enforce-rules",),
+                     tuple(name for name in FULL if name != "enforce-rules") + post_merge_jobs)
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 12)
+        for number in (12, 13):
+            job = self.jobs[number][-1]
+            for conclusion in ("success", "failure"):
+                with self.subTest(run=number, conclusion=conclusion), patch.dict(job, conclusion=conclusion):
+                    self.blocked()
+
     def test_missing_and_skipped_children_block_even_with_green_aggregate(self):
         jobs = self.jobs[10]
         for name in FULL + (SHARDS[0],):

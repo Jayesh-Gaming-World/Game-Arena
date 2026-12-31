@@ -60,15 +60,22 @@ test("security checks the generator on every run, independent of the Node test s
   assert.doesNotMatch(step, /if:/);
 });
 
-test("the post-merge workflow runs on pushes to main and dispatch, serialized, with the App token", () => {
+test("main and manual catalog jobs share serialized regeneration with the App token", () => {
   const doc = yaml.load(read(".github/workflows/test-catalog-post-merge.yml"));
   const on = doc.on ?? doc[true];
-  assert.deepEqual(on.push.branches, ["main"]);
-  assert.ok("workflow_dispatch" in on);
-  assert.equal(on.pull_request, undefined, "never runs on pull requests");
-  assert.equal(doc.concurrency.group, "test-catalog-main");
-  assert.equal(doc.concurrency["cancel-in-progress"], false);
-  const steps = doc.jobs["regenerate-test-catalog"].steps;
+  assert.deepEqual(Object.keys(on).sort(), ["workflow_call", "workflow_dispatch"]);
+  const caller = yaml.load(read(".github/workflows/lobby-smoke.yml")).jobs["post-merge-test-catalog"];
+  assert.equal(caller.uses, "./.github/workflows/test-catalog-post-merge.yml");
+  assert.deepEqual(Object.keys(on.workflow_call.secrets).sort(), ["CATALOG_APP_ID", "CATALOG_APP_PRIVATE_KEY"]);
+  assert.deepEqual(caller.secrets, Object.fromEntries(
+    Object.keys(on.workflow_call.secrets).map((name) => [name, "$" + "{{ secrets." + name + " }}"]),
+  ));
+  assert.deepEqual(caller.permissions, { contents: "read" });
+  const catalog = doc.jobs["regenerate-test-catalog"];
+  assert.equal(catalog.concurrency.group, "test-catalog-main");
+  assert.equal(catalog.concurrency["cancel-in-progress"], false);
+  assert.match(catalog["continue-on-error"], /github\.event_name == 'push'/);
+  const steps = catalog.steps;
   const token = steps.find((s) => s.uses === "actions/create-github-app-token@v1");
   assert.ok(token, "creates an App token");
   assert.equal(token.with["app-id"], "$" + "{{ secrets.CATALOG_APP_ID }}");
