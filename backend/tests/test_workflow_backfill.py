@@ -140,8 +140,8 @@ def _v2_report(conn, live, status, *, feedback_id=None, login=None, actor=None, 
           actor or live["owner_actor"], details))
 
 
-@pytest.mark.parametrize(("number", "reason"), [(441, "on_hold"), (443, "convert_to_draft")])
-def test_v2_open_work_waits_for_build_without_granting_claims(number, reason):
+def test_v2_open_work_waits_for_build_without_granting_claims():
+    number, reason = 441, "on_hold"
     live = _v2_binding(number)
     with db.get_connection() as conn:
         now = pr_lifecycle._lock(conn)
@@ -232,14 +232,14 @@ def test_v2_fixed_report_linking_a_different_pr_does_not_queue_validation():
 
 
 def test_v2_respects_an_existing_worker_and_fencing_generation():
-    live = _v2_binding(443)
+    live = _v2_binding(441)
     with db.get_connection() as conn:
         now = pr_lifecycle._lock(conn)
         _v2_report(conn, live, "in_progress")
         claim = conn.execute("""
             INSERT INTO pr_lifecycle_jobs(pr_number,job_type,feedback_id,owner_login,actor,head_sha,eligible_at,
                                           generation,worker_id,invocation_id,lease_expires_at)
-            VALUES (443,'address_ci_failures',%s,%s,%s,%s,now(),7,'local-primary','existing',
+            VALUES (441,'address_ci_failures',%s,%s,%s,%s,now(),7,'local-primary','existing',
                     now()+interval '5 minutes') RETURNING *
         """, (live["feedback_id"], live["owner_login"], live["owner_actor"], live["head_sha"])).fetchone()
         migration.backfill_v2(conn, live, now)
@@ -275,6 +275,8 @@ def test_v2_full_import_via_recovery_and_discovery(monkeypatch):
             if number == 372:
                 _v2_report(conn, live, "closed")
                 _v2_report(conn, live, "fixed", feedback_id=364)
+            elif number == 443:
+                _v2_report(conn, live, "in_progress")
             elif number == 412:
                 _v2_report(conn, live, "fixed", login="vsundramurthy", actor="chatgpt")
             else:
@@ -294,17 +296,17 @@ def test_v2_full_import_via_recovery_and_discovery(monkeypatch):
         assert not conn.execute("SELECT 1 FROM pr_workflow_hints").fetchone()
         assert not conn.execute("SELECT 1 FROM pr_lifecycle_jobs").fetchone()
         assert conn.execute("SELECT * FROM private_feedback ORDER BY id").fetchall() == reports
-        assert conn.execute("SELECT count(*) AS n FROM dev_lifecycle_log WHERE action LIKE 'backfill_github_%'").fetchone()["n"] == 127
+        assert conn.execute("SELECT count(*) AS n FROM dev_lifecycle_log WHERE action LIKE 'backfill_github_%'").fetchone()["n"] == 128
         states = conn.execute("SELECT state,count(*) AS n FROM pr_workflow GROUP BY state").fetchall()
-        assert {r["state"]: r["n"] for r in states} == {"validation_requested": 12, "change_requested": 10}
+        assert {r["state"]: r["n"] for r in states} == {"validation_requested": 13, "change_requested": 9}
     rows = {r["pr_number"]: r for r in monitor.dashboard("validation_requested", 50, 0)["rows"]}
     assert rows[372]["reason"] == "feedback_mismatch" and rows[372]["feedback_id"] == 364
     assert rows[412]["reason"] == "fixer_mismatch"
     actor = ("vsundramurthy", "chatgpt", "maintainer")
     assert pr_workflow._refresh(412, actor)["state"] == "validation_blocked"
     changes = pr_workflow._discover("change", actor, 50)["jobs"]
-    assert {r["pr_number"] for r in changes} == {424, 426, 427, 429, 431, 443}
-    assert len(pr_workflow._discover("validation", actor, 50)["jobs"]) == 12
+    assert {r["pr_number"] for r in changes} == {424, 426, 427, 429, 431}
+    assert len(pr_workflow._discover("validation", actor, 50)["jobs"]) == 13
     with db.get_connection() as conn:
         row = pr_workflow._get(conn, 441)
         assert pr_workflow._sync(conn, _v2_binding(441), row, pr_lifecycle._lock(conn), actor)["reason"] == "on_hold"

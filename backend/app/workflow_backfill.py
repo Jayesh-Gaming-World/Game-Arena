@@ -386,11 +386,12 @@ V2 = {
         ("2026-12-31T11:01:47Z", "opened_draft", "vsundramurthy", None, None),
     )),
     443: Observed(436, "0deb9bbf28e18b76705d2bac08bf4873094db333",
-                  None, "ready", "vsundramurthy", "chatgpt",
+                  "e46ef4ce0d0250cb615f473df0ff6021e3793ec1", "merged", "vsundramurthy", "chatgpt",
                   "vsundramurthy", "User", "1459567", (
         ("2026-12-31T11:24:11Z", "opened_draft", "vsundramurthy", None, None),
         ("2026-12-31T11:26:17Z", "ready_for_review", "vsundramurthy", None, None),
         ("2026-12-31T11:26:17Z", "review_requested", "vsundramurthy", None, "jayeshVenkat"),
+        ("2026-12-31T11:36:49Z", "merged", "vsundramurthy", "e46ef4ce0d0250cb615f473df0ff6021e3793ec1", None),
     )),
 }
 
@@ -468,7 +469,11 @@ def backfill_v2(conn, live, now):
         return None
     fid, reason = HISTORY_ONLY.get(n, (s.feedback_id, None))
     report = jobs._feedback_row(conn, fid)
-    if not report or (s.merge_sha and (report["status"] != "fixed" or not _linked(conn, fid, n))):
+    # #443 merged during this import. Normal post-merge validation includes
+    # marking its still-in-progress report fixed under the verification claim.
+    fresh_merge = n == 443 and report and report["status"] == "in_progress"
+    if not report or (s.merge_sha and not fresh_merge and
+                      (report["status"] != "fixed" or not _linked(conn, fid, n))):
         return None
     owner = (s.owner_login, s.owner_actor)
     if n == 372:
@@ -481,7 +486,7 @@ def backfill_v2(conn, live, now):
     elif n in V1:
         if not _feedback_status(conn, live):
             return None
-    elif (report["status"] != ("fixed" if s.merge_sha else "in_progress")
+    elif (report["status"] != ("fixed" if s.merge_sha and not fresh_merge else "in_progress")
           or (report["fixer"] or "").casefold() != s.owner_login + " (github)"
           or report["fixer_actor"] != s.owner_actor):
         return None
