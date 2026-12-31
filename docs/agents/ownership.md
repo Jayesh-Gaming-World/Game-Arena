@@ -116,9 +116,10 @@ tests the security job runs, and the Node tests locally.
 ## Build Agents own pull requests
 
 The assignments below describe the usual owner. A contributor can claim
-only its own Draft or Fix work. A maintainer can take over eligible work for
-any owner after release or expiry and cooldown, subject to live verification
-and existing branch access. Follow [Build ownership and history](../pr-lifecycle-claims.md#build-ownership-and-history).
+only its own Draft or Fix work. An eligible maintainer with verified branch
+access can make the first claim on another owner’s due, never-claimed
+`change_requested` job. Fresh `draft_requested` work stays with its owner.
+Respect holds. For previously claimed work, verify release or expiry and cooldown. Follow [Build ownership and history](../pr-lifecycle-claims.md#build-ownership-and-history).
 A queue handoff changes the executor and feedback fixer while keeping the
 verified author and PR header. Never edit the header to obtain access.
 

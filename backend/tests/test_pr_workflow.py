@@ -61,6 +61,70 @@ def log():
     return flow.dispatch("list_dev_lifecycle_log", dict(pr_number=PR, actor="chatgpt"), OWNER)["events"]
 
 
+def test_first_repair_claim_is_exclusive_across_maintainer_actors(live, clock, monkeypatch):
+    # GitHub still shows a conflicting Draft. Nobody has claimed its repair.
+    live["mergeable"] = False
+    assert live["state"] == "draft" and sync()["state"] == "change_requested"
+    original = state()
+    assert original["generation"] is original["lease_expires_at"] is None
+    with db.get_connection() as conn:
+        assert not jobs._get(conn, PR, jobs.READY)
+
+    # Sharing the GitHub login does not give a contributor another actor's work.
+    with pytest.raises(jobs.LifecycleError, match="Contributor"):
+        claim(live, jobs.READY, AUTHOR, actor="grok-bot")
+    monkeypatch.setattr(flow, "is_mcp_owner", lambda who, **kw: who in (AUTHOR, OWNER))
+    monkeypatch.setattr(jobs, "is_mcp_owner", flow.is_mcp_owner)
+    live["can_push"] = False
+    with pytest.raises(jobs.LifecycleError, match="branch access"):
+        claim(live, jobs.READY, AUTHOR, actor="claude")
+    assert state() == original
+    with db.get_connection() as conn:
+        assert jobs._feedback(conn, live["feedback_id"], AUTHOR.login, "chatgpt") == "in_progress"
+        assert not jobs._get(conn, PR, jobs.READY)
+
+    # Both contenders read the same unclaimed revision before either can commit.
+    live["can_push"] = True
+    clock[0] += timedelta(seconds=1)
+    barrier = Barrier(2)
+
+    def observe(number, stage, login):
+        assert (number, stage, login) == (PR, "change", AUTHOR.login)
+        barrier.wait(timeout=5)
+        return live.copy()
+
+    workers = {"grok-bot": "local-primary", "claude": "cloud-standby"}
+
+    def compete(actor):
+        return claim(live, jobs.READY, AUTHOR, actor=actor, worker_id=workers[actor], run=f"repair-{actor}")
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as pool:
+        patch.setattr(flow, "_observe", observe)
+        results = list(pool.map(compete, workers))
+    winner, = [r for r in results if isinstance(r, dict)]
+    denial, = [r for r in results if isinstance(r, str)]
+    assert denial in ("busy", "workflow_changed")
+    actor = winner["actor"]
+    current = state()
+    assert current["state"] == "change_in_progress"
+    assert (current["owner_login"], current["owner_actor"]) == (AUTHOR.login, "chatgpt")
+    assert current["fixer_login"] == current["github_login"] == AUTHOR.login
+    assert current["fixer_actor"] == current["actor"] == actor
+    assert current["worker_id"] == winner["worker_id"] == workers[actor]
+    assert current["generation"] == winner["generation"] == 1
+    assert current["lease_expires_at"] == clock[0] + timedelta(minutes=5)
+    with db.get_connection() as conn:
+        assert jobs._feedback(conn, live["feedback_id"], AUTHOR.login, actor) == "in_progress"
+        active, = conn.execute("""
+            SELECT * FROM pr_lifecycle_jobs WHERE pr_number=%s AND lease_expires_at>%s
+        """, (PR, clock[0])).fetchall()
+        assert active["job_type"] == jobs.READY and active["lease_expires_at"] == current["lease_expires_at"]
+        assert all(active[k] == winner[k] for k in ("worker_id", "actor", "generation", "invocation_id", "head_sha"))
+    events = log()
+    assert [e["actor"] for e in events if e["action"] == "fixer_changed"] == [actor]
+    assert [e["actor"] for e in events if e["action"] in ("claimed", "takeover")] == [actor]
+
+
 def test_concurrent_renew_expire_and_handoff_preserves_attempts(live, clock):
     barrier = Barrier(2)
 
@@ -401,3 +465,17 @@ def test_ready_change_claim_converts_before_fix_and_requests_review(live, new_he
     assert state()["state"] == "review_requested"
     assert state()["head_sha"] == live["head_sha"]
     assert sync()["state"] == "review_requested"
+
+
+def test_first_repair_claim_cannot_take_untracked_fresh_draft(live):
+    assert state() is None
+    assert claim(live, jobs.READY, OWNER, actor="grok-bot") == "draft_requested"
+    assert state() is None
+    with db.get_connection() as conn:
+        assert not jobs._get(conn, PR, jobs.READY)
+        assert jobs._feedback(conn, live["feedback_id"], AUTHOR.login, "chatgpt") == "in_progress"
+    assert sync()["state"] == "draft_requested"
+    assert claim(live, jobs.READY, OWNER, actor="claude") == "draft_requested"
+    with pytest.raises(jobs.LifecycleError, match="abandoned work"):
+        claim(live, jobs.DRAFT, OWNER, actor="claude")
+    assert claim(live, jobs.DRAFT)["generation"] == 1
