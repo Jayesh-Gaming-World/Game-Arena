@@ -367,19 +367,37 @@ def _refresh(number, performer):
 
 
 def _discover(stage, performer, limit):
-    """Process a bounded batch of webhook deliveries and overdue retries before listing."""
+    """Drain one due hint per request. A failed or interrupted read is retried after three minutes."""
     maintainer = performer[2] == "maintainer"
     if not maintainer and stage in ("review", "merge"):
         raise LifecycleError("Maintainers only.")
-    _reconcile_due(performer, limit=min(3, limit))
     with get_connection() as conn:
         now = jobs._lock(conn)
+        for row in conn.execute("SELECT * FROM pr_workflow WHERE lease_expires_at<=%s LIMIT 200", (now,)).fetchall():
+            _expire(conn, row, now)
+        hint_row = None
+        if maintainer:
+            hint_row = conn.execute("""
+                UPDATE pr_workflow_hints SET due_at=%s WHERE pr_number=(
+                    SELECT pr_number FROM pr_workflow_hints WHERE due_at<=%s ORDER BY due_at LIMIT 1)
+                RETURNING pr_number,due_at
+            """, (now + RETRY, now)).fetchone()
+    if hint_row:
+        try:
+            _refresh(hint_row["pr_number"], performer)
+        except LifecycleError:
+            pass
+        else:
+            with get_connection() as conn:
+                conn.execute("DELETE FROM pr_workflow_hints WHERE pr_number=%s AND due_at=%s",
+                             (hint_row["pr_number"], hint_row["due_at"]))
+    with get_connection() as conn:
         rows = conn.execute("""
-            SELECT * FROM pr_workflow WHERE state=%s AND next_check_at<=%s
-            AND COALESCE(reason,'') NOT IN ('feedback_unassigned','feedback_fixed','prerequisites','merge_prerequisites')
+            SELECT * FROM pr_workflow WHERE state=%s AND next_check_at<=clock_timestamp()
+            AND reason IS DISTINCT FROM 'feedback_unassigned' AND reason IS DISTINCT FROM 'feedback_fixed'
             AND (%s OR (fixer_login=%s AND fixer_actor=%s))
             ORDER BY next_check_at,pr_number LIMIT %s
-        """, (stage+"_requested", now, maintainer, *performer[:2], limit)).fetchall()
+        """, (stage+"_requested", maintainer, *performer[:2], limit)).fetchall()
         return {"jobs": [jobs._serialize(row) for row in rows]}
 
 
@@ -624,57 +642,35 @@ def dispatch(name, args, identity):
 
 
 def reconcile_due(snapshot, limit=8):
-    """Daily fallback for PRs missed by the signed event stream."""
-    return _reconcile_due((None, None, "system"), limit, snapshot)
-
-
-def _reconcile_due(performer, limit, snapshot=None):
-    """Reserve due reads under the lifecycle lock, then fetch live evidence outside it."""
+    """Bound periodic work. The cached inventory discovers PRs with missing deliveries."""
     from concurrent.futures import ThreadPoolExecutor
-
-    unrestricted = performer[2] in ("system", "maintainer")
-    scope = (unrestricted, *performer[:2])
     with get_connection() as conn:
         now = jobs._lock(conn)
-        for item in conn.execute("""
-            SELECT * FROM pr_workflow WHERE lease_expires_at<=%s
-            AND (%s OR (fixer_login=%s AND fixer_actor=%s)) LIMIT 250
-        """, (now, *scope)).fetchall():
+        for item in conn.execute("SELECT * FROM pr_workflow WHERE lease_expires_at<=%s LIMIT 250", (now,)).fetchall():
             _expire(conn, item, now)
-        if snapshot is not None:
-            # Don't flood the live event queue with the full merged history on first deploy.
-            candidates = sorted((p for p in snapshot.pulls if p.feedback_id
-                                 and p.state in ("draft", "ready", "merged")),
-                                key=lambda p: (p.state == "merged", -p.number))
-            conn.execute("""
-                INSERT INTO pr_workflow_hints(pr_number, due_at)
-                SELECT n, %s FROM unnest(%s::integer[]) WITH ORDINALITY AS inventory(n, pos)
-                WHERE NOT EXISTS (SELECT 1 FROM pr_workflow WHERE pr_number=n)
-                  AND NOT EXISTS (SELECT 1 FROM pr_workflow_hints WHERE pr_number=n)
-                ORDER BY pos LIMIT %s ON CONFLICT DO NOTHING
-            """, (now, [p.number for p in candidates], limit))
-        # A main-branch event can advance next_check_at before the normal retry.
+        numbers = [p.number for p in snapshot.pulls if p.feedback_id and p.state in ("draft", "ready", "merged")]
+        conn.execute("""
+            INSERT INTO pr_workflow_hints(pr_number, due_at)
+            SELECT DISTINCT n, %s FROM unnest(%s::integer[]) n
+            WHERE NOT EXISTS (SELECT 1 FROM pr_workflow WHERE pr_number=n)
+            ON CONFLICT DO NOTHING
+        """, (now, numbers))
         conn.execute("""
             INSERT INTO pr_workflow_hints(pr_number, due_at)
             SELECT pr_number,%s FROM pr_workflow WHERE state LIKE '%%_requested'
-            AND (%s OR (fixer_login=%s AND fixer_actor=%s))
-            AND next_check_at<=%s AND (reason IN ('prerequisites','merge_prerequisites')
-                OR ((last_checked_at IS NULL OR last_checked_at<=%s)
-                    AND (%s OR (reason IS NOT NULL AND reason <> 'convert_to_draft')
-                         OR state IN ('review_requested','merge_requested'))))
+            AND next_check_at<=%s AND (last_checked_at IS NULL OR last_checked_at<=%s)
+            AND ((reason IS NOT NULL AND reason <> 'convert_to_draft') OR state IN ('review_requested','merge_requested'))
             ON CONFLICT DO NOTHING
-        """, (now, *scope, now, now-RETRY, snapshot is not None))
+        """, (now, now, now-RETRY))
         hints = conn.execute("""
             UPDATE pr_workflow_hints SET due_at=%s WHERE pr_number IN (
-                SELECT h.pr_number FROM pr_workflow_hints h LEFT JOIN pr_workflow w USING (pr_number)
-                WHERE h.due_at<=%s AND (%s OR (w.fixer_login=%s AND w.fixer_actor=%s))
-                ORDER BY h.due_at, h.pr_number DESC LIMIT %s)
+                SELECT pr_number FROM pr_workflow_hints WHERE due_at<=%s ORDER BY due_at,pr_number LIMIT %s)
             RETURNING pr_number,due_at
-        """, (now+RETRY, now, *scope, limit)).fetchall()
+        """, (now+RETRY, now, limit)).fetchall()
 
     def reconcile(item):
         try:
-            _refresh(item["pr_number"], performer)
+            _refresh(item["pr_number"], (None, None, "system"))
         except LifecycleError:
             return 0  # leave the hint queued for retry
         with get_connection() as conn:
