@@ -53,13 +53,12 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
   const [history, setHistory] = useState<HistoryPage>();
   const [before, setBefore] = useState("");
   const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(true);
   const [retry, setRetry] = useState(0);
   const version = before ? "" : updated;
   useEffect(() => {
     const controller = new AbortController();
     const query = before ? "?before=" + encodeURIComponent(before) : "";
-    setPending(true);
     apiRequest<HistoryPage>(apiBase, "/api/dev/git-workflow/dashboard/" + number + "/history" + query,
       { headers: authHeaders(token), cache: "no-store", signal: controller.signal })
       .then(page => {
@@ -88,8 +87,8 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
       <a href={"https://github.com/Jayesh-Gaming-World/Game-Arena/pull/" + number} target="_blank" rel="noopener noreferrer">Open PR #{number} ↗</a>
       <small>Newest first · Local time</small>
     </div>
-    {error && <p role="alert">{error} <button className="devfb-btn" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
-    {before && <button className="devfb-btn" onClick={() => setBefore("")}>Return to latest</button>}
+    {error && <p role="alert">{error} <button className="devfb-btn" onClick={() => { setPending(true); setRetry(n => n + 1); }}>Try again</button></p>}
+    {before && <button className="devfb-btn" onClick={() => { setPending(true); setBefore(""); }}>Return to latest</button>}
     {pending && <small>Loading history…</small>}
     {history?.events.length === 0 && <small>No events recorded yet.</small>}
     {[...groups].map(([stage, rounds]) => {
@@ -112,7 +111,7 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
         </section>)}
       </details>;
     })}
-    {history?.older && <button className="devfb-btn" disabled={pending} onClick={() => setBefore(history.older!)}>Load older events</button>}
+    {history?.older && <button className="devfb-btn" disabled={pending} onClick={() => { setPending(true); setBefore(history.older!); }}>Load older events</button>}
   </div>;
 }
 
