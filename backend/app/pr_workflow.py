@@ -57,11 +57,30 @@ def _get(conn, number):
     return conn.execute("SELECT * FROM pr_workflow WHERE pr_number=%s", (number,)).fetchone()
 
 
+MERGE_APP_LOGIN = "game-arena-vs-merge-bot[bot]"
+MERGE_APP_ID = 6481788
+MERGE_APP_INSTALLATION_ID = 199830389
+MERGE_APP_OWNER_LOGIN = "vsundramurthy"
+
+
 def was_builder(conn, pr_number, login):
     return conn.execute("""
         SELECT 1 FROM dev_lifecycle_log WHERE pr_number=%s AND github_login=%s
         AND stage IN ('draft','change') AND action IN ('claimed','takeover','head_changed') LIMIT 1
     """, (pr_number, login.casefold())).fetchone() is not None
+
+
+def was_actor_builder(conn, pr_number, login, actor, *, head_sha=None):
+    if head_sha:
+        return conn.execute("""
+            SELECT 1 FROM dev_lifecycle_log WHERE pr_number=%s AND github_login=%s AND actor=%s
+            AND head_sha=%s AND stage IN ('draft','change')
+            AND action IN ('claimed','takeover','head_changed') LIMIT 1
+        """, (pr_number, login.casefold(), actor.casefold(), head_sha)).fetchone() is not None
+    return conn.execute("""
+        SELECT 1 FROM dev_lifecycle_log WHERE pr_number=%s AND github_login=%s AND actor=%s
+        AND stage IN ('draft','change') AND action IN ('claimed','takeover','head_changed') LIMIT 1
+    """, (pr_number, login.casefold(), actor.casefold())).fetchone() is not None
 
 
 def feedback_status(conn, pr_number, feedback_id, owner_login, owner_actor):
@@ -383,9 +402,23 @@ def _discover(stage, performer, limit):
         return {"jobs": [jobs._serialize(row) for row in rows]}
 
 
-def _independent(conn, live, performer):
-    login = performer[0]
-    if (performer[2] != "maintainer" or login in (live["owner_login"], live["author_login"])
+def _independent(conn, live, performer, *, via_app=None):
+    login, actor, role = performer
+    if role != "maintainer":
+        raise LifecycleError("An independent maintainer is required.")
+    if (via_app == MERGE_APP_LOGIN
+            and live.get("author_login") == MERGE_APP_OWNER_LOGIN
+            and live.get("owner_login") == MERGE_APP_OWNER_LOGIN):
+        row = _get(conn, live["pr_number"])
+        fixer_login = row["fixer_login"] if row else live["owner_login"]
+        fixer_actor = row["fixer_actor"] if row else live["owner_actor"]
+        if ((login, actor) == (live["owner_login"], live["owner_actor"])
+                or (login, actor) == (fixer_login, fixer_actor)
+                or was_actor_builder(conn, live["pr_number"], login, actor, head_sha=live.get("head_sha"))
+                or was_builder(conn, live["pr_number"], MERGE_APP_LOGIN)):
+            raise LifecycleError("Driving agent cannot review or merge its own fix through game-arena-vs-merge-bot[bot].")
+        return
+    if (login in (live["owner_login"], live["author_login"])
             or was_builder(conn, live["pr_number"], login)
             or conn.execute("""SELECT 1 FROM pr_repair_provenance WHERE pr_number=%s
                 AND delegate_login=%s AND verified AND cancelled_at IS NULL""",
