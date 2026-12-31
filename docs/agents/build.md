@@ -4,7 +4,7 @@
 A verified maintainer with CI and Merge roles may handle their own PR through
 production verification. In either review mode, `reserve_maintainer_merge`
 replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and independent human approval for protected files still apply.
+Tests and the [protected-file approval policy](../ci.md) still apply.
 The standard handoffs below remain mandatory for all contributor PRs.
 
 [AGENTS.md](../../AGENTS.md) on `main` is the primary rulebook for every agent.
@@ -27,8 +27,7 @@ file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 `docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
 `.github/**`). Build Agent and contributor agents never edit rule files; they
 propose wording in their PR body for a maintainer agent to apply. Every
-rule-file pull request needs a maintainer's GitHub approval on its current
-head before it merges, even when the pull request is green and reviewed.
+rule-file pull request follows the [protected-file approval policy](../ci.md).
 
 Maintainers and contributors can run the Build Agent. This page is the Build
 Agent's role document. It adds to the Build duties in
@@ -49,8 +48,8 @@ the ownership contract in [ownership.md](ownership.md).
   merged into the documents on `main`. Agents send such rules to
   JayeshVenkat (Grok Bot), who arranges a pull request; proposed wording for any rule file
   goes to a maintainer agent.
-- Every change to a rule file needs a maintainer's GitHub approval on that
-  pull request's current head before merge, even when a maintainer agent wrote it.
+- Apply the [protected-file approval policy](../ci.md) to the current head.
+  Contributors retain their existing protected-file restrictions.
 
 ## Actor
 

@@ -4,7 +4,7 @@
 A verified maintainer with CI and Merge roles may handle their own PR through
 production verification. In either review mode, `reserve_maintainer_merge`
 replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and independent human approval for protected files still apply.
+Tests and the protected-file approval policy still apply.
 The standard handoffs below remain mandatory for all contributor PRs.
 
 The two checks below run in the separate Browser tests workflow
@@ -94,7 +94,7 @@ pull request or push CI. Every other test still runs there.
 - **Pull request and push CI** is `.github/workflows/lobby-smoke.yml` (Lobby
   startup). It runs `plan`, `ci-admission`, `enforce-rules`, `security`
   (backend pytest and `node --test tools/*.test.mjs`), `game-performance`,
-  `watchdog`, the `gate-fail-fast` watchers and `notify-green`. It runs no
+  `watchdog` and `notify-green`. It runs no
   browser test suite: the Lobby startup matrix, the `browser` startup
   check, `manual-browser-build`, the Multiplayer browser suites,
   `two-players` and the isolated `preview` are not part of it.
@@ -159,30 +159,41 @@ separate workflow `.github/workflows/enforce-rules-review.yml` runs its only
 job, `enforce-rules`, in its own concurrency group. It checks out the base
 commit and uses the same checker, approver config and exit-3 behavior as
 Lobby startup, and it defines no `security`, `game-performance`, `watchdog`,
-`notify-green` or `gate-fail-fast` job, so a review event never replaces
+`notify-green` job, so a review event never replaces
 those checks with skipped results.
-`.github/workflows/lobby-smoke.yml` and
-`.github/workflows/enforce-rules-review.yml`
-are protected files in `PROTECTED_PATHS`, so changing either needs a human
-maintainer's approval on the current head.
-A pull request that changes a protected repository file passes
-`enforce-rules` only when a human maintainer has an `APPROVED` review on
-that pull request's current head SHA. The approver must be a different
-eligible human GitHub maintainer principal from both the verified author
-and its Lifecycle-Owner; another actor or registered identity of the same
-principal is not independent. An approval on an older head
-does not count, and a later plain comment does not cancel an approval.
-Only a human maintainer's approval satisfies the protected-file gate.
-Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
-maintainer's account or token, and reviews from bot accounts (a reviewer
-whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
-In App-only/shadow mode the Code Review Agent's verdict is posted by the GitHub App
-`game-arena-grok-bot[bot]`; in enforced mode the independent exact-head MCP
-verdict is authoritative for CI's review gate. Neither is human maintainer approval.
+## Protected-file approval policy
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
-An App approval never counts as the human maintainer approval that
-rule-file changes need. Maintainers must not give agents tokens that can
+**GitHub ruleset dependency.** Native required code-owner review can still
+block a PR even when the repository checker grants an exemption. A repository
+administrator must separately align the GitHub ruleset with this policy before
+such PRs can merge without a human review. Keep contributor and safeguard
+protections enforced. This change does not configure a direct-main bypass.
+
+The protected-file approval policy distinguishes verified maintainer authors
+from contributors. Verified maintainers may change ordinary protected code
+and workflows without a separate human approval. The checker permits only
+recognized safe edits to agent instructions without human approval. Currently
+these are exact allowlisted spelling corrections in plain prose, such as
+`teh` to `the`, with unchanged file structure. Other edits need approval.
+Unclassified agent-instruction changes and changes to CODEOWNERS, trusted
+approvers, or approval and merge enforcement code and workflows require an
+independent eligible human maintainer's `APPROVED`
+review on the current head. Contributor protected-file changes retain the
+existing approval requirement. Contributor protections remain in force.
+Missing or ambiguous identity or diff evidence
+cannot establish an exemption.
+
+The human approver must be a different principal from the verified author
+and Lifecycle-Owner. An older head, bot approval or another identity for the
+same principal does not count. Agents must never submit reviews through a
+human maintainer's account or token. Required CI, independent review and
+GitHub branch protections remain in force. The checker uses trusted
+configuration from `main`. The separate `.github/workflows/enforce-rules-review.yml` workflow starts
+`enforce-rules` on review submissions and dismissals without replacing other checks.
+
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+An App approval never counts where the protected-file policy requires
+human maintainer approval. Maintainers must not give agents tokens that can
 submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
@@ -195,12 +206,11 @@ accounts on protected paths, so the other human code owner can approve an
 exact-head PR. Keep that roster aligned with verified active maintainers and
 GitHub permissions. An authorized CI Agent
 or Code Review Agent may author a protected-file PR using its verified
-maintainer login or optional registered App; the independent human approval
-and independent policy-specific code review gates apply regardless of the
-authoring identity. `security` runs on pull requests, pushes and
+maintainer login or optional registered App. Apply the protected-file
+approval policy above and the independent policy-specific code review gate. `security` runs on pull requests, pushes and
 manual Lobby startup runs.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. Fork pull request runs are read-only; pushes to `main`, manual runs and a scheduled run every 30 minutes reconcile all open pull requests, including forks, from the default branch.
+**Contributor approval label.** The main workflow runs the `contributor-approval-label` job alongside `check-pr-conflicts` after required main checks pass. It reconciles `approval:contributor` on open contributor PRs that change sensitive authority or automation files and lack a valid independent approval. PR CI enforces protected-file approval independently of this label. The label may lag until the next successful main push.
 
 **Order.**
 
@@ -214,8 +224,7 @@ manual Lobby startup runs.
    full suite. A changed-file planning error plans the full suite; if the
    suite manifest itself cannot load, the plan fails and blocks review.
    In Lobby startup these outputs no longer start browser jobs.
-3. If any mandatory check fails, its `gate-fail-fast` watcher cancels the
-   rest of that same run.
+3. If a mandatory check fails, the other selected checks finish and report their results.
 4. In Browser tests, `resolve-ref` picks the revision, `plan` plans the full
    suite, and `browser-build` builds the shared web output. The Lobby startup
    matrix waits for `browser-build`, and each Lobby shard then waits for the
@@ -557,122 +566,11 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
   job's commit, the Test Suites dashboard can briefly list the catalog from
   before that merge.
 
-## Fail-fast cancellation when a mandatory check fails
+## Mandatory check failures
 
-Feedback #260 stops a pull request run as soon as one of the four mandatory
-checks (`enforce-rules`, `security`, `game-performance`, `watchdog`) fails,
-so the remaining runners are freed and the failure can be fixed right away.
-This works alongside the existing `gate-fail-fast` watchers, which cancel the
-rest of the same Lobby startup run when a mandatory check fails.
-
-**How it works.** Each mandatory job in `.github/workflows/lobby-smoke.yml`
-ends with the same step:
-
-```yaml
-      - name: Cancel the pull request run after security fails
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: security
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-```
-
-1. The step runs only when the job has failed and only on `pull_request`
-   events, and never on `edited` (title or body changes). Pushes to `main`
-   and manual runs never cancel anything, so every post-merge `main` run
-   still finishes and regressions stay visible. When `enforce-rules` fails
-   only because it is waiting for a human maintainer approval
-   (`approval_pending`), the step does not run and the other checks continue.
-2. The step logs which mandatory check failed and that the remaining sibling
-   jobs in the pull request run are being cancelled. It starts a detached
-   worker (`--worker`) and exits 0.
-3. The worker waits until the failed mandatory job itself has completed, so
-   cancelling the run cannot turn that job's `failure` conclusion into
-   `cancelled`. If that job completed with any conclusion other than
-   `failure`, the worker cancels nothing. Otherwise it calls
-   `POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel` for the Lobby
-   startup run, which stops the other mandatory checks, `plan`,
-   `ci-admission` and `notify-green` still running in it.
-
-   The helper verifies the current run is a Lobby startup run and cancels only
-   that Lobby startup run. It also looks for sibling runs of
-   `multiplayer-browser.yml` (`two-players`) and `isolated-preview.yml`
-   (`preview`), but since feedback #371 those workflows run only inside the
-   nightly or manually dispatched Browser tests workflow, never on pull
-   requests, so in practice only the Lobby startup run is cancelled. It
-   identifies sibling workflows by their file paths
-   and selects runs whose `event` is `pull_request`, whose head SHA matches,
-   and whose `pull_requests` list contains this pull request's number
-   (`PR_NUMBER`). It never cancels Priority lane runs (including `promote`,
-   which can close and reopen a pull request), `workflow_run` runs, pushes to
-   `main`, manual runs, scheduled Browser tests runs, or runs for a different
-   pull request sharing the same head SHA. A run with no associated pull request is left alone. GitHub does
-   not list associated pull requests for fork runs, so those runs finish on
-   their own.
-4. The workflow grants `actions: write` (alongside `contents: read` and
-   `pull-requests: read`) so `GITHUB_TOKEN` can cancel runs.
-
-**Author notification.** The worker posts one conversation comment on the
-pull request through
-`POST /repos/{owner}/{repo}/issues/{issue_number}/comments` when it cancelled
-at least one run, or when the Lobby startup run had already been cancelled
-(HTTP 409) after the same failure, for example by its `gate-fail-fast`
-watcher. Its first line is
-`<!-- ci-stopped:{head_sha} -->`. The comment names the failed mandatory check,
-links to that job's log, and says the remaining CI runs were cancelled to free
-runners. It tells the author not to rerun a test failure, but to fix the problem
-and push a new commit (no empty commits); the queue manager starts CI on the new
-head when a slot frees. The worker checks all existing comment pages and posts
-only once per head SHA. If mandatory checks fail concurrently on different
-runners, the earliest workflow comment is kept. Comment errors are logged and do
-not change the failed job's result.
-
-The four mandatory jobs each declare `issues: write` for this notification.
-The `plan` job also declares `issues: write`. The workflow default is
-`issues: read`, so other jobs cannot write comments.
-
-**Title or body edits.** `lobby-smoke.yml` also runs on `pull_request`
-`edited`, but an edit re-runs only `enforce-rules`; `plan`, `security`,
-`game-performance`, `watchdog` and the other jobs are skipped. If
-`enforce-rules` fails on an edit while an earlier `opened`,
-`synchronize` or `reopened` run for the same head is still going,
-cancelling would stop that earlier Lobby startup run, and fixing the title
-or body would not rerun it. So the step also requires `github.event.action != 'edited'`,
-and the helper independently skips cancellation when `PR_EVENT_ACTION`
-(or the `action` in `GITHUB_EVENT_PATH`) is `edited`. The failed
-`enforce-rules` check still reports its own failure.
-
-**Fork pull requests.** `GITHUB_TOKEN` is read-only for pull requests from
-forks, so the cancel call answers HTTP 403. The helper logs
-`HTTP 403: GITHUB_TOKEN cannot cancel runs (fork pull requests get a read-only token)`
-and exits 0; the step also uses `continue-on-error: true`. The failed
-mandatory check keeps its `failure` conclusion and the sibling jobs simply
-run to completion, as before.
-
-For a fork pull request, the helper also tries to post a notification saying
-which mandatory check failed and that it could not cancel the remaining runs.
-If GitHub rejects reading or posting comments (HTTP 401 or 403), the helper logs
-that the comment was skipped and exits 0. Fork cancellation rules are unchanged.
-
-**What stays the same.** `enforce-rules` and its rules are unchanged. Failed
-jobs are still never rerun: fix the pull request or merge current `main`
-after an unrelated fix lands, and push a new commit. Cancelled sibling checks
-are not passes, so the pull request cannot merge until a later push passes
-every check.
-
-To reuse this on another project, add the same `if: failure() &&
-github.event_name == 'pull_request' && github.event.action != 'edited'` step with `continue-on-error: true` as
-the last step of each required job, grant `actions: write` and `issues: write` on those jobs, and copy
-`tools/cancel-pr-run-on-mandatory-failure.mjs`. Keep the wait for the failed
-job to complete before cancelling, keep the event check inside the helper so
-pushes to the default branch are never cancelled, and keep the helper exiting
-0 on 401/403 so fork pull requests are not affected. Adapt `LOBBY_WORKFLOW`
-and `SIBLING_WORKFLOWS` to that project's workflow files, and keep matching
-runs by pull request number.
+A failed mandatory check leaves the Lobby startup run red. The other selected
+checks finish and report their own results. Every selected check must pass on
+the current PR head before review or merge.
 
 ## Checks for pull requests from forks
 

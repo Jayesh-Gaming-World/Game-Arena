@@ -537,3 +537,26 @@ test("a catalog edit plus a missing maintainer approval is not approval-pending"
   assert.equal(r.ok, false);
   assert.equal(r.approvalPending, false);
 });
+
+test("only verified direct maintainers get narrowly scoped protected-file exemptions", async () => {
+  const { requiresHumanApproval, safeInstructionEdit } = await import("./check_pr_rules.mjs");
+  const identity = { author: "maintainer", owner: "maintainer", trustedApprovers: ["maintainer"] };
+  assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"], identity), false);
+  for (const path of [".github/CODEOWNERS", "tools/maintainer-approvers.json",
+    "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
+    ".github/workflows/lobby-smoke.yml", "AGENTS.md"]) {
+    assert.equal(requiresHumanApproval([path], identity), true, path);
+  }
+  assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
+    { ...identity, author: "contributor" }), true);
+  assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
+    { ...identity, author: "app[bot]" }), true);
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/agent-instruction-edits.json", import.meta.url), "utf8"));
+  for (const c of cases) {
+    const file = { filename: "AGENTS.md", status: "modified", ...c };
+    assert.equal(safeInstructionEdit(file), c.safe, c.name);
+    assert.equal(requiresHumanApproval([file], identity), !c.safe, c.name);
+    assert.equal(requiresHumanApproval([file], { ...identity, author: "contributor" }), true, c.name);
+    assert.equal(safeInstructionEdit({ ...file, previous_filename: "old.md" }), false, c.name);
+  }
+});

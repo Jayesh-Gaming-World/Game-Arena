@@ -57,7 +57,7 @@ standard process below. No existing PR is selected automatically.
    approval. Resolve change requests and respect active claims.
 3. Require green `main`, the current head's full Lobby startup run with every
    selected job passing, and the owner header check. Protected changes still
-   require an independent human maintainer's GitHub approval on this head,
+   follow the [protected-file approval policy](ci.md) on this head,
    including for renamed files. A successful later review check can clear
    only the pending approval failure. Never bypass GitHub protections.
 4. Call `reserve_maintainer_merge` with `actor`, `environment`, `pr_number`,
@@ -413,7 +413,7 @@ external: it locks no action, and it never makes a PR busy for the
 contributor's `address_ci_failures` or `post_merge_verification` jobs. Those
 two flows are unchanged.
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 
 
 For the authoritative review only in `shadow_only`, the reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
@@ -487,11 +487,11 @@ is rolled back, reconcile an in-flight write rather than replay it. An
 unresolved merge reservation blocks conflicting legacy claims even after
 expiry or rollback.
 A shadow verdict, revoked/dismissed reviewer, stale head, missing evidence,
-red main, missing protected-file human approval or paused CI blocks this
-path. For a protected-file PR, approval must come from an eligible human
-maintainer principal distinct from both the verified PR author and
-Lifecycle-Owner, on the current head, whether the PR was authored by an
-authorized maintainer's own GitHub login or its registered App. CI must
+red main, missing required human approval or paused CI blocks this path.
+Apply the [protected-file approval policy](ci.md). Where it requires
+human approval, the approver must be an eligible maintainer principal
+distinct from both the verified PR author and Lifecycle-Owner on the
+current head. CI must
 remain independent of the author and owner at merge. Ordinary stage 4 and
 6 claims remain required; never invent a legacy
 review claim to represent a distributed verdict.

@@ -535,7 +535,7 @@ function backendTestsForModules(modules, index, dependents, root = repoRoot) {
       const leaf = m.split(".").pop();
       if (name.split(".").pop() === "test_" + leaf || meta.imports.includes(m) ||
           legacyImports.has(leaf) || mentionsModule(text, leaf) || mentionsModule(text, leaf.replace(/_/g, "-")) ||
-          index[m].routes.some(route => text.includes(route))) {
+          index[m].routes.some(route => route === "/" ? meta.has_root_path_literal : text.includes(route))) {
         selected.add(name);
         break;
       }

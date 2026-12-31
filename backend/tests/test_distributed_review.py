@@ -252,14 +252,14 @@ def ci_fixture(binding, *, conclusion="success", selected=None, selected_status=
     return run, jobs
 
 
-@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
-                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending",
-                                      "post_merge_skips", "post_merge_ran"])
+@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "conflict_label_skipped", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
+                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending", "post_merge_skips", "post_merge_ran"])
 def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scenario):
     binding = review._pr_binding(make_pr(PR, 1), PR)
-    run, jobs = ci_fixture(binding, selected="security-backend" if scenario == "backend_unselected" else "future-path-suite",
+    selected = {"backend_unselected": "security-backend", "conflict_label_skipped": "check-pr-conflicts"}.get(scenario, "future-path-suite")
+    run, jobs = ci_fixture(binding, selected=selected,
                           selected_status={"selected_failure": "failure", "selected_skip": "skipped",
-                                           "backend_unselected": "skipped"}.get(scenario, "success"))
+                                           "backend_unselected": "skipped", "conflict_label_skipped": "skipped"}.get(scenario, "success"))
     if scenario in ("post_merge_skips", "post_merge_ran"):
         for i, name in enumerate(("post-merge-owner-labels", "post-merge-test-catalog",
                                   "post-merge-test-catalog / regenerate-test-catalog"), start=900):
@@ -289,7 +289,7 @@ def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scena
         return {"total_count": len(jobs) + (scenario == "truncated"), "jobs": jobs}
 
     monkeypatch.setattr(review, "_github_get", get)
-    if scenario in ("success", "backend_unselected", "post_merge_skips"):
+    if scenario in ("success", "backend_unselected", "conflict_label_skipped", "post_merge_skips"):
         assert review._verified_ci(binding) == 101
     else:
         with pytest.raises(review.DistributedReviewError):
@@ -590,3 +590,30 @@ def test_merge_reconciliation_never_attributes_uncertain_head(review_db, scenari
             assert "differs from reserved head" in result["note"]
         else:
             assert result["state"] == "merged" and result["merge_commit_sha"] == "c" * 40
+
+
+def test_agent_instruction_classifier_matches_shared_cases():
+    import json
+    from pathlib import Path
+
+    cases = json.loads((Path(__file__).resolve().parents[2] / "tools/fixtures/agent-instruction-edits.json").read_text())
+    for case in cases:
+        entry = {"filename": "AGENTS.md", "status": "modified"}
+        assert review._safe_instruction_edit(entry, case["beforeText"], case["afterText"]) is case["safe"], case["name"]
+        assert not review._safe_instruction_edit({**entry, "previous_filename": "old.md"},
+                                                 case["beforeText"], case["afterText"]), case["name"]
+
+
+def test_maintainer_protected_policy_requires_approval_for_safeguards(review_db, monkeypatch):
+    binding = review._pr_binding(make_pr(PR, 1), PR)
+    with db.get_connection() as connection:
+        ordinary = [{"filename": ".github/workflows/browser-tests.yml", "status": "modified"}]
+        assert review._verified_protected_files(connection, binding, files=ordinary, reviews=None)
+        for path in [".github/CODEOWNERS", "tools/maintainer-approvers.json",
+                     "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
+                     ".github/workflows/lobby-smoke.yml", "AGENTS.md"]:
+            with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+                review._verified_protected_files(connection, binding, files=[{"filename": path}], reviews=None)
+        with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+            review._verified_protected_files(connection, {**binding, "author_login": CONTRIBUTOR.login},
+                                             files=ordinary, reviews=None)
