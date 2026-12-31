@@ -416,6 +416,39 @@ test("nested imports, HTTP route-only helpers and unresolved ownership fail open
   }
 });
 
+test("a literal root route selects exact root references without broadening unrelated scopes", t => {
+  const dir = mkdtempSync(join(tmpdir(), "arena-ci-root-route-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = pathToFileURL(dir + "/");
+  function write(path, source) {
+    const filename = join(dir, path);
+    mkdirSync(dirname(filename), { recursive: true });
+    writeFileSync(filename, source);
+  }
+
+  const landing = "backend/app/landing_page.py";
+  const status = "backend/app/status_feed.py";
+  write(landing, "@app.get('/')\ndef index(): return 1\n");
+  write(status, "value = 2\n");
+  write("backend/tests/test_importer.py", "from app.landing_page import index\n");
+  write("backend/tests/test_root_double.py", 'def test_index(): client.get("/")\n');
+  write("backend/tests/test_root_single.py", "def test_index(): client.get('/')\n");
+  write("backend/tests/test_status_feed.py", "from app import status_feed\n");
+  write("backend/tests/test_other_path.py", "def test_other(): client.get('/api/ping')  # Different from '/'\n");
+  write("backend/tests/test_division.py", "assert 4 / 2 == 2\n");
+
+  assert.deepEqual(backendTestsForPaths([landing], root), [
+    "backend/tests/test_importer.py",
+    "backend/tests/test_root_double.py",
+    "backend/tests/test_root_single.py",
+  ]);
+  assert.deepEqual(backendTestsForPaths([status], root), ["backend/tests/test_status_feed.py"]);
+
+  // A catch-all starts at root too, but its route cannot be statically narrowed.
+  write(landing, "@app.get('/{path:path}')\ndef catch_all(path): return path\n");
+  assert.equal(backendTestsForPaths([status], root), "all");
+});
+
 // Feedback #317: generated metadata and feature-scoped developer backend files.
 const pr299Files = [
   "backend/app/dev_git_workflow.py",

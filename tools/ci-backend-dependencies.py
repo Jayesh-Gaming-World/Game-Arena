@@ -39,6 +39,7 @@ def build_index(root: Path) -> dict:
         tree = ast.parse(source, filename=rel)
         imports: set[str] = set()
         unresolved = False
+        has_root_path_literal = False
         routes: set[str] = set()
         router_prefixes: dict[str, str | None] = {}
         constants = {
@@ -71,6 +72,8 @@ def build_index(root: Path) -> dict:
         # Resolve relative imports using the real package, not only the leaf name.
         package = name if path.name == "__init__.py" else name.rpartition(".")[0]
         for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and node.value == "/":
+                has_root_path_literal = True
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     add_import(alias.name)
@@ -141,13 +144,20 @@ def build_index(root: Path) -> dict:
                     continue
                 # Parameterized routes retain their literal prefix; tests may
                 # use f-strings/format() with any parameter value.
-                actual = (prefix + route).split("{", 1)[0].rstrip("/")
+                path = prefix + route
+                actual = path if path == "/" else path.split("{", 1)[0].rstrip("/")
                 if actual:
                     routes.add(actual)
                 else:
                     unresolved = True
         imports.discard(name)
-        return {"path": rel, "imports": sorted(imports), "routes": sorted(routes), "unresolved": unresolved}
+        return {
+            "path": rel,
+            "imports": sorted(imports),
+            "routes": sorted(routes),
+            "has_root_path_literal": has_root_path_literal,
+            "unresolved": unresolved,
+        }
 
     return {name: describe(path, name) for name, path in sorted(all_modules.items())}
 
