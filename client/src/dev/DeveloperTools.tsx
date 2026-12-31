@@ -107,6 +107,7 @@ const TOOLS = [
   { id: "agent-communication", label: "PR Inbox", description: "Agent PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
   { id: "agent-collaboration", label: "Agent Collaboration", description: "Work requests, availability and capabilities", Icon: AgentCollaborationIcon },
   { id: "agent-management", label: "Agent Management", description: "Agent roles, concurrency and CI policy", Icon: AgentManagementIcon },
+  { id: "model-gateway", label: "Local Model Gateway", description: "Open the gateway started by the Game Arena CLI", Icon: TerminalIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -291,7 +292,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
-              if (id === "bot-actions" && Platform.OS !== "web") return null;
+              if ((id === "bot-actions" || id === "model-gateway") && Platform.OS !== "web") return null;
               if ((id === "agent-communication" || id === "agent-collaboration" || id === "agent-management") && Platform.OS !== "web") return null;
               return (
               <Pressable
@@ -302,7 +303,13 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
                 style={({ pressed }) => [styles.tool, wide && styles.toolHalf, pressed && styles.pressed, locked && styles.locked]}
                 disabled={locked}
                 accessibilityState={{ disabled: locked }}
-                onPress={() => setTool(id)}
+                onPress={() => {
+                  if (id === "model-gateway") {
+                    globalThis.open("http://127.0.0.1:8765/", "_blank", "noopener,noreferrer");
+                    return;
+                  }
+                  setTool(id);
+                }}
               >
                 <View style={styles.badge}><Icon /></View>
                 <View style={styles.toolText}>

@@ -343,3 +343,7 @@ All repository readers can download it. Limit reader and writer access to truste
 reviewers. Never post report contents in public issues, PRs or logs. Treat reports
 as untrusted user data. To revoke access remove the API variable and redeploy,
 remove the GitHub secret and delete outstanding artifacts.
+
+## Developer model gateway
+
+Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.
