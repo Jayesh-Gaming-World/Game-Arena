@@ -48,17 +48,17 @@ jobs:
   app-merge:
     name: app-merge
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - name: Verify merge App secrets are configured
         env:
-          APP_ID: ${{ secrets.GAME_ARENA_MERGE_APP_ID }}
-          APP_KEY: ${{ secrets.GAME_ARENA_MERGE_APP_PRIVATE_KEY }}
+          GAME_ARENA_MERGE_APP_ID: ${{ secrets.GAME_ARENA_MERGE_APP_ID }}
+          GAME_ARENA_MERGE_APP_PRIVATE_KEY: ${{ secrets.GAME_ARENA_MERGE_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+          if [ -z "$GAME_ARENA_MERGE_APP_ID" ] || [ -z "$GAME_ARENA_MERGE_APP_PRIVATE_KEY" ]; then
             echo "::error title=App merge::GAME_ARENA_MERGE_APP_ID or GAME_ARENA_MERGE_APP_PRIVATE_KEY is not configured. A repo admin must add both secrets before using App merge."
             exit 1
           fi
