@@ -131,7 +131,7 @@ def test_dashboard_projects_expiry_and_preserves_previous_duration(client, dev):
     assert done["duration_seconds"] == 74 and done["dropped_count"] == 1
 
 
-CLOSE = PATH + "/431/close-obsolete"
+CLOSE = "/api/dev/git-workflow/dashboard/{pr_number}/close-obsolete".format(pr_number=431)
 BUILDER = "dashboard-test-builder"
 
 
