@@ -42,7 +42,7 @@ test("paginates, adds once, removes stale labels and preserves unknowns", async 
     [pr(3, "CONFLICTING"), pr(4, "UNKNOWN", true), pr(5, "MERGEABLE")]]);
   const result = await run(client);
   assert.deepEqual(calls, ["ensure", ["add", 1], ["draft", "id-1"], ["remove", 2], ["add", 3], ["draft", "id-3"]]);
-  assert.deepEqual(result, { sha: "main-sha", added: 2, removed: 1, drafted: 2, unchanged: 1, unknown: 1, warnings: 0, stale: false });
+  assert.deepEqual(result, { sha: "main-sha", scanned: 5, added: 2, removed: 1, drafted: 2, unchanged: 1, unknown: 1, warnings: 0, stale: false });
 });
 
 test("retries unknown and rechecks before mutation", async () => {
@@ -237,4 +237,21 @@ test("scans no more than 250 open PRs", async () => {
   const result = await run(client);
   assert.deepEqual(limits, [100, 100, 50]);
   assert.equal(result.unchanged, 250);
+});
+
+test("prints a readable scan summary with counts", async () => {
+  const logs = [];
+  const { client } = fixture([[pr(1, "CONFLICTING"), pr(2, "MERGEABLE")]]);
+  const result = await reconcile({ client, expectedSha: "main-sha", delays: [], log: line => logs.push(line) });
+  assert.equal(result.scanned, 2);
+  assert.ok(logs.some(line => line.includes("scanned=2") && line.includes("labels_set=1") && line.includes("drafted=1")));
+});
+
+test("CLI reports a nonzero exit code for a fatal configuration error", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, [new URL("./check-pr-conflicts.mjs", import.meta.url).pathname], {
+    encoding: "utf8", env: { ...process.env, GITHUB_REPOSITORY: "", GITHUB_TOKEN: "", GITHUB_SHA: "" },
+  });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /Conflict scan exit code: 1/);
 });

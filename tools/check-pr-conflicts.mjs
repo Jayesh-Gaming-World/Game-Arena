@@ -109,7 +109,12 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
 
 export async function reconcile({ client, expectedSha, wait = sleep, delays = RETRIES, log = console.log, warn = console.warn }) {
   if (!expectedSha) throw new Error("Expected main SHA required");
-  const result = { sha: expectedSha, added: 0, removed: 0, drafted: 0, unchanged: 0, unknown: 0, warnings: 0, stale: false };
+  const result = { sha: expectedSha, scanned: 0, added: 0, removed: 0, drafted: 0, unchanged: 0, unknown: 0, warnings: 0, stale: false };
+  function finish() {
+    log(`Conflict scan summary | scanned=${result.scanned} | labels_set=${result.added} | labels_removed=${result.removed} | drafted=${result.drafted} | unknown=${result.unknown} | warnings=${result.warnings} | stale=${result.stale}`);
+    log(`Conflict label scan: ${JSON.stringify(result)}`);
+    return result;
+  }
   function warning(number, operation, error) {
     result.warnings++;
     warn(`::warning::PR #${number} ${operation} failed: ${safeError(error)}`);
@@ -120,16 +125,15 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
     log(`Main advanced beyond ${expectedSha}; stopping stale scan`);
     return false;
   }
-  if (!await current()) return result;
+  if (!await current()) return finish();
   log(`Scanning open PRs targeting main at ${expectedSha}`);
   let cursor = null;
   let labelReady = false;
-  let scanned = 0;
   do {
-    if (!await current()) return result;
-    const page = await client.listPage(cursor, Math.min(100, SCAN_LIMIT - scanned));
-    for (const listed of page.nodes.slice(0, SCAN_LIMIT - scanned)) {
-      scanned++;
+    if (!await current()) return finish();
+    const page = await client.listPage(cursor, Math.min(100, SCAN_LIMIT - result.scanned));
+    for (const listed of page.nodes.slice(0, SCAN_LIMIT - result.scanned)) {
+      result.scanned++;
       try {
         let pr = listed;
         let action = labelAction(pr);
@@ -146,21 +150,23 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
         }
         if (action === "add" || action === "remove" ||
             (pr?.mergeable === "CONFLICTING" && pr.isDraft === false && action === "none")) {
-          if (!await current()) return result;
+          if (!await current()) return finish();
         }
         if (action === "add") {
           try {
             if (!labelReady) { await client.ensureLabel(); labelReady = true; }
-            if (!await current()) return result;
+            if (!await current()) return finish();
             await client.add(listed.number);
             result.added++;
           } catch (error) { warning(listed.number, "label add", error); }
         } else if (action === "remove") {
           try {
             for (const label of [LABEL, LEGACY_LABEL]) {
-              if (pr.labels?.nodes?.some(item => item.name === label)) await client.remove(listed.number, label);
+              if (pr.labels?.nodes?.some(item => item.name === label)) {
+                await client.remove(listed.number, label);
+                result.removed++;
+              }
             }
-            result.removed++;
           }
           catch (error) { warning(listed.number, "label removal", error); }
         } else if (action === "unknown") result.unknown++;
@@ -174,6 +180,7 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
                 latest.mergeable === "CONFLICTING" && latest.headRefOid === pr.headRefOid &&
                 latest.labels?.nodes?.some(item => item.name === LABEL) && await current()) {
               await client.remove(listed.number, LEGACY_LABEL);
+              result.removed++;
             }
           } catch (error) { warning(listed.number, "legacy label removal", error); }
         }
@@ -194,13 +201,19 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
         warning(listed.number, "scan", error);
       }
     }
-    cursor = scanned < SCAN_LIMIT && page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+    cursor = result.scanned < SCAN_LIMIT && page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   } while (cursor);
-  log(`Conflict label scan: ${JSON.stringify(result)}`);
-  return result;
+  return finish();
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const client = createClient({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN });
-  await reconcile({ client, expectedSha: process.env.GITHUB_SHA });
+  try {
+    const client = createClient({ repository: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN });
+    await reconcile({ client, expectedSha: process.env.GITHUB_SHA });
+    console.log("Conflict scan exit code: 0");
+  } catch (error) {
+    console.error(`Conflict scan failed: ${safeError(error)}`);
+    console.error("Conflict scan exit code: 1");
+    process.exitCode = 1;
+  }
 }
