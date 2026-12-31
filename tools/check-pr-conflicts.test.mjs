@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { COLOR, LABEL, createClient, labelAction, reconcile } from "./check-pr-conflicts.mjs";
 
 const pr = (number, mergeable, labeled = false, extra = {}) => ({
-  number, state: "OPEN", baseRefName: "main", headRefOid: "head",
+  id: `id-${number}`, number, state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: "head",
   mergeable, labels: { nodes: labeled ? [{ name: LABEL }] : [] }, ...extra,
 });
 
@@ -18,6 +18,7 @@ function fixture(pages, overrides = {}) {
     },
     async getPr(n) { return all.find(p => p.number === n); },
     async ensureLabel() { calls.push("ensure"); },
+    async convertToDraft(id) { calls.push(["draft", id]); },
     async add(n) { calls.push(["add", n]); },
     async remove(n) { calls.push(["remove", n]); },
     ...overrides,
@@ -40,8 +41,8 @@ test("paginates, adds once, removes stale labels and preserves unknowns", async 
   const { client, calls } = fixture([[pr(1, "CONFLICTING"), pr(2, "MERGEABLE", true)],
     [pr(3, "CONFLICTING"), pr(4, "UNKNOWN", true), pr(5, "MERGEABLE")]]);
   const result = await run(client);
-  assert.deepEqual(calls, ["ensure", ["add", 1], ["remove", 2], ["add", 3]]);
-  assert.deepEqual(result, { sha: "main-sha", added: 2, removed: 1, unchanged: 1, unknown: 1, stale: false });
+  assert.deepEqual(calls, ["ensure", ["add", 1], ["draft", "id-1"], ["remove", 2], ["add", 3], ["draft", "id-3"]]);
+  assert.deepEqual(result, { sha: "main-sha", added: 2, removed: 1, drafted: 2, unchanged: 1, unknown: 1, stale: false });
 });
 
 test("retries unknown and rechecks before mutation", async () => {
@@ -112,5 +113,48 @@ test("workflow scans only canonical main after its required checks succeed", asy
   assert.match(job.if, /github\.ref == 'refs\/heads\/main'/);
   for (const need of job.needs) assert.ok(job.if.includes(`needs.${need}.result == 'success'`));
   assert.equal(job.permissions.issues, "write");
+  assert.equal(job.permissions["pull-requests"], "write");
   assert.ok(workflow.jobs["notify-green"].needs.includes("check-pr-conflicts"));
+});
+
+test("drafts already labeled conflicts and leaves existing drafts alone", async () => {
+  const { client, calls } = fixture([[pr(1, "CONFLICTING", true), pr(2, "CONFLICTING", true, { isDraft: true })]]);
+  const result = await run(client);
+  assert.deepEqual(calls, [["draft", "id-1"]]);
+  assert.equal(result.drafted, 1);
+});
+
+test("never drafts a changed head or a resolved conflict", async () => {
+  for (const latest of [
+    pr(1, "MERGEABLE", true),
+    pr(1, "CONFLICTING", true, { headRefOid: "new-head" }),
+    pr(1, "CONFLICTING", true, { baseRefName: "release" }),
+    pr(1, "CONFLICTING", true, { isDraft: true }),
+  ]) {
+    let reads = 0;
+    const { client, calls } = fixture([[pr(1, "CONFLICTING", true)]], {
+      async getPr() { return ++reads === 1 ? pr(1, "CONFLICTING", true) : latest; },
+    });
+    assert.equal((await run(client)).drafted, 0);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("stops drafting if main advances after labeling", async () => {
+  let sha = "main-sha";
+  const { client, calls } = fixture([[pr(1, "CONFLICTING")]], {
+    async mainSha() { return sha; },
+    async add(n) { calls.push(["add", n]); sha = "new-sha"; },
+  });
+  const result = await run(client);
+  assert.equal(result.stale, true);
+  assert.equal(result.drafted, 0);
+  assert.deepEqual(calls, ["ensure", ["add", 1]]);
+});
+
+test("draft mutation must be confirmed by GitHub", async () => {
+  const client = createClient({ repository: "owner/repo", token: "test", fetchImpl: async () => ({
+    ok: true, text: async () => JSON.stringify({ data: { convertPullRequestToDraft: { pullRequest: { isDraft: false } } } }),
+  }) });
+  await assert.rejects(client.convertToDraft("id-1"), /confirm draft/);
 });
