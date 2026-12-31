@@ -32,6 +32,7 @@
         "backend/app/feedback_access.py",
         "backend/app/pr_lifecycle.py",
         "backend/app/pr_workflow.py",
+        "backend/app/pr_obsolete.py",
         "backend/app/workflow_backfill.py",
         "backend/app/workflow_evidence.py",
         "backend/tools/feedback.py",
@@ -62,6 +63,7 @@
         "backend/tests/test_close_feedback_claim.py",
         "backend/tests/test_pr_lifecycle.py",
         "backend/tests/test_pr_workflow.py",
+        "backend/tests/test_workflow_dashboard.py",
         "backend/tests/test_workflow_backfill.py",
         "backend/tests/test_workflow_evidence.py",
         "backend/tests/test_pr_review_lifecycle.py",
@@ -111,6 +113,10 @@
       ],
       "nodeTests": [],
       "routeTests": [
+        {
+          "path": "/api/dev/git-workflow/dashboard/{pr_number}/close-obsolete",
+          "tests": ["backend/tests/test_workflow_dashboard.py"]
+        },
         {
           "path": "/api/dev/git-workflow/dashboard/{pr_number}/history",
           "tests": ["backend/tests/test_workflow_dashboard.py"]
