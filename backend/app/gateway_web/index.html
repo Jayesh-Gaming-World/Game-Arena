@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game Arena Developer Chat</title>
+  <link rel="stylesheet" href="/assets/gateway.css">
+  <script src="/assets/gateway.js" defer></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="masthead">
+      <p class="brand">GAME ARENA <span>DEVELOPER TOOLS</span></p>
+      <h1>Developer Chat</h1>
+    </header>
+    <aside class="card settings" aria-label="Gateway settings">
+      <section aria-labelledby="connection-heading">
+        <h2 id="connection-heading">ChatGPT connection</h2>
+        <p id="connection-status" class="secondary" role="status">Checking connection…</p>
+        <button type="button" id="connect" data-oai-siwc-button disabled>Continue with ChatGPT</button>
+        <button type="button" id="disconnect" class="quiet" hidden>Disconnect</button>
+      </section>
+      <section aria-labelledby="openclaw-heading">
+        <h2 id="openclaw-heading">OpenClaw</h2>
+        <p class="secondary">Connect OpenClaw to the gateway on this computer. Creating a key replaces the previous one.</p>
+        <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
+        <div id="openclaw-config" hidden>
+          <label for="config">OpenClaw configuration</label>
+          <textarea id="config" readonly rows="7" spellcheck="false"></textarea>
+          <button type="button" id="copy-config" class="quiet">Copy configuration</button>
+        </div>
+        <p id="settings-error" role="alert"></p>
+      </section>
+    </aside>
+    <section class="card chat" aria-labelledby="chat-heading">
+      <header class="chat-header">
+        <h2 id="chat-heading">Chat</h2>
+        <button type="button" id="clear-chat" class="quiet" disabled>Clear chat</button>
+      </header>
+      <div id="transcript" class="transcript" role="log" aria-label="Conversation">
+        <p id="empty-chat" class="secondary">Connect your ChatGPT account to start a conversation.</p>
+      </div>
+      <p id="chat-status" role="status"></p>
+      <p id="session-usage" class="secondary" hidden></p>
+      <form id="prompt-form">
+        <label for="model">Model or task</label>
+        <select id="model" disabled></select>
+        <label for="prompt">Prompt</label>
+        <textarea id="prompt" rows="3" required disabled placeholder="Ask a question about your project"></textarea>
+        <div class="form-actions">
+          <button type="button" id="stop" class="quiet" hidden>Stop</button>
+          <button type="submit" id="send" disabled>Send prompt</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

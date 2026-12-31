@@ -371,3 +371,7 @@ The runner prints the temporary report directory. Under `results/`, read
 logs for failures and `backend.xml` and `node.xml` for test timings. A failed,
 blocked or timed-out command makes the run fail. Independent commands keep
 running. The local checks do not deploy or replace GitHub Actions.
+
+## Developer model gateway
+
+Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.
