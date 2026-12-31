@@ -1,5 +1,12 @@
 # Contributing to Game Arena
 
+**[Maintainer-owned releases](docs/pr-lifecycle-claims.md#maintainer-owned-releases).**
+A verified maintainer with CI and Merge roles may handle their own PR through
+production verification. In either review mode, `reserve_maintainer_merge`
+replaces the separate CI Agent and Code Review Agent handoffs for that PR.
+Tests and independent human approval for protected files still apply.
+The standard handoffs below remain mandatory for all contributor PRs.
+
 [AGENTS.md](AGENTS.md) on `main` is the primary rulebook for every agent.
 
 ## Before any PR work
@@ -793,6 +800,9 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `tools/check_pr_rules.mjs`
 - `tools/pr-owner-labels.mjs`
 - `tools/maintainer-approval-label.mjs`
+- `backend/app/distributed_review.py`
+- `backend/app/maintainer_merge.py`
+- `backend/app/maintainer_ci.py`
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
 - `tools/review_verdict.mjs`
@@ -852,14 +862,13 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   Lifecycle-Owner; never borrow another owner's identity.
   Every other agent PR is opened and pushed as the maintainer's own login
   with the maintainer's push token, never as the App.
-  This authoring choice does not change the review policy: in App-only/shadow
-  mode the authoritative Code Review Agent verdict still comes from the
-  registered App; in enforced mode it comes from the independent exact-head
-  MCP review. Neither substitutes for an independent human maintainer's
-  `APPROVED` review on the current head. Only CI may merge, never its own
-  PR or one owned by its own principal. All required checks, live policy,
-  In `shadow_only` mode, an eligible independent human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head is also an accepted code review verdict alongside the registered App verdict; if either source requests changes on that head, changes win (feedback #407). `distributed_enforced` behavior is unchanged.
-  applicable merge reservations and GitHub branch protections still apply.
+  Every protected change requires an independent human maintainer's
+  `APPROVED` review on the current head, including a
+  [maintainer-owned release](docs/pr-lifecycle-claims.md#maintainer-owned-releases).
+  For the standard review path, only CI may merge and it cannot merge its
+  own PR. A verified owner with a live `reserve_maintainer_merge` reservation
+  may merge their own approved head. All required checks and GitHub branch
+  protections still apply.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for

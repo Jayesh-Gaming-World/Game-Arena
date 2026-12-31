@@ -44,6 +44,9 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/review_verdict.mjs",
     "tools/pr-owner-labels.mjs",
     "tools/maintainer-approval-label.mjs",
+    "backend/app/distributed_review.py",
+    "backend/app/maintainer_merge.py",
+    "backend/app/maintainer_ci.py",
     ".github/workflows/lobby-smoke.yml",
     ".github/workflows/enforce-rules-review.yml",
     "docs/ci.md",
@@ -69,7 +72,7 @@ for (const p of PROTECTED_PATHS) {
     const head = "a".repeat(40);
     const r = evaluatePrRules(base({
       author: "game-arena-grok-bot[bot]",
-      files: [p],
+      files: [p, "backend/tests/test_maintainer_merge.py"],
       headSha: head,
       reviews: [{ id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-29T20:00:00Z", user: { login: "maintainer-one" } }],
       trustedApprovers: ["maintainer-one", "jayeshVenkat"],

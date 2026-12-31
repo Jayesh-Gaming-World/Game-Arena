@@ -38,6 +38,45 @@ The [scheduler setup guide](CHATGPT_SCHEDULER_SETUP.md) describes the broader
 heartbeat-based fallback design; the job types above can instead use
 per-job MCP claims, without a machine heartbeat or a separate state store.
 
+## Maintainer-owned releases
+
+This exception replaces the CI and review handoffs in stages 2, 3 and 5 for
+a maintainer releasing their own PR. It applies in both review modes. All
+contributor PRs, App authors and PRs belonging to someone else follow the
+standard process below. No existing PR is selected automatically.
+
+1. Confirm the signed-in GitHub account has maintain or admin permission
+   upstream. Use the same active Feedback maintainer with enabled `ci` and
+   `merge` roles, registered actor and environment. The PR author, Lifecycle-Owner
+   and in-progress feedback fixer must match. Use the usual draft and ready
+   steps. Use your own fork or an authorized upstream branch.
+2. Monitor the ready PR yourself. On failure or conflict, use the CI send-back
+   procedure on your own PR, including the head-specific note, and convert it
+   to draft. Claim `address_ci_failures` before repair and mark ready under
+   that claim. Never rerun jobs. Review your own diff without filing an
+   approval. Resolve change requests and respect active claims.
+3. Require green `main`, the current head's full Lobby startup run with every
+   selected job passing, and the owner header check. Protected changes still
+   require an independent human maintainer's GitHub approval on this head,
+   including for renamed files. A successful later review check can clear
+   only the pending approval failure. Never bypass GitHub protections.
+4. Call `reserve_maintainer_merge` with `actor`, `environment`, `pr_number`,
+   `head_sha` and a fresh `invocation_id`. The service verifies live evidence
+   and uses the same exclusive reservation as distributed review. It records
+   `route=maintainer` and a null `review_generation`. No separate agent
+   verdict or `pr_review` claim is needed. Stop on unavailable evidence,
+   competing work, an expired lease or any response without `acquired=true`.
+5. Recheck ownership, policy, base, head and approvals. During the lease use
+   GitHub's PR merge endpoint with `sha` set to the reserved head. Always
+   call `reconcile_distributed_merge` with the same actor, environment, PR
+   number, invocation and returned generation, including after a timeout
+   or an aborted attempt. Never replay an uncertain write.
+6. After GitHub confirms the merge, use the normal `post_merge_verification`
+   claim and actions. Mark feedback fixed, sync and verify the merged
+   revision in production. Check desktop and mobile for UI changes or
+   exercise the affected service for backend changes. Close feedback only
+   after verification succeeds.
+
 ## Stage ownership and the ready loop
 
 | # | Stage | Owner | Claim | Responsibility |

@@ -1,5 +1,12 @@
 # Lobby and dialog checks
 
+**[Maintainer-owned releases](pr-lifecycle-claims.md#maintainer-owned-releases).**
+A verified maintainer with CI and Merge roles may handle their own PR through
+production verification. In either review mode, `reserve_maintainer_merge`
+replaces the separate CI Agent and Code Review Agent handoffs for that PR.
+Tests and independent human approval for protected files still apply.
+The standard handoffs below remain mandatory for all contributor PRs.
+
 The two checks below run in the separate Browser tests workflow
 (`browser-tests.yml`), not in pull request or push CI (feedback #371). See
 [Browser tests run separately](#browser-tests-run-separately). They reuse the

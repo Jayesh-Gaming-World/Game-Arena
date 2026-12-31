@@ -699,6 +699,8 @@
         "backend/app/agent_management.py",
         "backend/app/dev_agent_management.py",
         "backend/app/distributed_review.py",
+        "backend/app/maintainer_merge.py",
+        "backend/app/maintainer_ci.py",
         "client/src/dev/AgentManagementPage.tsx",
         "client/src/dev/AgentManagementPage.web.tsx",
         "client/src/dev/agentManagement.css",
@@ -719,6 +721,8 @@
         "backend/tests/test_agent_management.py",
         "backend/tests/test_dev_agent_management.py",
         "backend/tests/test_distributed_review.py",
+        "backend/tests/test_maintainer_merge.py",
+        "backend/tests/test_maintainer_ci.py",
         "backend/tests/test_feedback_mcp.py"
       ],
       "nodeTests": [

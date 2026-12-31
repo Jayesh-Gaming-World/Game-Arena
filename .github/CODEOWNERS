@@ -17,3 +17,6 @@
 /tools/review_verdict.mjs @jayeshVenkat @vsundramurthy
 /tools/pr-owner-labels.mjs @jayeshVenkat @vsundramurthy
 /tools/maintainer-approval-label.mjs @jayeshVenkat @vsundramurthy
+/backend/app/distributed_review.py @jayeshVenkat @vsundramurthy
+/backend/app/maintainer_merge.py @jayeshVenkat @vsundramurthy
+/backend/app/maintainer_ci.py @jayeshVenkat @vsundramurthy

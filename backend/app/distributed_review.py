@@ -2,8 +2,9 @@
 
 An independent, authenticated maintainer claims a ready exact PR head with
 green CI and records a verdict in PostgreSQL. In shadow mode this is advisory
-only; under explicit distributed enforcement a CI worker must reserve and
-reconcile its merge using an enforced exact-head verdict. No MCP review tool
+only. Enforced review requires a verdict for the current head. Verified
+maintainers can instead reserve their own release in either mode, using
+the same exclusive merge and reconciliation records. No MCP review tool
 itself mutates GitHub, and no client-reported identity, capability, head,
 CI outcome, or owner is trusted.
 """
@@ -38,6 +39,7 @@ RULE_FILES = frozenset((
     "tools/check_pr_rules.mjs", "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json", "tools/review_verdict.mjs",
     "tools/pr-owner-labels.mjs", "tools/maintainer-approval-label.mjs",
+    "backend/app/distributed_review.py", "backend/app/maintainer_merge.py", "backend/app/maintainer_ci.py",
 ))
 RULE_FILE_PREFIXES = (".github/", "docs/agents/")
 LOCK_NAMESPACE = 398
@@ -97,6 +99,11 @@ TOOL_DEFINITIONS = [
           "Maintainer only: invalidate a submitted exact-head verdict so it cannot authorize a merge.",
           {**PR, **HEAD, "reason": agent_work._field("string", minLength=1, maxLength=500)},
           (*PR, *HEAD, "reason")),
+    _tool("reserve_maintainer_merge", "Reserve a maintainer's own release",
+          "Active maintainer with CI and Merge roles only. Verify your own ready PR, green checks and "
+          "main, feedback ownership and independent human approval for protected files. Reserve without "
+          "a separate agent verdict. Merge only the reserved SHA and call reconcile_distributed_merge.",
+          CLAIM, tuple(CLAIM)),
     _tool("reserve_distributed_merge", "Reserve exclusive CI merge under distributed review policy",
           "Maintainer CI role only: verify active distributed_enforced policy, immutable exact-head enforced "
           "approved verdict from a still-active independent reviewer, green main, exact-head CI, ownership, "
@@ -249,7 +256,7 @@ def init_distributed_review() -> None:
                 pr_number INTEGER PRIMARY KEY CHECK (pr_number > 0),
                 feedback_id INTEGER NOT NULL CHECK (feedback_id > 0),
                 head_sha TEXT NOT NULL,
-                review_generation BIGINT NOT NULL CHECK (review_generation > 0),
+                review_generation BIGINT CHECK (review_generation > 0),
                 ci_agent_id BIGINT NOT NULL,
                 ci_github_user_id TEXT NOT NULL,
                 ci_login TEXT NOT NULL,
@@ -272,7 +279,7 @@ def init_distributed_review() -> None:
                 id BIGSERIAL PRIMARY KEY,
                 pr_number INTEGER NOT NULL,
                 head_sha TEXT NOT NULL,
-                review_generation BIGINT NOT NULL,
+                review_generation BIGINT,
                 ci_agent_id BIGINT NOT NULL,
                 ci_github_user_id TEXT NOT NULL,
                 ci_login TEXT NOT NULL,
@@ -286,6 +293,14 @@ def init_distributed_review() -> None:
                 main_run_id BIGINT NOT NULL,
                 occurred_at TIMESTAMPTZ NOT NULL
             )
+        """)
+
+        # NULL identifies an owner release. It never creates a review verdict.
+        connection.execute("""
+            ALTER TABLE distributed_merge_reservations ALTER COLUMN review_generation DROP NOT NULL
+        """)
+        connection.execute("""
+            ALTER TABLE distributed_merge_events ALTER COLUMN review_generation DROP NOT NULL
         """)
 
 
@@ -889,6 +904,7 @@ def _serialize_reservation(row, now):
                "ci_login", "ci_actor", "ci_environment", "generation", "state", "merge_commit_sha",
                "note", "ci_run_id", "main_run_id", "reserved_at", "lease_expires_at", "finished_at")
     result = {key: row.get(key) for key in visible}
+    result["route"] = "maintainer" if row["review_generation"] is None else "distributed"
     if result["state"] == "reserved" and row["lease_expires_at"] and row["lease_expires_at"] <= now:
         result["state"] = "lease_expired"
     for key in ("reserved_at", "lease_expires_at", "finished_at"):
@@ -970,20 +986,40 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
     if not _verdict_is_current_policy(row, policy):
         raise DistributedReviewError("Verdict predates active distributed enforcement activation; re-review required.")
     _verify_active_reviewer(connection, row, binding, owner, now)
+    return _store_reservation(connection, identity, ci_agent, args, binding, main_run_id,
+                              rule_files_touched, now, policy, row)
+
+
+def _merge_notice(mode, review_generation):
+    if review_generation is None:
+        return ("Maintainer-owned release. Merge only a live acquired reservation at its verified SHA "
+                "and reconcile the GitHub result. No independent agent verdict was issued.")
+    return _notice_for(mode)
+
+
+def _store_reservation(connection, identity, ci_agent, args, binding, main_run_id,
+                       rule_files_touched, now, policy, row):
+    mode = policy["review_policy"]
+    review_generation = row["generation"] if row is not None else None
+    notice = _merge_notice(mode, review_generation)
 
     existing = connection.execute(
         "SELECT * FROM distributed_merge_reservations WHERE pr_number = %s", (binding["pr_number"],)
     ).fetchone()
     if existing and existing["state"] == "reserved":
         live = existing["lease_expires_at"] and existing["lease_expires_at"] > now
-        if (not live or existing["review_generation"] != row["generation"]
-                or existing["reserved_at"] < _activation(policy)):
+        if (not live or existing["review_generation"] != review_generation
+                or (row is not None and existing["reserved_at"] < _activation(policy))
+                or (row is None and (existing["head_sha"] != binding["head_sha"]
+                                     or existing["feedback_id"] != binding["feedback_id"]
+                                     or existing["ci_run_id"] != binding["ci_run_id"]
+                                     or existing["main_run_id"] != main_run_id))):
             raise DistributedReviewError("Outstanding merge reservation requires reconciliation before a fresh reservation.")
         same = (existing["ci_github_user_id"] == identity.user_id and existing["ci_agent_id"] == ci_agent["agent_id"]
                 and existing["invocation_id"] == args["invocation_id"] and existing["head_sha"] == binding["head_sha"])
         return {"mode": mode, "acquired": same, "reason": "already_reserved" if same else "busy",
                 "reservation": _serialize_reservation(existing, now), "review": _serialize(row, now),
-                "rule_files_touched": rule_files_touched, "notice": _notice_for(mode)}
+                "rule_files_touched": rule_files_touched, "notice": notice}
     if existing and existing["state"] == "merged" and existing["head_sha"] == binding["head_sha"]:
         raise DistributedReviewError("This PR head is already recorded as merged.")
     if connection.execute("""
@@ -1008,14 +1044,14 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
             ci_run_id=EXCLUDED.ci_run_id, main_run_id=EXCLUDED.main_run_id,
             reserved_at=EXCLUDED.reserved_at, lease_expires_at=EXCLUDED.lease_expires_at, finished_at=NULL
         RETURNING *
-    """, (binding["pr_number"], binding["feedback_id"], binding["head_sha"], row["generation"],
+    """, (binding["pr_number"], binding["feedback_id"], binding["head_sha"], review_generation,
           ci_agent["agent_id"], identity.user_id, identity.login.casefold(), args["actor"],
           args["environment"], generation, args["invocation_id"], binding["ci_run_id"],
           main_run_id, now, now + MERGE_LEASE)).fetchone()
     _audit_merge(connection, res, "reserved", now)
     return {"mode": mode, "acquired": True, "reservation": _serialize_reservation(res, now),
             "review": _serialize(row, now), "rule_files_touched": rule_files_touched,
-            "notice": _notice_for(mode)}
+            "notice": notice}
 
 
 def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
@@ -1026,8 +1062,9 @@ def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
     if (res is None or res["ci_github_user_id"] != identity.user_id or res["ci_agent_id"] != ci_agent["agent_id"]
             or res["generation"] != args["generation"] or res["invocation_id"] != args["invocation_id"]):
         raise DistributedReviewError("Exact merge reservation generation and invocation are required.")
+    notice = _merge_notice(mode, res["review_generation"])
     if res["state"] in ("merged", "aborted", "reconciled"):
-        return {"mode": mode, "reservation": _serialize_reservation(res, now), "notice": _notice_for(mode)}
+        return {"mode": mode, "reservation": _serialize_reservation(res, now), "notice": notice}
     try:
         if (raw_pr["number"] != res["pr_number"] or raw_pr["base"]["ref"] != "main"
                 or raw_pr["base"]["repo"]["full_name"].casefold() != REPOSITORY.casefold()
@@ -1057,7 +1094,7 @@ def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
         WHERE pr_number=%s RETURNING *
     """, (new_state, merge_sha, note, now, res["pr_number"])).fetchone()
     _audit_merge(connection, res, new_state, now)
-    return {"mode": mode, "reservation": _serialize_reservation(res, now), "notice": _notice_for(mode)}
+    return {"mode": mode, "reservation": _serialize_reservation(res, now), "notice": notice}
 
 
 def developer_review_snapshot(connection=None, limit=MAX_LIST):
@@ -1175,6 +1212,9 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
             _lock(connection)
             _authorize(connection, identity)
             return _dismiss_verdict(connection, identity, args, _now(connection))
+    if name == "reserve_maintainer_merge":
+        from app import maintainer_merge
+        return maintainer_merge.reserve(identity, args)
     if name == "reserve_distributed_merge":
         with get_connection() as connection:
             _ci_agent(connection, identity, args, require_active=True)

@@ -32,7 +32,8 @@ const CONTRACT = [
   ["authenticated maintainer authorship", /using its own authenticated GitHub maintainer login/],
   ["App authorship optional", /GitHub App `game-arena-grok-bot\[bot\]` remains optional/],
   ["independent human approval", /different eligible human GitHub maintainer principal from both the verified pull request author and its Lifecycle-Owner/],
-  ["CI-only non-self merge", /Only CI may merge, never its own PR or one owned by its own principal/],
+  ["standard merge remains independent", /only CI may merge and it cannot merge its own PR/],
+  ["owner release requires a reservation and an approved head", /verified owner with a live `reserve_maintainer_merge` reservation may merge their own approved head/],
   ["enforce-rules retained as secondary enforcement", /existing `enforce-rules` CI check is retained as a secondary enforcement mechanism/],
 ];
 
