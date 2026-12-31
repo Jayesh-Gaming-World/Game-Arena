@@ -1,0 +1,80 @@
+"""Live GitHub reads for PR verification. Only cache throttling, never evidence."""
+import json
+import logging
+import math
+import os
+import threading
+import time
+
+import httpx
+
+_log = logging.getLogger(__name__)
+_lock = threading.Lock()
+_resume = {}  # Process-local, separate anonymous and authenticated quotas.
+
+
+class VerificationError(Exception):
+    """Safe to display through MCP."""
+
+
+def _check_limit(authenticated, delay=0):
+    with _lock:
+        now = time.monotonic()
+        until = _resume.get(authenticated, 0)
+        if delay:
+            until = _resume[authenticated] = max(until, now + delay)
+        if until > now:
+            mode = "authenticated" if authenticated else "anonymous"
+            raise VerificationError(
+                f"GitHub rate limit ({mode}). Retry in {math.ceil(until - now)} seconds.")
+
+
+def _delay(response):
+    headers = response.headers
+    if response.status_code != 429 and not (
+        response.status_code == 403 and
+        ("retry-after" in headers or headers.get("x-ratelimit-remaining") == "0")
+    ):
+        return 0
+    try:
+        seconds = int(headers.get("retry-after", 0))
+        if headers.get("x-ratelimit-remaining") == "0":
+            seconds = max(seconds, int(headers.get("x-ratelimit-reset", 0)) - int(time.time()))
+        return min(seconds, 3600) if seconds > 0 else 60
+    except ValueError:
+        return 60
+
+
+def read(path, *, limit, params=None, missing_ok=False):
+    """Only internal API paths, no redirects, no credential downgrade on error."""
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "game-arena-distributed-review"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with httpx.Client(timeout=httpx.Timeout(5, connect=2), follow_redirects=False) as client:
+        for attempt in range(2):
+            _check_limit(bool(token))
+            try:
+                with client.stream("GET", "https://api.github.com/" + path, params=params,
+                                   headers=headers) as response:
+                    status = response.status_code
+                    if status == 404 and missing_ok:
+                        return {}
+                    if status != 200:
+                        _log.warning("GitHub verification HTTP %d authenticated=%s", status, bool(token))
+                        _check_limit(bool(token), _delay(response))
+                        if not attempt and status in (502, 503, 504) and "retry-after" not in response.headers:
+                            continue
+                        raise VerificationError(f"GitHub verification failed (HTTP {status}).")
+                    data = bytearray()
+                    for chunk in response.iter_bytes():
+                        if len(data) + len(chunk) > limit:
+                            raise VerificationError("GitHub verification response exceeded the size limit.")
+                        data.extend(chunk)
+                    return json.loads(data)
+            except httpx.TransportError:
+                if attempt:
+                    raise VerificationError("GitHub connection failed. Retry later.") from None
+            except (httpx.HTTPError, ValueError, TypeError):
+                raise VerificationError("Invalid GitHub verification response.") from None
