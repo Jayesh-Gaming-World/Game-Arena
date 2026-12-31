@@ -426,8 +426,98 @@ async function readTimings(page) {
   });
 }
 
+// Feedback #287: only a 401 signs a player out. Any other /api/me failure is temporary.
+async function exerciseSession(browser, {tag, viewport, mobile}) {
+  const scenarios = [
+    {name: "503 then 200 restores the account", owner: "account", replies: [503, 200], end: "account", calls: 2},
+    {name: "a lasting failure offers Retry", owner: "account", replies: [503, 503, 503, 200], end: "retry", calls: 4},
+    {name: "an earlier visit without a recorded owner is protected", owner: null, guestChosen: false,
+      replies: [503, 503, 503, 200], end: "retry", calls: 4},
+    {name: "401 signs the player out", owner: "account", replies: [401], end: "guest", calls: 1},
+    {name: "a guest starts without the server", owner: "guest", replies: [503], end: "guest", calls: 1},
+  ];
+  for (const scenario of scenarios) {
+    const context = await browser.newContext({viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block"});
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    const errors = [], identities = [];
+    let calls = 0;
+    page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript(({owner, guestChosen}) => {
+      localStorage.setItem("mini-basketball-name", "StartupTester");
+      if (guestChosen) localStorage.setItem("arena-continue-as-guest", "1");
+      localStorage.setItem("mini-basketball-cookie-choice", "declined");
+      if (owner) localStorage.setItem("arena-session-owner", owner);
+    }, {owner: scenario.owner, guestChosen: scenario.guestChosen !== false});
+    await page.route("**/*", async route => {
+      const url = new URL(route.request().url()), path = url.pathname;
+      if (url.origin !== site) return route.abort();
+      if (path === "/api/me") {
+        const status = scenario.replies[Math.min(calls++, scenario.replies.length - 1)];
+        return route.fulfill({status, json: status === 200 ? profile : {detail: "fixture " + status}});
+      }
+      if (path === "/api/wallet") {
+        identities.push(route.request().headers()["x-guest-id"] ? "guest" : "account");
+        return route.fulfill({json: wallet});
+      }
+      if (path === "/api/version") return route.fulfill({json: build});
+      if (path === "/api/games/status") return route.fulfill({json: gameCatalog()});
+      if (path === "/api/auth/providers") return route.fulfill({json: providers});
+      if (path.startsWith("/api/")) return route.fulfill({json: {}});
+      const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
+      if (!file.startsWith(web + sep)) return route.abort();
+      return route.fulfill({path: file}).catch(() => route.abort().catch(() => {}));
+    });
+    try {
+      await page.goto(site, {waitUntil: "domcontentloaded"});
+      if (scenario.end === "retry") {
+        const card = page.locator("#arena-session-unavailable"), retry = page.locator("#arena-session-retry");
+        await card.waitFor({state: "visible"});
+        assert.equal(await page.locator("#arena-signin").count(), 0, "No guest controls while the account is unknown");
+        assert.deepEqual(identities, [], "No wallet is requested before the identity is known");
+        await page.keyboard.press("Escape");
+        assert.ok(await card.isVisible(), "Escape must not start guest play");
+        await page.waitForTimeout(400); // The dialog fades in.
+        for (const target of [card, retry]) {
+          const box = await target.boundingBox();
+          assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width &&
+            box.y + box.height <= viewport.height, "Retry dialog is clipped");
+        }
+        assert.ok((await retry.boundingBox()).height >= 44, "Retry is large enough to tap");
+        await page.screenshot({path: "startup-session-" + tag + ".png"});
+        await (mobile ? retry.tap() : retry.click());
+        await card.waitFor({state: "hidden"});
+      }
+      if (scenario.end === "guest") {
+        await page.locator("#arena-signin").getByText("Sign in", {exact: true}).waitFor({state: "visible"});
+        await page.getByText("123 AC", {exact: true}).waitFor({state: "visible"});
+        assert.ok(identities.length && identities.every(id => id === "guest"));
+      } else {
+        await page.locator("#arena-player-name").waitFor({state: "visible"});
+        await page.getByText("123 AC", {exact: true}).waitFor({state: "visible"});
+        assert.ok(identities.length && identities.every(id => id === "account"), "The account never becomes a guest");
+      }
+      assert.equal(calls, scenario.calls, "Unexpected number of /api/me requests");
+      assert.equal(await page.evaluate(() => localStorage.getItem("arena-session-owner")),
+        scenario.end === "guest" ? "guest" : "account");
+      assert.deepEqual(errors, []);
+    } catch (err) {
+      await page.screenshot({path: "failure-startup-session-" + tag + ".png"}).catch(() => {});
+      throw new Error(tag + " / " + scenario.name, {cause: err});
+    } finally {
+      await context.close();
+    }
+  }
+  console.log(tag, "startup session recovery passed");
+}
+
 const browser = await chromium.launch({channel: process.env.ARENA_BROWSER_CHANNEL});
 try {
+  for (const size of [
+    {tag: "desktop", viewport: {width: 1280, height: 800}, mobile: false},
+    {tag: "phone", viewport: {width: 390, height: 844}, mobile: true},
+    {tag: "landscape", viewport: {width: 844, height: 390}, mobile: true},
+  ]) await exerciseSession(browser, size);
   for (const mobile of [false, true]) await exercise(browser, mobile);
 } finally {
   await browser.close();

@@ -24,7 +24,6 @@ import {
   useGraphicsQuality,
   type GraphicsQualityPreference,
 } from "./graphicsQuality";
-import { AccountDataSection } from "./AccountDataSection";
 import type { AccountDataIdentity } from "./accountData";
 import { AccountInfoRow } from "./AccountInfoRow";
 
@@ -403,6 +402,10 @@ const AccountInfoDetails = lazy(() => import("./AccountInfoDetails").catch(() =>
   default: () => <Text style={styles.error} accessibilityRole="alert">Could not load account info. Reload to try again.</Text>,
 })));
 
+const AccountDataSection = lazy(() => import("./AccountDataSection").then(module => ({ default: module.AccountDataSection })).catch(() => ({
+  default: () => <Text style={styles.error} accessibilityRole="alert">Could not load account data options. Reload to try again.</Text>,
+})));
+
 export type NameSaveResult = { ok: boolean; message: string };
 
 export function SettingsPanel({
@@ -737,7 +740,7 @@ export function SettingsPanel({
                   </Suspense>
                 ) : null}
               </View>
-              {visible ? <AccountDataSection
+              {visible ? <Suspense fallback={<Text style={styles.rowHint}>Loading account data options…</Text>}><AccountDataSection
                 key={JSON.stringify([apiBase, accountOwnerKey, signedIn])}
                 visible={visible}
                 signedIn={signedIn}
@@ -745,7 +748,7 @@ export function SettingsPanel({
                 sessionToken={sessionToken}
                 accountOwnerKey={accountOwnerKey}
                 onDeleted={(identity) => onAccountDeleted?.(identity)}
-              /> : null}
+              /></Suspense> : null}
             </View>
             <View style={styles.section} nativeID="settings-age-guidance">
               <Text style={styles.sectionLabel} accessibilityRole="header">AGE &amp; PARENTS</Text>

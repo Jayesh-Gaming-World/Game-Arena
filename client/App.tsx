@@ -26,6 +26,7 @@ import Svg, { Path } from "react-native-svg";
 import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, feedbackSubmitErrorMessage, resolveApiBase } from "./src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
+import { mayHaveAccount, restoreStartupSession } from "./src/startupSession";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { LazyArenaShop as ArenaShop } from "./src/shop/LazyArenaShop";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
@@ -74,6 +75,8 @@ import {
 import {
   applyCookieChoice,
   clearSessionToken,
+  loadSessionOwner,
+  saveSessionOwner,
   COOKIE_SESSION,
   loadCookieChoice,
   loadSessionToken,
@@ -516,6 +519,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   // True only after "My reports" has loaded successfully at least once for this session.
   const [feedbackLoaded, setFeedbackLoaded] = useState(false);
   const [authReady, setAuthReady] = useState(false);
+  const startupSessionRef = useRef<{ apiBase: string; token: string; name: string; guestChosen: boolean } | null>(null);
+  const restoringRef = useRef(false);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [sessionRetrying, setSessionRetrying] = useState(false);
   useEffect(() => { if (authReady) markStartup("auth-settled"); }, [authReady]);
   const [sessionToken, setSessionToken] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -805,7 +812,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     : profile.needs_gamer_id ? "onboard" as const : gamerIdEditing ? "edit" as const : null;
   const paused = queueOpen || leaving || !!leaveRequest || menuOpen || howToOpen || badgesOpen
     || feedbackOpen || loginOpen || settingsOpen || acInfoOpen || shopOpen || leaderboardOpen || developerOpen
-    || accountDeletedNotice || !!activeSharedPause || !!parkedResult || !!gamerIdMode;
+    || sessionUnavailable || accountDeletedNotice || !!activeSharedPause || !!parkedResult || !!gamerIdMode;
 
   function observedPlaySession(): presence.ObservedPlaySession | null {
     const game = currentGame?.card.slug;
@@ -888,7 +895,6 @@ function Arena({ signOut }: { signOut: () => void }) {
         return [saved, token, nextGuestId] as const;
       })
       .then(async ([saved, token, nextGuestId]) => {
-      const resumeGuest = saved.guestChosen || Boolean(saved.name);
       setGuestId(nextGuestId);
       guestIdRef.current = nextGuestId;
       const nextApiBase = resolveApiBase(saved.apiBase);
@@ -925,32 +931,55 @@ function Arena({ signOut }: { signOut: () => void }) {
           setLoginOpen(true);
         }
       }
+      startupSessionRef.current = { apiBase: nextApiBase, token, name: saved.name, guestChosen: saved.guestChosen };
+      await restoreSession();
+    });
+  }, []);
+
+  async function restoreSession() {
+    const startup = startupSessionRef.current;
+    if (!startup || restoringRef.current) return;
+    const { apiBase: base, token, name: startupName, guestChosen } = startup;
+    const canResumeGuest = guestChosen || Boolean(startupName);
+    restoringRef.current = true;
+    setSessionRetrying(true);
+    try {
       if (token) {
-        try {
-          const restored = await loadProfile(nextApiBase, token);
+        const owner = await loadSessionOwner();
+        // A device last confirmed as a guest starts after one attempt, so guests can still play offline.
+        const session = await restoreStartupSession(
+          signal => loadProfile(base, token, signal), owner === "guest" ? { pausesMs: [] } : {});
+        if (session.status === "unavailable" && mayHaveAccount(owner, { name: startupName, guestChosen })) {
+          // Never swap a possible account for a guest. Stay here until the server answers.
+          setSessionUnavailable(true);
+          return;
+        }
+        if (session.status === "signed-in") {
+          void saveSessionOwner("account");
           setSessionToken(token);
           sessionTokenRef.current = token;
-          setProfile(restored);
-          setName(restored.display_name);
-          setSavedName(restored.display_name);
+          setProfile(session.profile);
+          setName(session.profile.display_name);
+          setSavedName(session.profile.display_name);
           setLoginOpen(false);
-        } catch {
-          await clearSessionToken();
-          if (token === COOKIE_SESSION && resumeGuest) {
-            continueAsGuest(saved.name);
-          } else {
-            setLoginOpen(true);
-          }
+        } else {
+          if (session.status === "signed-out") await clearSessionToken();
+          if (token === COOKIE_SESSION && canResumeGuest) continueAsGuest(startupName);
+          else setLoginOpen(true);
         }
-      } else if (resumeGuest) {
-        continueAsGuest(saved.name);
+      } else if (canResumeGuest) {
+        continueAsGuest(startupName);
       } else {
         setLoginOpen(true);
       }
+      setSessionUnavailable(false);
       setPrefsReady(true);
       setAuthReady(true);
-    });
-  }, []);
+    } finally {
+      restoringRef.current = false;
+      setSessionRetrying(false);
+    }
+  }
 
   useEffect(() => {
     if (screen !== "game" || hoopsReady || courtLoading || hoopsHeld || paused || resultOpen) {
@@ -2752,6 +2781,33 @@ function Arena({ signOut }: { signOut: () => void }) {
           onClose={closeShop}
         />
       ) : null}
+
+      <Modal
+        visible={sessionUnavailable}
+        transparent
+        accessibilityLabel="Can't reach your account"
+        animationType="fade"
+        onRequestClose={() => {}}
+      >
+        <View style={styles.modalBackdrop}>
+          <View nativeID="arena-session-unavailable" style={[styles.card, styles.feedbackCard]}>
+            <Text style={styles.cardTitle}>Can&apos;t reach your account</Text>
+            <Text style={styles.copy} accessibilityRole="alert">
+              You have not been signed out. Check your connection, then try again.
+            </Text>
+            <Pressable
+              nativeID="arena-session-retry"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: sessionRetrying, busy: sessionRetrying }}
+              disabled={sessionRetrying}
+              style={[styles.primaryButton, { minHeight: 44, justifyContent: "center" }, sessionRetrying && { opacity: 0.55 }]}
+              onPress={() => void restoreSession()}
+            >
+              <Text style={styles.primaryLabel}>{sessionRetrying ? "Trying again…" : "Retry"}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={authReady && loginOpen && !feedbackOpen && !accountDeletedNotice}

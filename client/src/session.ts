@@ -2,9 +2,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { apiRequest } from "./api";
+import type { SessionOwner } from "./startupSession";
 
 const SESSION_KEY = "mini-basketball-session";
 const COOKIE_CHOICE_KEY = "mini-basketball-cookie-choice";
+// Not a credential: only records whether the server last confirmed an account or a guest here.
+const SESSION_OWNER_KEY = "arena-session-owner";
 
 // Whether the person agreed to cookies that remember their sign-in. null means they have not chosen yet.
 export type CookieChoice = "accepted" | "declined" | null;
@@ -105,7 +108,28 @@ export async function loadSessionToken(apiBase = ""): Promise<string> {
   return COOKIE_SESSION;
 }
 
+export async function loadSessionOwner(): Promise<SessionOwner> {
+  // Native apps keep a token only while signed in, so having one already means an account.
+  if (Platform.OS !== "web") return "account";
+  try {
+    const saved = await AsyncStorage.getItem(SESSION_OWNER_KEY);
+    return saved === "account" || saved === "guest" ? saved : "";
+  } catch {
+    return "";
+  }
+}
+
+export async function saveSessionOwner(owner: "account" | "guest"): Promise<void> {
+  if (Platform.OS !== "web") return;
+  try {
+    await AsyncStorage.setItem(SESSION_OWNER_KEY, owner);
+  } catch {
+    // Startup then falls back to the saved name and guest choice.
+  }
+}
+
 export async function saveSessionToken(token: string): Promise<void> {
+  await saveSessionOwner("account");
   if (Platform.OS === "web") {
     // The server already set the cookie on login.
     await writeValue(null);
@@ -115,5 +139,6 @@ export async function saveSessionToken(token: string): Promise<void> {
 }
 
 export async function clearSessionToken(): Promise<void> {
+  await saveSessionOwner("guest");
   await writeValue(null);
 }
