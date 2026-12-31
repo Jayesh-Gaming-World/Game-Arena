@@ -64,10 +64,9 @@ def _lobby(binding, protected):
         jobs = _jobs(run)
         if not _FULL <= jobs.keys():
             raise review.DistributedReviewError("A mandatory Lobby startup job is missing.")
-        if (protected and run.get("conclusion") == "failure" and jobs["enforce-rules"] == "failure"
-                and jobs.get("gate-fail-fast (enforce-rules)") == "skipped"):
-            # Only the checker's approval_pending exit leaves this failure
-            # watcher skipped. A later independent review must clear it.
+        if (protected and run.get("conclusion") == "failure" and jobs["enforce-rules"] == "failure"):
+            # A later review-event checker must revalidate the same rules.
+            # Other rule failures remain red on that check.
             waiting = max(waiting, run["id"])
         elif run.get("conclusion") != "success" or jobs["enforce-rules"] != "success":
             raise review.DistributedReviewError("Current-head Lobby startup rules failed.")

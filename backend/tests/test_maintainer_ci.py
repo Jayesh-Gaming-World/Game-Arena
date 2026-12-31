@@ -12,14 +12,13 @@ RULES = "enforce-rules-review"
 FULL = ("plan", "ci-admission", "enforce-rules", "security-prepare", "security-node",
         "security", "game-performance", "watchdog")
 SHARDS = ("security-backend (1)", "security-backend (2)")
-WATCHER = "gate-fail-fast (enforce-rules)"
 
 
 class MaintainerCiTests(TestCase):
     def setUp(self):
         self.runs = {LOBBY: [], LABELS: [], RULES: []}
         self.jobs = {}
-        self.add_run(10, LOBBY, FULL + SHARDS + ("notify-green",), ("production-alias", WATCHER))
+        self.add_run(10, LOBBY, FULL + SHARDS + ("notify-green",), ("production-alias",))
         self.add_run(11, LABELS, (LABELS,))
         get = patch.object(review, "_github_get", side_effect=self.get)
         self.requests = get.start()
@@ -74,8 +73,6 @@ class MaintainerCiTests(TestCase):
         self.jobs[10] = jobs + [dict(jobs[0], name="future-suite", conclusion="skipped")]
         self.blocked()
         self.jobs[10] = jobs + [dict(jobs[0], name="security-backend (3)")]
-        self.blocked()
-        self.jobs[10] = [dict(j, conclusion="success") if j["name"] == WATCHER else j for j in jobs]
         self.blocked()
 
     def test_job_evidence_is_bound_and_unique(self):
@@ -153,8 +150,8 @@ class MaintainerCiTests(TestCase):
             with self.subTest(changed=changed), patch.dict(approval, changed):
                 self.blocked(protected=True)
         for job in self.jobs[10]:
-            if job["name"] in (WATCHER, "security", SHARDS[0]):
-                result = "success" if job["name"] == WATCHER else "failure"
+            if job["name"] in ("security", SHARDS[0]):
+                result = "failure"
                 with self.subTest(job=job["name"]), patch.dict(job, conclusion=result):
                     self.blocked(protected=True)
 

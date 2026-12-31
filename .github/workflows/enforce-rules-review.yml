@@ -92,7 +92,7 @@ jobs:
             }));
           '
           # Exit 3 means the only failure is a missing human maintainer
-          # approval. Record it so gate-fail-fast leaves the other checks alone.
+          # approval. Other checks continue and report their own results.
           set +e
           node tools/check_pr_rules.mjs pr-rules-input.json
           status=$?

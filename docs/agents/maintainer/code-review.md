@@ -163,7 +163,7 @@ Request changes, and list the fix, when a PR:
 - When reviewing docs PRs, check that every item in the CI Agent's master
   list of rules landed in some doc.
 
-- **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request requires independent human approval and has no eligible current-head `APPROVED` review. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
+**Contributor approval label.** The main workflow runs the `contributor-approval-label` job alongside `check-pr-conflicts` after required main checks pass. It reconciles `approval:contributor` on open contributor PRs that change sensitive authority or automation files and lack a valid independent approval. PR CI enforces protected-file approval independently of this label. The label may lag until the next successful main push.
 
 ## Never
 
