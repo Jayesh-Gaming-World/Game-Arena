@@ -95,6 +95,9 @@ TRUSTED_ORIGINS = {
 }
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 NO_STORE = {"Cache-Control": "no-store"}
+ACTOR_SETUP_MESSAGE = (
+    "Reconnect Game Arena Feedback and confirm human or the suggested chat app actor before writing."
+)
 
 STATUSES = ["open", "in_progress", "fixed", "deployed", "closed"]
 PRIORITIES = ["P0", "P1", "P2", "P3"]
@@ -152,13 +155,17 @@ def _tool(name: str, title: str, description: str, schema: dict, scope: str, *,
 
 TOOLS = [
     _tool(
-        "who_am_i", "Who am I", "Show the signed-in GitHub user, OAuth role, granted scopes and current maintainer authorization.",
+        "who_am_i", "Who am I", "Show the signed-in GitHub user, confirmed actor, OAuth role, scopes, "
+        "and current maintainer authorization.",
         _schema({}), READ, read_only=True, meta={"openai/profile": True},
         output=_schema({
             "id": {"type": "string", "minLength": 1},
             "name": {"type": "string"},
             "nickname": {"type": "string"},
             "github_user": {"type": "string"},
+            "actor": {"type": ["string", "null"]},
+            "actor_setup_required": {"type": "boolean"},
+            "actor_setup": {"type": "string"},
             "role": {"type": "string", "enum": ["writer", "reader"]},
             "maintainer_authorized": {"type": "boolean"},
             "scopes": {"type": "array", "items": {"type": "string"}},
@@ -609,8 +616,12 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         return {
             "id": f"github:{identity.user_id}",
             "name": identity.login,
-            "nickname": f"{identity.login} ({identity.role})",
+            "nickname": (pr_inbox.format_agent_label(identity.login, identity.actor)
+                         if identity.actor else f"{identity.login} ({identity.role})"),
             "github_user": identity.login,
+            "actor": identity.actor,
+            "actor_setup_required": identity.actor_setup_required,
+            **({"actor_setup": ACTOR_SETUP_MESSAGE} if identity.actor_setup_required else {}),
             "role": identity.role,
             "scopes": sorted(identity.scopes),
             "maintainer_authorized": bot_collaboration.is_maintainer(identity),
@@ -720,8 +731,33 @@ def _challenge(origin: str, error: str = "", scope: str = f"{READ} {WRITE}") -> 
     return value
 
 
+def _check_write_actor(name: str, arguments: dict, actor: str) -> None:
+    """Bind caller attribution without changing the target of a feedback edit."""
+    field = {"create_feedback": "reporter_actor", "record_review_learning": "reviewer_actor"}.get(name, "actor")
+    if name == "triage_feedback" and arguments.get("status") == "in_progress" and "fixer" not in arguments:
+        field = "fixer_actor"
+        if arguments.get(field) is None:
+            # The update handler retains any existing fixer actor when omitted.
+            return
+    if field not in arguments:
+        return
+    try:
+        supplied = normalize_actor_slug(arguments[field], field)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    if supplied != actor:
+        raise ToolError(f"{field} must match this connection's confirmed actor ({actor}).")
+
+
 def _tool_result(name: str, arguments: dict, identity: Identity, origin: str) -> dict:
-    required = TOOLS_BY_NAME[name]["securitySchemes"][0]["scopes"][0]
+    tool = TOOLS_BY_NAME[name]
+    write = not tool["annotations"]["readOnlyHint"]
+    required = tool["securitySchemes"][0]["scopes"][0]
+    if write and not identity.actor and (identity.actor_setup_required or WRITE in identity.scopes):
+        challenge = _challenge(origin, "insufficient_scope")
+        challenge += ', error_description="Confirm an actor before writing"'
+        return {"content": [{"type": "text", "text": ACTOR_SETUP_MESSAGE}], "isError": True,
+                "_meta": {"mcp/www_authenticate": [challenge]}}
     if required not in identity.scopes:
         message = f"Insufficient scope: {name} needs {required}. You are signed in as a {identity.role}."
         challenge = _challenge(origin, "insufficient_scope", f"{READ} {required}")
@@ -729,6 +765,8 @@ def _tool_result(name: str, arguments: dict, identity: Identity, origin: str) ->
         return {"content": [{"type": "text", "text": message}], "isError": True,
                 "_meta": {"mcp/www_authenticate": [challenge]}}
     try:
+        if write and identity.actor:
+            _check_write_actor(name, arguments, identity.actor)
         value = _call(name, arguments, identity)
     except ToolError as error:
         return {"content": [{"type": "text", "text": str(error)}], "isError": True}

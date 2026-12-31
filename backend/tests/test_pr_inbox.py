@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -497,7 +498,8 @@ def test_pr_inbox_nudge_cooldown_idempotency_and_no_new_message(inbox_db):
 
     # Go through the MCP dispatcher to test tool discovery, scope, validation,
     # persistence and serialization together, not only the Python helper.
-    result = feedback_mcp._tool_result(tool_name, ping_args, identity, "https://arena.test")
+    confirmed = replace(identity, actor=ping_args["actor"])
+    result = feedback_mcp._tool_result(tool_name, ping_args, confirmed, "https://arena.test")
     assert result["isError"] is False, result
     thread = result["structuredContent"]["thread"]
     assert thread["message_count"] == 1

@@ -48,6 +48,8 @@ class Identity:
     login: str
     user_id: str
     scopes: frozenset[str]
+    actor: str | None = None
+    actor_setup_required: bool = False
 
     @property
     def role(self) -> str:
@@ -127,6 +129,16 @@ def init_mcp_oauth() -> None:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS mcp_oauth_actors (
+                client_id TEXT NOT NULL,
+                github_id TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                PRIMARY KEY (client_id, github_id)
+            )
+            """
+        )
         # Both pending sign-ins (kind 'github') and pending approvals (kind 'consent').
         connection.execute(
             """
@@ -166,6 +178,7 @@ def init_mcp_oauth() -> None:
             )
             """
         )
+        connection.execute("ALTER TABLE mcp_oauth_refresh_tokens ADD COLUMN IF NOT EXISTS actor TEXT")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_mcp_refresh_family ON mcp_oauth_refresh_tokens (family_id)"
         )
@@ -555,6 +568,61 @@ def github_identity(code: str, redirect_uri: str) -> tuple[str, str]:
         raise OAuthError("temporarily_unavailable", "GitHub sign-in is unavailable.", 502) from error
 
 
+def _registered_actor(connection, client_id: str, user_id: str) -> str | None:
+    row = connection.execute(
+        "SELECT actor FROM mcp_oauth_actors WHERE client_id = %s AND github_id = %s",
+        (client_id, user_id),
+    ).fetchone()
+    return row["actor"] if row else None
+
+
+def _actor_choices(connection, client_name: str, user_id: str) -> list[str]:
+    existing = connection.execute(
+        "SELECT DISTINCT actor FROM agent_work_agents WHERE github_user_id = %s ORDER BY actor",
+        (user_id,),
+    ).fetchall()
+    suggested = re.sub(r"[^a-z0-9]+", "-", client_name.lower()).strip("-")[:32].rstrip("-")
+    choices = [row["actor"] for row in existing]
+    if suggested:
+        choices.append(suggested)
+    return list(dict.fromkeys([*choices, "human"]))
+
+
+def _consent_page(pending: dict, consent: str, *, actor_error: bool = False) -> HTMLResponse:
+    target = urlsplit(pending["redirect_uri"])
+    writer = WRITE in pending["scopes"]
+    access = "read and change" if writer else "read"
+    actor_fields = ""
+    if writer and pending.get("actor"):
+        actor_fields = f"<p>Registered actor <strong>{html.escape(pending['actor'])}</strong>.</p>"
+    elif writer:
+        actor_fields = (
+            "<fieldset><legend>Confirm an actor for write access</legend>"
+            + ("<p role='alert'>Choose an actor or continue with read access.</p>" if actor_error else "")
+            + "".join(
+                f"<label><input type='radio' name='actor' value='{html.escape(actor)}'> "
+                f"{html.escape(actor)}</label><br>"
+                for actor in pending["actor_choices"]
+            )
+            + "</fieldset>"
+        )
+    return _page(
+        "Allow access to Arena feedback?",
+        f"<p>Signed in to GitHub as <strong>{html.escape(pending['login'])}</strong>.</p>"
+        f"<p><strong>{html.escape(pending['client_name'])}</strong> is asking to {access} "
+        "private player feedback.</p>"
+        f"<p>Access will be sent to <code>{html.escape(target.scheme + '://' + target.netloc)}</code>. "
+        "Cancel if you did not just start this from that app.</p>"
+        "<form method='post' action='/oauth/consent'>"
+        f"<input type='hidden' name='consent' value='{consent}'>"
+        f"{actor_fields}"
+        "<button name='decision' value='allow'>Allow</button>"
+        + ("<button name='decision' value='read'>Continue with read access</button>" if writer else "")
+        + "<button name='decision' value='deny'>Cancel</button></form>",
+        status=400 if actor_error else 200,
+    )
+
+
 @router.get("/oauth/github/callback")
 def github_callback(request: Request):
     origin = public_origin(request)
@@ -583,23 +651,14 @@ def github_callback(request: Request):
     # GitHub skips its own screen for an app the user already authorized, and anyone can register a
     # client. Ask here, naming where the access goes, before any code is issued.
     consent = secrets.token_urlsafe(32)
+    pending = dict(pending, login=login, user_id=user_id, scopes=sorted(granted))
     with get_connection() as connection:
-        _save_state(connection, "consent", consent, browser,
-                    dict(pending, login=login, user_id=user_id, scopes=sorted(granted)))
-    target = urlsplit(pending["redirect_uri"])
-    access = "read and change" if WRITE in granted else "read"
-    return _page(
-        "Allow access to Arena feedback?",
-        f"<p>Signed in to GitHub as <strong>{html.escape(login)}</strong>.</p>"
-        f"<p><strong>{html.escape(pending['client_name'])}</strong> is asking to {access} "
-        "private player feedback.</p>"
-        f"<p>Access will be sent to <code>{html.escape(target.scheme + '://' + target.netloc)}</code>. "
-        "Cancel if you did not just start this from that app.</p>"
-        "<form method='post' action='/oauth/consent'>"
-        f"<input type='hidden' name='consent' value='{consent}'>"
-        "<button name='decision' value='allow'>Allow</button>"
-        "<button name='decision' value='deny'>Cancel</button></form>",
-    )
+        if WRITE in granted:
+            pending["actor"] = _registered_actor(connection, pending["client_id"], user_id)
+            if not pending["actor"]:
+                pending["actor_choices"] = _actor_choices(connection, pending["client_name"], user_id)
+        _save_state(connection, "consent", consent, browser, pending)
+    return _consent_page(pending, consent)
 
 
 @router.post("/oauth/consent")
@@ -618,12 +677,47 @@ def _decide_consent(request: Request, form: dict[str, str]) -> Response:
         pending = _take_state("consent", form.get("consent", ""), request.cookies.get(BROWSER_COOKIE, ""))
     except OAuthError as error:
         return _problem(error)
-    if form.get("decision") != "allow" or not allowed_scopes(pending["login"]):
+    decision = form.get("decision")
+    allowed = allowed_scopes(pending["login"])
+    if decision not in ("allow", "read") or not allowed:
         return _redirect_back(pending["redirect_uri"], origin, pending["state"], error="access_denied")
     code = secrets.token_urlsafe(32)
     payload = {key: pending[key] for key in
                ("client_id", "redirect_uri", "challenge", "scopes", "resource", "login", "user_id")}
+    granted = set(pending["scopes"]) & allowed
+    if decision == "read" and WRITE in pending["scopes"]:
+        granted = (granted - {WRITE}) | {READ}
+    if not granted & {READ, WRITE}:
+        return _redirect_back(pending["redirect_uri"], origin, pending["state"], error="invalid_scope")
+    payload["scopes"] = sorted(granted)
     with get_connection() as connection:
+        binding = (pending["client_id"], pending["user_id"])
+        actor = _registered_actor(connection, *binding)
+        if WRITE in granted:
+            if actor is not None and actor not in (pending.get("actor"), form.get("actor")):
+                retry = secrets.token_urlsafe(32)
+                pending.update(scopes=sorted(granted), actor=actor)
+                _save_state(connection, "consent", retry, request.cookies[BROWSER_COOKIE], pending)
+                return _consent_page(pending, retry)
+            if actor is None:
+                choices = pending.get("actor_choices")
+                if choices is None:
+                    choices = _actor_choices(connection, pending["client_name"], pending["user_id"])
+                selected = form.get("actor", "")
+                if selected not in choices:
+                    retry = secrets.token_urlsafe(32)
+                    pending.update(scopes=sorted(granted), actor_choices=choices)
+                    _save_state(connection, "consent", retry, request.cookies[BROWSER_COOKIE], pending)
+                    return _consent_page(pending, retry, actor_error=True)
+                connection.execute(
+                    "INSERT INTO mcp_oauth_actors (client_id, github_id, actor) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (client_id, github_id) DO NOTHING",
+                    (*binding, selected),
+                )
+                actor = _registered_actor(connection, *binding)
+                if actor != selected:
+                    return _problem(OAuthError("invalid_request", "The actor was just registered. Reconnect to continue."))
+        payload["actor"] = actor
         connection.execute(
             "INSERT INTO mcp_oauth_codes (code_hash, family_id, payload, expires_at) "
             "VALUES (%s, %s, %s, NOW() + (%s * INTERVAL '1 second'))",
@@ -664,7 +758,12 @@ def verify_access_token(token: str, origin: str) -> Identity | None:
                 or claims["exp"] <= time.time()):
             return None
         login, user_id, family = claims["login"], claims["sub"], claims["fam"]
-        scopes = frozenset(claims["scope"].split()) & allowed_scopes(login)
+        allowed = allowed_scopes(login)
+        scopes = frozenset(claims["scope"].split()) & allowed
+        actor = claims.get("actor")
+        needs_actor = not actor and WRITE in allowed and (WRITE in scopes or claims.get("actor_setup_required"))
+        if needs_actor:
+            scopes = (scopes - {WRITE}) | {READ}
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         return None
     if READ not in scopes and WRITE not in scopes:
@@ -673,7 +772,7 @@ def verify_access_token(token: str, origin: str) -> Identity | None:
         revoked = connection.execute(
             "SELECT 1 FROM mcp_oauth_refresh_tokens WHERE family_id = %s AND revoked LIMIT 1", (family,)
         ).fetchone()
-    return None if revoked else Identity(login, user_id, scopes)
+    return None if revoked else Identity(login, user_id, scopes, actor, bool(needs_actor))
 
 
 def _revoke_family(connection, family: str) -> None:
@@ -681,20 +780,24 @@ def _revoke_family(connection, family: str) -> None:
 
 
 def _issue(connection, origin: str, *, family: str, client_id: str, login: str, user_id: str,
-           granted: list[str], effective: list[str]) -> dict:
+           granted: list[str], effective: list[str], actor: str | None = None) -> dict:
     now = int(time.time())
     refresh = secrets.token_urlsafe(48)
+    needs_actor = WRITE in effective and actor is None
+    if needs_actor:
+        effective = sorted((set(effective) - {WRITE}) | {READ})
     # The stored scopes stay as consented; the access token carries what is allowed today.
     connection.execute(
         "INSERT INTO mcp_oauth_refresh_tokens "
-        "(token_hash, family_id, client_id, github_login, github_id, scopes, resource, expires_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, NOW() + (%s * INTERVAL '1 second'))",
+        "(token_hash, family_id, client_id, github_login, github_id, scopes, resource, actor, expires_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW() + (%s * INTERVAL '1 second'))",
         (_hash(refresh), family, client_id, login, user_id, " ".join(granted), resource_url(origin),
-         REFRESH_TTL),
+         actor, REFRESH_TTL),
     )
     access = sign_access_token({
         "iss": origin, "aud": resource_url(origin), "sub": user_id, "login": login,
         "client_id": client_id, "scope": " ".join(effective), "fam": family,
+        "actor": actor, "actor_setup_required": needs_actor,
         "iat": now, "exp": now + ACCESS_TTL, "jti": secrets.token_urlsafe(12),
     })
     return {"access_token": access, "token_type": "Bearer", "expires_in": ACCESS_TTL,
@@ -734,7 +837,7 @@ def _exchange_code(form: dict, client_id: str, origin: str) -> dict:
     with get_connection() as connection:
         return _issue(connection, origin, family=row["family_id"], client_id=client_id,
                       login=bound["login"], user_id=bound["user_id"],
-                      granted=bound["scopes"], effective=effective)
+                      granted=bound["scopes"], effective=effective, actor=bound.get("actor"))
 
 
 def _refresh(form: dict, client_id: str, origin: str) -> dict:
@@ -767,7 +870,8 @@ def _refresh(form: dict, client_id: str, origin: str) -> dict:
                 )
                 result = _issue(connection, origin, family=row["family_id"], client_id=client_id,
                                 login=row["github_login"], user_id=row["github_id"],
-                                granted=row["scopes"].split(), effective=sorted(effective))
+                                granted=row["scopes"].split(), effective=sorted(effective),
+                                actor=row["actor"])
     if result is None:
         raise failure
     return result
