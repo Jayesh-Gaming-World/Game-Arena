@@ -40,7 +40,7 @@ const CONTRACT = [
   ["names the atomic PostgreSQL pr_lifecycle_jobs claims", /atomic PostgreSQL PR lifecycle jobs \(`pr_lifecycle_jobs`\)/],
   ["covers every agent, assistant, scheduler and human contributor", /Every agent, AI assistant, automated scheduler and human contributor|every scheduler, whether the local primary/],
   ["names Claude, ChatGPT, Gemini and Maintainer Agent", /Claude, ChatGPT, Gemini, Maintainer Agent/],
-  ["marks ready the first time without a claim or CI wait", /The first time the work is finished, tested locally and pushed, the worker marks it ready for review directly, without any claim and without waiting for CI\.|the scheduler marks a finished, locally tested and pushed pull request ready the first time directly, without any claim and without waiting for CI\./],
+  ["claims the first draft and hands off without waiting on CI", /Claim `draft_build` with `claim_pr_job`.*queue `review_requested` without waiting for CI/],
   ["requires claiming address_ci_failures with claim_pr_job in stage 4 before fixing", /In stage 4 \(Fix\), after the pull request is converted back to draft for a failed check, a merge conflict or a review send-back, and before fixing it, (the worker|the scheduler) MUST atomically claim the `address_ci_failures` job with `claim_pr_job` \(`job_type: "address_ci_failures"`\)/],
   ["marks ready in stage 4 with the mark_ready action", /`begin_pr_action` \(`action: "mark_ready"`\)/],
   ["requires claiming pr_review before reviewing", /`claim_pr_job` \(`job_type: "pr_review"`\)/],
@@ -90,16 +90,19 @@ test("AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-
   }
 });
 
-test("scheduler copy-ready prompts require both lifecycle claims", () => {
+test("scheduler copy-ready prompts require coordinated draft, repair, review, merge and validation", () => {
   const text = read("docs/CHATGPT_SCHEDULER_SETUP.md");
   const prompts = [...text.matchAll(/```text\n([\s\S]*?)```/g)].map((m) => m[1].replace(/\s+/g, " "));
   const lifecycle = prompts.filter((p) => p.includes("scheduler for Game Arena pull request lifecycle work"));
   assert.equal(lifecycle.length, 2, "expected the local primary and cloud standby prompts");
   for (const p of lifecycle) {
-    assert.match(p, /mark it ready for the first time directly, with no claim and no CI wait/);
+    assert.match(p, /claim draft_build using claim_pr_job and renew every two minutes/);
+    assert.match(p, /mark ready without waiting for CI, verify, finish_pr_action and complete_pr_job to queue review_requested/);
+    assert.match(p, /three-minute cooldown after claim expiry/);
     assert.match(p, /If the pull request is converted back to draft for a failure, conflict or review send-back, atomically claim the address_ci_failures lifecycle job with claim_pr_job \(job_type "address_ci_failures"\) before fixing it/);
     assert.match(p, /begin_pr_action \(job_type "address_ci_failures", action "mark_ready"\), mark it ready, finish_pr_action and complete_pr_job/);
-    assert.match(p, /Code review claims pr_review with claim_pr_job \(job_type "pr_review"\) and CI merges only after enforce-rules, security, game-performance, watchdog and every selected path-scoped check pass/);
+    assert.match(p, /Code review claims pr_review with claim_pr_job \(job_type "pr_review"\) and CI claims pr_merge/);
+    assert.match(p, /CI merges only after independent approval and after enforce-rules, security, game-performance, watchdog and every selected path-scoped check pass/);
     assert.match(p, /atomically claim the post_merge_verification lifecycle job with claim_pr_job \(job_type "post_merge_verification"\)/);
     assert.match(p, /atomically claim the post_merge_verification lifecycle job with claim_pr_job/);
   }
@@ -139,8 +142,8 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.deepEqual(tables[1], tables[0], "CONTRIBUTING.md table must match AGENTS.md");
   assert.deepEqual(tables[2], tables[0], "docs/pr-lifecycle-claims.md table must match AGENTS.md");
   const rows = tables[0];
-  assert.match(rows[0], /^\| 1 \| Build \| Build Agent \(Maintainer or Contributor\) \(`Lifecycle-Owner`\) \| none \|/);
-  assert.match(rows[0], /No claim, no CI wait/);
+  assert.match(rows[0], /^\| 1 \| Build \| Build Agent \(Maintainer or Contributor\) \(`Lifecycle-Owner`\) \| `draft_build` \|/);
+  assert.match(rows[0], /mark ready without waiting for CI.*`review_requested`/);
   assert.match(rows[1], /^\| 2 \| CI \| CI Agent \(Maintainer\) \| none \| Watch CI on ready PRs/);
   assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) moves every open PR that conflicts with `main` to draft, whatever state it is in\. CI Agent cancels its runs and converts it to draft\. CI Agent posts one `ci-conflict` note per head\. Once the PR is a draft, the owner's Build Agent merges `main` \(never rebases\), resolves the conflicts and marks the PR ready again\. \|$/);
   assert.match(rows[3], /^\| 4 \| Fix \| Build Agent \(Maintainer or Contributor\) \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
@@ -189,13 +192,31 @@ test("every link to the lifecycle-claims section resolves", () => {
   }
 });
 
-test("workflow documentation no longer requires CI or a claim before the first ready", () => {
+test("workflow documentation requires a draft lease and no CI wait before the first ready", () => {
   const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/agent-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
+    assert.match(text, /`draft_build`/, doc);
+    assert.doesNotMatch(text, /with(?:out any| no) claim|needs no claim|without a claim/i, doc);
     assert.doesNotMatch(text, /Claim `address_ci_failures` before marking a pull request ready/, doc);
     assert.doesNotMatch(text, /Before claiming `address_ci_failures`, marking a pull request ready/, doc);
     assert.doesNotMatch(text, /blocks ready for review and merge/, doc);
     assert.doesNotMatch(text, /Mark a pull request ready or merge it only after/, doc);
+  }
+});
+
+test("the queue documents every claim, cooldown, recovery and independent review", () => {
+  const guide = read("docs/pr-lifecycle-claims.md").replace(/\s+/g, " ");
+  for (const [stage, job] of [
+    ["draft", "draft_build"], ["change", "address_ci_failures"],
+    ["review", "pr_review"], ["merge", "pr_merge"],
+    ["validation", "post_merge_verification"],
+  ]) {
+    assert.ok(guide.includes("| `" + stage + "_requested` | `" + stage + "_in_progress` | `" + job + "`"));
+  }
+  for (const term of ["five-minute leases", "Renew every two minutes", "three-minute cooldown",
+    "next_check_at", "last_checked_at", "list_dev_lifecycle_log", "follow_up_required",
+    "independent review", "dropped", "validation_failed", "renew_distributed_merge"]) {
+    assert.ok(guide.includes(term), "Missing queue instruction " + term);
   }
 });

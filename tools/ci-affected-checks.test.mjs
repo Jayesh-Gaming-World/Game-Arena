@@ -220,6 +220,13 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
 });
 
+test("PR workflow and evidence changes select the same developer checks as lifecycle claims", () => {
+  for (const path of ["backend/app/pr_workflow.py", "backend/app/workflow_evidence.py",
+    "backend/tests/test_pr_workflow.py", "backend/tests/test_workflow_evidence.py"]) {
+    assert.deepEqual(run([path]), run(["backend/app/pr_lifecycle.py"]), path);
+  }
+});
+
 test("Agent Communication dashboard changes run the Agent Communication UI browser check", () => {
   assert.deepEqual(run(["tools/agent-communication.browser.mjs"]), ["Agent Communication UI"]);
   assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);

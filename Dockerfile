@@ -23,6 +23,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend ./backend
 COPY --from=web /app/web ./web
 COPY docs/review-knowledge-areas.json ./docs/review-knowledge-areas.json
+COPY tools/maintainer-approvers.json ./tools/maintainer-approvers.json
 ENV PYTHONPATH=/app/backend
 ENV HOST=0.0.0.0
 ENV PORT=8000

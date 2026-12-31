@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_connection
-from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url, get_repair_delegations
+from app.pr_lifecycle import ACTION_GRACE_SECONDS, REPOSITORY, LifecycleError, _review_url, get_repair_delegations
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_COMMITS_URL = f"https://api.github.com/repos/{REPOSITORY}/commits"
@@ -738,12 +738,15 @@ async def receive_workflow_webhook(request: Request) -> Response:
     expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature, expected):
         raise HTTPException(403, "Invalid webhook signature.")
-    if request.headers.get("x-github-event") == "pull_request":
+    event = request.headers.get("x-github-event")
+    if event in ("pull_request","pull_request_review","push","workflow_run"):
         try:
             payload = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):
             raise HTTPException(400, "Invalid webhook payload.") from None
-        event_at = _event_time(payload)
+        from app.pr_workflow import hint
+        await run_in_threadpool(hint, event, payload)
+        event_at = _event_time(payload) if event == "pull_request" else None
         if event_at is not None and isinstance(payload, dict) and not _edited_changes_observed_data(payload):
             event_at = None
         if event_at is not None:
@@ -911,6 +914,9 @@ WITH reports AS (
 
 _CLAIMS_SQL = """
 SELECT feedback_id, pr_number, owner_login, actor, executor_login, executor_actor, job_type, worker_id,
+       (SELECT json_build_array(w.owner_login,w.owner_actor,w.fixer_login,w.fixer_actor)
+        FROM pr_workflow w WHERE w.pr_number=pr_lifecycle_jobs.pr_number
+        AND w.feedback_id=pr_lifecycle_jobs.feedback_id) AS workflow_binding,
        generation, head_sha, eligible_at, claimed_at, last_renewed_at,
        lease_expires_at, active_action, action_started_at,
        action_started_generation, action_retry_granted, completed_at,
@@ -1013,9 +1019,8 @@ def _claim_view(job: dict, now: datetime) -> dict:
         status = "active"
     recovery_at = None
     if job.get("active_action") and expiry is not None and job.get("action_started_at"):
-        # Informational only: local takeover requires both lease expiry and
-        # grace; cloud additionally waits for the worker-attested eligibility.
-        recovery_at = max(expiry, job["action_started_at"] +
+        # The same three-minute expiry cooldown applies to all workers.
+        recovery_at = max(expiry + timedelta(minutes=3), job["action_started_at"] +
                           timedelta(seconds=ACTION_GRACE_SECONDS[job["job_type"]]))
     safe = {field: job.get(field) for field in _CLAIM_FIELDS}
     if safe["checkpoint"] and job.get("invocation_id"):
@@ -1027,7 +1032,7 @@ def _claim_view(job: dict, now: datetime) -> dict:
         except LifecycleError:
             safe["review_url"] = None
     safe["recovery_eligible_at"] = recovery_at
-    safe["cloud_eligible_at"] = job["eligible_at"] + timedelta(seconds=CLOUD_DELAY_SECONDS)
+    safe["cloud_eligible_at"] = expiry + timedelta(minutes=3) if expiry else job["eligible_at"]
     return {key: value.isoformat() if isinstance(value, datetime) else value
             for key, value in safe.items()}
 
@@ -1052,17 +1057,21 @@ def _match_pull(report: dict, jobs: list[dict], snapshot: PullSnapshot) -> tuple
     for pull in referenced:
         # pr_review rows are recorded by the reviewer (often the maintainer), so
         # they neither corroborate nor contradict the PR's lifecycle owner.
-        owner_jobs = [job for job in by_number[pull.number] if job["job_type"] != "pr_review"]
+        owner_jobs = [job for job in by_number[pull.number] if job["job_type"] not in ("pr_review","pr_merge")]
         job_matches = [job for job in owner_jobs
                        if pull.login == job["owner_login"].casefold()
                        and (not pull.actor or pull.actor == job["actor"].casefold())]
-        if owner and pull.login != owner:
+        # An audited handoff preserves the original PR header and moves only
+        # the feedback assignment. Require both sides of that binding.
+        handoff = any(job.get("workflow_binding") == [pull.login, pull.actor, owner, assigned_actor]
+                      for job in owner_jobs)
+        if owner and pull.login != owner and not handoff:
             continue
-        if assigned_actor and pull.actor and pull.actor != assigned_actor:
+        if assigned_actor and pull.actor and pull.actor != assigned_actor and not handoff:
             continue
         if pull.has_owner_header and not pull.actor:
             continue
-        if owner_jobs and not job_matches:
+        if owner_jobs and not job_matches and not handoff:
             continue
         corroborated = bool(owner or job_matches)
         header = pull.feedback_id == feedback_id
@@ -1278,7 +1287,7 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
     stage = _guard_stale_open_pr_stage(status, stage, pull, claims)
     # Show a stored claim number as a claim-derived reference even when
     # GitHub is unavailable, but don't turn it into a verified PR URL/state.
-    fallback = next((job for job in jobs if job["job_type"] != "pr_review"), None) or (jobs[0] if jobs else None)
+    fallback = next((job for job in jobs if job["job_type"] not in ("pr_review","pr_merge")), None) or (jobs[0] if jobs else None)
     fixer = _GITHUB_FIXER.fullmatch(report.get("fixer") or "")
     return {
         "feedback_id": report["id"],
@@ -1381,3 +1390,18 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
         },
         "reference_count": len(reference_rows),
     }
+
+
+@webhook_router.get("/api/internal/reconcile-pr-workflow", include_in_schema=False)
+def reconcile_pr_workflow(request: Request):
+    """Same service credential as the existing retention cron. No GitHub writes."""
+    from app.retention_cron import cron_secret_matches, NO_STORE
+    from app.pr_workflow import reconcile_due
+    from fastapi.responses import JSONResponse
+
+    secret = os.environ.get("CRON_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(503, "Scheduled workflow reconciliation disabled.")
+    if not cron_secret_matches(request.headers.get("authorization"), secret):
+        raise HTTPException(401, "Unauthorized")
+    return JSONResponse(reconcile_due(github_snapshot()), headers=NO_STORE)

@@ -129,12 +129,18 @@ information becomes public.
 
 ### Recommended timing values
 
+The scheduler lock below coordinates optional machine failover only.
+The [PR queue](pr-lifecycle-claims.md#pr-workflow-queue) always controls
+individual jobs with five-minute leases, two-minute renewals and a
+three-minute cooldown after expiry. A scheduler lock cannot override the
+PR claim or authorize work when the Feedback MCP is unavailable.
+
 | Setting | Recommended value | Notes |
 | --- | --- | --- |
 | Local primary interval | Lowest supported, ideally 1 minute | Each tick refreshes the heartbeat |
 | Cloud standby interval | 60 minutes | Runs even when the local computer is offline |
 | Heartbeat stale after | 5 minutes (at least 3 missed local ticks) | Allows for slow runs and clock skew |
-| Lease TTL | 10 minutes | Longer than one bounded lifecycle step |
+| Scheduler lock TTL | 10 minutes | Applies only to optional machine coordination |
 | Lease renewal | At least every TTL/3, and immediately before each mutation | A worker that cannot renew must stop writing |
 | Clock skew margin | 30–60 seconds | Treat borderline expiry as still held |
 
@@ -298,8 +304,7 @@ from the last verified step:
      `is:pr is:merged author:<login> label:actor:<actor>`
    Confirm the `Lifecycle-Owner` line on each result before acting.
 4. **Ready.** When the work is finished, tested locally and pushed, mark the
-   pull request ready for review the first time directly, with no claim and
-   no CI wait. CI admits ready pull requests first, and Code review claims
+   pull request ready for review under `draft_build` without waiting for CI. CI admits ready pull requests first, and Code review claims
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) only after the four
    mandatory GitHub Actions checks (`enforce-rules`, `security`,
    `game-performance` and `watchdog`) and every selected path-scoped check
@@ -331,19 +336,20 @@ Claims exist to enable a multi-agent workflow, so a contributor or maintainer ca
 
 `ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
-For the `address_ci_failures` and `post_merge_verification` jobs, every
+For all PR workflow jobs, every
 scheduler, whether the local primary, the hourly cloud standby, or a
 scheduler run by Claude, ChatGPT, Gemini, Maintainer Agent or a human contributor,
 MUST use the atomic PostgreSQL PR lifecycle jobs
 (`pr_lifecycle_jobs`) claims in the Feedback MCP instead of relying only on
-the heartbeat and shared lease described above. The heartbeat design remains the fallback for other
-lifecycle steps. Full lease, fencing, generation and reconciliation
+the scheduler heartbeat and shared lease described above. Each active job
+has a five-minute lease. Renew it every two minutes. Wait three minutes
+after expiry before reclaiming and reconcile external writes first. Full lease, fencing, generation and reconciliation
 semantics are in
 [PR lifecycle coordination through MCP](pr-lifecycle-claims.md).
 
-- **Ready for review.** In stage 1 (Build), the scheduler marks a finished,
-  locally tested and pushed pull request ready the first time directly,
-  without any claim and without waiting for CI. In stage 4 (Fix), after the pull request is converted back to draft for a
+- **Ready for review.** Claim `draft_build` with `claim_pr_job` on the current
+  draft head. Reserve and verify `mark_ready` after local testing and pushing.
+  Complete the claim to queue `review_requested` without waiting for CI. In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
   the scheduler MUST atomically claim the `address_ci_failures` job with
   `claim_pr_job` (`job_type: "address_ci_failures"`). This stops local and cloud
@@ -358,8 +364,9 @@ semantics are in
   `complete_pr_job`. A pull request is merged only after all four mandatory
   GitHub Actions checks (`enforce-rules`, `security`, `game-performance` and
   `watchdog`) and every selected path-scoped check pass on its current head.
-  Code review then claims `pr_review` with `claim_pr_job`
-  (`job_type: "pr_review"`) to review it; CI merges it or sends it back.
+  In shadow mode Code review claims `pr_review` with `claim_pr_job`
+  (`job_type: "pr_review"`) and CI claims `pr_merge` after approval. Use
+  distributed claims for these two stages under enforced policy.
 - **Post-merge verification and closure.** After the merge into upstream
   `main` is confirmed, and before post-merge verification of merged `main`
   on desktop web and mobile web and before closing the linked feedback item
@@ -372,9 +379,9 @@ semantics are in
   `retry_pr_action` only after definite read-back that an action was not
   applied, and complete the job with `complete_pr_job`.
 - **Unavailable coordination means no write.** If the claim tools are
-  unavailable in stage 4 (Fix) or stage 6 (Post-merge verification), do not
+  unavailable at any stage, do not
   mark the pull request ready and do not close the
-  feedback item; report the blocker. The first ready in stage 1 needs no claim.
+  feedback item; report the blocker.
 - **PR bodies do not need a claim ID.** Keep `` Feedback: `#<id>` `` and
   `Lifecycle-Owner: <github_login> (<actor>)` unchanged.
 
@@ -388,7 +395,8 @@ cannot be reconciled, **both schedulers fail safe**:
 - Do not run both schedulers as writers without coordination.
 - Fall back to **manual single-writer operation**: pause one scheduler, wait
   for any in-flight run of it to finish, and let only the other scheduler
-  (or a person) write. Record which one is the single writer.
+  (or a person) write under a valid MCP claim. If claim verification is
+  unavailable, remain read-only. Record which one is the single writer.
 - The paused worker may still do read-only discovery and report the blocker.
 - Resume the paired setup only after coordination is restored and the
   [first-run validation checklist](#11-first-run-validation-checklist) passes
@@ -406,7 +414,8 @@ Discovery label: actor:<actor>
 Worker ID: <worker_id, default local-primary>
 Shared coordination record: <shared_state_location>
 Heartbeat stale after: <heartbeat_stale_minutes, default 5> minutes
-Lease TTL: <lease_ttl_minutes, default 10> minutes
+Scheduler lock TTL: <lease_ttl_minutes, default 10> minutes
+PR claim TTL: 5 minutes, renewed every 2 minutes while working
 
 Schedule: run on the contributor's computer at the lowest supported interval,
 ideally every minute. Use an isolated workspace; never touch the regular
@@ -427,29 +436,36 @@ Each run:
 5. Load the durable checkpoint and reconcile it with GitHub and the Feedback
    MCP. Continue from the last verified step without repeating comments,
    commits, ready-for-review marks or feedback transitions.
-6. Find owned work with:
+6. Find due work with list_pr_workflow by assigned stage and reconcile
+   each due PR with sync_pr_workflow. Cross-check owned work with:
    is:pr is:open author:<github_login> label:actor:<actor>
    is:pr is:merged author:<github_login> label:actor:<actor>
 7. Follow the repository workflow: feedback in_progress, separate branch,
    draft PR with "Feedback: `#<id>`" and "Lifecycle-Owner: <github_login> (<actor>)",
-      implement, test locally and push, then mark it ready for the first time
-   directly, with no claim and no CI wait. If the pull request is converted
+   claim draft_build using claim_pr_job and renew every two minutes. After
+   local testing and pushing, reserve mark_ready with begin_pr_action,
+   mark ready without waiting for CI, verify, finish_pr_action and
+   complete_pr_job to queue review_requested. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
    the address_ci_failures lifecycle job with claim_pr_job (job_type
    "address_ci_failures") before fixing it, push the changes, and if the head
    changed move the same address_ci_failures claim to the new head with
    claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
-   Code review claims pr_review with claim_pr_job (job_type "pr_review") and
-   CI merges only after enforce-rules, security, game-performance, watchdog and
-   every selected path-scoped check pass. Never wait for a ci-green note,
+   In shadow mode Code review claims pr_review with claim_pr_job (job_type
+   "pr_review") and CI claims pr_merge. Use the distributed equivalents in
+   enforced mode. CI merges only after independent approval and after
+   enforce-rules, security, game-performance, watchdog and every selected
+   path-scoped check pass. Never wait for a ci-green note,
    follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
    and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for
    UI changes; rendered docs and links for docs), then mark it closed.
-   If a claim is not acquired, do not perform that step.
+   If a claim is not acquired, do not perform that step. Recheck pending
+   prerequisites after three minutes or sooner on events. Observe the
+   three-minute cooldown after claim expiry even when an event arrives.
 8. Before every mutation, confirm you still hold the lease and re-read the
    Lifecycle-Owner line. If it no longer matches <github_login> (<actor>),
    for example "<github_login> (human)", stop immediately.
@@ -472,7 +488,8 @@ Worker ID: <worker_id, default cloud-standby>
 Primary worker ID: <primary_worker_id, default local-primary>
 Shared coordination record: <shared_state_location>
 Heartbeat stale after: <heartbeat_stale_minutes, default 5> minutes
-Lease TTL: <lease_ttl_minutes, default 10> minutes
+Scheduler lock TTL: <lease_ttl_minutes, default 10> minutes
+PR claim TTL: 5 minutes, renewed every 2 minutes while working
 
 Schedule: run independently in the cloud every hour, including when the
 contributor's computer is offline. Use an isolated workspace.
@@ -494,29 +511,36 @@ Each run:
    MCP. Continue from the last verified step without repeating comments,
    commits, ready-for-review marks or feedback transitions. If a previous
    write may still be in flight or its result is unclear, stop and report.
-6. Find owned work with:
+6. Find due work with list_pr_workflow by assigned stage and reconcile
+   each due PR with sync_pr_workflow. Cross-check owned work with:
    is:pr is:open author:<github_login> label:actor:<actor>
    is:pr is:merged author:<github_login> label:actor:<actor>
 7. Follow the repository workflow: feedback in_progress, separate branch,
    draft PR with "Feedback: `#<id>`" and "Lifecycle-Owner: <github_login> (<actor>)",
-      implement, test locally and push, then mark it ready for the first time
-   directly, with no claim and no CI wait. If the pull request is converted
+   claim draft_build using claim_pr_job and renew every two minutes. After
+   local testing and pushing, reserve mark_ready with begin_pr_action,
+   mark ready without waiting for CI, verify, finish_pr_action and
+   complete_pr_job to queue review_requested. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
    the address_ci_failures lifecycle job with claim_pr_job (job_type
    "address_ci_failures") before fixing it, push the changes, and if the head
    changed move the same address_ci_failures claim to the new head with
    claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
-   Code review claims pr_review with claim_pr_job (job_type "pr_review") and
-   CI merges only after enforce-rules, security, game-performance, watchdog and
-   every selected path-scoped check pass. Never wait for a ci-green note,
+   In shadow mode Code review claims pr_review with claim_pr_job (job_type
+   "pr_review") and CI claims pr_merge. Use the distributed equivalents in
+   enforced mode. CI merges only after independent approval and after
+   enforce-rules, security, game-performance, watchdog and every selected
+   path-scoped check pass. Never wait for a ci-green note,
    follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
    and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for
    UI changes; rendered docs and links for docs), then mark it closed.
-   If a claim is not acquired, do not perform that step.
+   If a claim is not acquired, do not perform that step. Recheck pending
+   prerequisites after three minutes or sooner on events. Observe the
+   three-minute cooldown after claim expiry even when an event arrives.
 8. Before every mutation, confirm you still hold the lease and re-read the
    Lifecycle-Owner line. If it no longer matches <github_login> (<actor>),
    for example "<github_login> (human)", stop immediately.
@@ -566,8 +590,8 @@ item before leaving both schedulers unattended. Record the result of each.
       unreachable for both workers. Confirm both do read-only discovery,
       report the blocker, and that only one writer is enabled manually.
 - [ ] **Lifecycle compliance.** For a real assigned feedback item, confirm
-      the draft-first flow, the first ready with no claim and no
-      CI wait, the `address_ci_failures` claim before stage 4 (Fix), the four
+      the draft-first flow, the first ready under `draft_build` without
+      waiting for CI, the `address_ci_failures` claim before stage 4 (Fix), the four
       mandatory checks before merge, `fixed` after merge, desktop and mobile verification (or
       rendered docs check) on merged `main`, and `closed` afterwards.
 

@@ -1,11 +1,9 @@
 # Game Arena development workflow
 
-**[Maintainer-owned releases](docs/pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the protected-file approval policy below still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](docs/pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 [AGENTS.md](AGENTS.md) on `main` is the primary rulebook for every agent.
 Before opening, pushing, reviewing or merging any PR, fetch the
@@ -104,9 +102,11 @@ step or works around it without the MCP. See
    whether the branch lives in a personal fork or in the upstream repository.
 
    - Always create the pull request as a **draft** (`draft: true`).
-   - Once the work is finished, tested locally and pushed, mark the pull
-     request **ready for review** for the first time directly, with no claim
-     and without waiting for CI.
+   - Claim `draft_build` with `claim_pr_job` on the live draft head. Once
+     finished, locally tested and pushed, mark the pull request **ready for
+     review** under that claim without waiting for CI. Reserve `mark_ready`
+     with `begin_pr_action`, verify the result, then use `finish_pr_action`
+     and `complete_pr_job` to hand off to `review_requested`.
    - If CI converts the pull request back to draft because a check
      failed, it conflicts with `main`, or review requested changes, first
      atomically claim the `address_ci_failures` lifecycle job with `claim_pr_job`
@@ -120,7 +120,7 @@ step or works around it without the MCP. See
      to acquire the authoritative review claim and reviews the diff, tests and quality. The
      pull request is merged into `main` only when the four mandatory checks
      (`enforce-rules`, `security`, `game-performance` and `watchdog`) and every
-     selected path-scoped check pass and the reviewer is satisfied. Otherwise
+     selected path-scoped check pass and the independent reviewer is satisfied. Otherwise
      CI sends it back to draft with comments. See
      [the review and merge lifecycle](CONTRIBUTING.md#pull-request-review-and-merge-lifecycle).
 
@@ -136,11 +136,8 @@ step or works around it without the MCP. See
    `jayeshVenkat` has Vercel access. A Vercel fork-preview
    `"Authorization required to deploy"` notice is expected and
    non-blocking; never wait for or rely on a Vercel preview deployment.
-6. **Verify the merge and mark feedback fixed.** Other agents and external
-   collaborators must not merge their own PRs. This restriction does not
-   apply to `jayeshVenkat`'s own agents, whose PRs are merged by the
-   repository's auto-merge workflow once the PR is marked ready for review
-   (see step 5 and CI and auto-merge below). Wait
+6. **Verify the merge and mark feedback fixed.** No agent or contributor
+   may merge their own PR. Only independent CI can merge a reviewed head. Wait
    for GitHub to confirm the PR merged into upstream `main`. Approval,
    passing CI and closing an unmerged PR do not qualify. Record the PR URL
    and implementation on the report, keep its learning metadata set, set it
@@ -259,7 +256,9 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   - **Verify before mutating:** before pushing commits, marking a pull
     request ready for review or updating its feedback item, re-read the
     `Lifecycle-Owner:` line in the pull request body and confirm it still
-    matches `<login> (<actor>)`. Stop immediately if a human or another
+    matches the verified original `<login> (<actor>)`. A maintainer taking
+    over a job must also verify its executor claim and access to the head
+    branch. Stop immediately if a human or another
     owner took over, for example
     `Lifecycle-Owner: <login> (human)`.
   - **Multiple assistants per contributor:** when one contributor on an
@@ -268,11 +267,12 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     `<actor>` slug, for example `chatgpt-qe` and `chatgpt-dev`, which
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
-  To hand a pull request to another owner, edit the `Lifecycle-Owner` line
-  (and record the handoff in the conversation); the CI Agent
-  then swaps the `actor:*` label. Every pull request from a maintainer
-  agent on a maintainer account has that account's agreed `actor:*` label
-  (on the owner account, `actor:grok-bot`).
+  - A queue takeover keeps the original `Lifecycle-Owner` and updates the
+    executor and feedback fixer. For an explicit permanent owner change
+    outside queue recovery, reconcile ownership with a maintainer before
+    changing the header and record the handoff in the conversation. Every
+    pull request from a maintainer agent on a maintainer account has that
+    account's agreed `actor:*` label (on the owner account, `actor:grok-bot`).
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
@@ -302,8 +302,8 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   [ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md).
 - **Handoff lifecycle.**
   1. **Build:** the lifecycle owner implements, tests locally, pushes and
-     marks the pull request ready for review directly, with no claim and no
-     CI wait.
+     marks the pull request ready for review under the `draft_build`
+     lease without waiting for CI. Completion queues `review_requested`.
   2. **CI, review and merge:** Ready pull requests run CI on open,
      push and ready-for-review. Once every selected check passes on that head, Code review
      uses the authoritative claim and verdict for the current review policy. On approval, CI merges and
@@ -325,11 +325,11 @@ Every agent follows these six stages.
 
 | # | Stage | Owner | Claim | Responsibility |
 | --- | --- | --- | --- | --- |
-| 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
+| 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | `draft_build` | Claim the draft, test locally, push and mark ready without waiting for CI. Hand off to `review_requested`. |
 | 2 | CI | CI Agent (Maintainer) | none | Watch CI on ready PRs (CI runs on open, push and ready-for-review; drafts run no CI) and handle failures. |
 | 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` in App-only/shadow mode; `claim_distributed_review` and CI merge reservation in enforcement | When every selected check passes on that head: App-only uses `claim_pr_job` with `job_type: "pr_review"` and the App verdict, then `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`); enforced mode uses an independent exact-head MCP verdict and `reserve_distributed_merge` / `reconcile_distributed_merge`. CI alone merges or sends back to draft; a send-back goes to stage 4. |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. CI sends changes back to draft. |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 Each PR has exactly one owner per stage. Marking ready starts CI on a ready PR. Before
@@ -345,8 +345,9 @@ Claims exist to enable a multi-agent workflow, so a contributor or maintainer ca
 `ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 The Feedback MCP stores atomic PostgreSQL PR lifecycle jobs
-(`pr_lifecycle_jobs`) for stage 4 (`address_ci_failures`), stage 5
-(`pr_review` in App-only/shadow mode) and stage 6 (`post_merge_verification`). Every agent, AI assistant, automated scheduler and
+(`pr_lifecycle_jobs`) for `draft_build`, `address_ci_failures`,
+`pr_review`, `pr_merge` and `post_merge_verification`. Distributed enforcement
+uses its own review and merge claims. Every agent, AI assistant, automated scheduler and
 human contributor, including Claude, ChatGPT, Gemini, Maintainer Agent,
 `jayeshVenkat`'s own agents and every collaborator, MUST use these claims.
 Full lease, fencing, generation and reconciliation semantics are in
@@ -358,11 +359,20 @@ Full lease, fencing, generation and reconciliation semantics are in
   `actor` for every PR job and claim, including `pr_review`, even when
   reviewing or merging another contributor's pull request. The agent's role
   (`ci`, `code-review`, `build` or `review`) is never used as an actor.
-- **Mark ready the first time without a claim; claim `address_ci_failures` in
-  the Fix stage (stage 4).** Keep the pull request a draft while you are still
-  working on it. The first time the work is finished, tested locally and
-  pushed, the worker marks it ready for review directly, without any claim and
-  without waiting for CI. A pull request is merged only after all four
+- **Queue.** Use `list_pr_workflow` to discover due work and
+  `sync_pr_workflow` to reconcile live evidence. Each stage has a five-minute
+  lease. Renew every two minutes. Wait three minutes after expiry before
+  reclaiming. Events can wake a pending prerequisite check early but cannot
+  shorten that cooldown. Inspect attempts with `list_dev_lifecycle_log`.
+  Contributors claim only their own Draft and Fix jobs. Maintainers can take
+  over released or expired work across owners after confirming eligibility
+  and branch access. Keep the original PR header and feedback ID. The claim
+  updates the fixer and actor and records the executor separately.
+- **Draft and Fix.** Claim `draft_build` with `claim_pr_job` on the current
+  draft head. Renew every two minutes while active. After local testing and
+  pushing, reserve and verify `mark_ready` as for Fix below, using
+  `draft_build`. Complete the claim to queue `review_requested` without waiting
+  for CI. A pull request is merged only after all four
   mandatory GitHub Actions checks (`enforce-rules`, `security`,
   `game-performance` and `watchdog`) and every selected path-scoped check
   pass on its current head.
@@ -388,14 +398,15 @@ Full lease, fencing, generation and reconciliation semantics are in
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
   `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
-- **Claim the review before reviewing and merging.** Once every selected
+- **Claim review and merge separately.** Once every selected
   check passes on the current head on a ready pull request, select the
   authoritative review path using live policy. In `shadow_only`, Code review
   claims review with `claim_pr_job` (`job_type: "pr_review"`) and records the
   App verdict; it completes `pr_review` with `complete_pr_job`
-  (`outcome: "approved_merged"` or `"changes_requested"`).
+  (`outcome: "approved"` or `"changes_requested"`). On approval, CI must
+  claim `pr_merge` and reserve the `merge` action on that same head.
 
-  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
   In `distributed_enforced`, use the independent fenced
   `claim_distributed_review` and `submit_distributed_review_verdict` instead;
   do not start a second authoritative legacy review or count a shadow verdict.
@@ -417,16 +428,18 @@ Full lease, fencing, generation and reconciliation semantics are in
   `begin_pr_action`, finish each verified action with `finish_pr_action`, renew
   with `renew_pr_claim` while working, and complete the job with
   `complete_pr_job` after the feedback item is closed and read back.
+  For a confirmed defect leave feedback fixed, complete with
+  `outcome: "validation_failed"` and follow up on `follow_up_required`.
+  For temporary delays use `outcome: "retry"` to return to `validation_requested`.
 - **Reconcile, never replay.** If a claim is acquired for reconciliation
   (including `reason: "reconcile_action"`), read back the external state
   before any write. Finish without repeating a write that was applied, retry
   once only when `retry_pr_action` grants it, and keep the lock and report
   the blocker when the outcome is uncertain.
 - **Unavailable coordination means no write.** If the lifecycle claim tools
-  are unavailable or the required claim cannot be verified, stop work in
-  stages 4, 5 and 6: in those stages, do not mark the pull request ready for
-  review and do not close the feedback item; record the blocker. The first
-  time a pull request is marked ready in stage 1 (Build) needs no claim.
+  are unavailable or the required claim cannot be verified, stop work and
+  record the blocker. In particular, do not mark the pull request ready for
+  review and do not close the feedback item.
 - **PR bodies do not need a claim ID.** Keep the pull request body
   unchanged: exactly one `Feedback: #<id>` reference and the
   `Lifecycle-Owner: <github_login> (<actor>)` line. Claim IDs and lease
@@ -573,6 +586,9 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `backend/app/distributed_review.py`
 - `backend/app/maintainer_merge.py`
 - `backend/app/maintainer_ci.py`
+- `backend/app/pr_lifecycle.py`
+- `backend/app/pr_workflow.py`
+- `backend/app/workflow_evidence.py`
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
 - `tools/review_verdict.mjs`
@@ -598,7 +614,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   through a human maintainer's account or token. App and distributed
   verdicts cannot satisfy a required human approval.
 
-  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
   An App approval never counts where the protected-file policy requires
   human maintainer approval. Maintainers must not give agents tokens
   that can submit reviews as them. Maintainers are the accounts with the
@@ -627,12 +643,10 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   Lifecycle-Owner; never borrow another owner's identity.
   Every other agent PR is opened and pushed as the maintainer's own login
   with the maintainer's push token, never as the App.
-  Apply the protected-file approval policy to the current head, including a
-  [maintainer-owned release](docs/pr-lifecycle-claims.md#maintainer-owned-releases).
-  For the standard review path, only CI may merge and it cannot merge its
-  own PR. A verified owner with a live `reserve_maintainer_merge` reservation
-  may merge their own approved head. All required checks and GitHub branch
-  protections still apply.
+  Apply the protected-file approval policy to the current head.
+  Every PR requires independent review, including maintainer PRs.
+  After approval, only CI may merge and it cannot merge its own PR.
+  All required checks and GitHub branch protections still apply.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for
@@ -727,8 +741,8 @@ identity, exact head, CI, claim, or required authorization cannot be verified.
   An active enforced review blocks conflicting legacy claims. Unavailable
   evidence is not approval.
 - Only an authorized active CI Agent with an enabled CI role may reserve
-  and execute a merge. Re-read live policy and GitHub state before reserving,
-  require `reserve_distributed_merge` to acquire the reservation for the
+  and execute a merge. Re-read live policy and GitHub state before reserving.
+  In enforced mode require `reserve_distributed_merge` to acquire the reservation for the
   current exact head, then recheck active policy, pause, reservation, current
   reviewer eligibility, every selected check, upstream main health,
   PR ownership, mergeability and GitHub protections immediately before an
@@ -766,8 +780,8 @@ preview checks are not required: collaborators do not have Vercel access
 
 Every pull request, from every agent (including `jayeshVenkat`'s own agents)
 and every collaborator, is opened as a draft. The author marks it ready for review for the first
-time as soon as the work is finished, tested locally and pushed, with no
-claim and no CI wait (see step 5). Once the four mandatory checks and every
+time under `draft_build` after local tests and a verified push, without waiting
+for CI (see step 5). Once the four mandatory checks and every
 selected path-scoped check that runs on the pull request pass, Code review
 claims and reviews it using the current [live review policy](#live-review-policy-and-worker-eligibility).
 CI merges it into `main` only when the review is satisfactory. If CI

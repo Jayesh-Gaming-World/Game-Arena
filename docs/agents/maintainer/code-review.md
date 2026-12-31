@@ -1,11 +1,9 @@
 # Code Review Agent (maintainers only)
 
-**[Maintainer-owned releases](../../pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the protected-file approval policy still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](../../pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 Only maintainers can run the Code Review Agent.
 
@@ -53,27 +51,18 @@ and before recording a verdict; do not create another schedule.
 
 ### App-only / shadow (`shadow_only`)
 
-- The official code review is the existing App-only path. Reviews only
-  when the CI Agent sends a `ci-review-request` for a ready PR whose current
-  head is all green. A review request the CI Agent sends by direct message
-  counts the same as a `ci-review-request:<sha>` comment.
-- Claims `pr_review` per round with `claim_pr_job`. Posts every official
-  review as a review on the GitHub pull request, not as a chat summary.
-- **Verdict:** APPROVE, or REQUEST_CHANGES with a clear fix list. COMMENT
-  (with the `review-approved:<full head sha>` or
-  `review-changes:<full head sha>` marker) is used only when the App itself
-  authored the pull request, because GitHub blocks self-review. Complete
-  the claim in coordination with the CI Agent under the current lifecycle
-  protocol, and send the verdict only to the CI Agent.
-- **Verdict identity:** Posts official GitHub reviews as the registered
-  GitHub App game-arena-grok-bot, never through a maintainer's account.
-  On a pull request the App itself authored, its `COMMENT` review carries
-  `<!-- review-approved:<full head sha> -->` or
-  `<!-- review-changes:<full head sha> -->`, and CI Agent treats that
-  comment as the verdict. An App approval never counts as the human
-  maintainer approval required by the protected-file policy. Maintainers must not
-  give agents tokens that can submit reviews as them.
-- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+- Discover due `review_requested` work in the queue. A CI request or
+  comment can prompt a check. Verify a ready, mergeable PR with green CI
+  on the same head and claim `pr_review` with `claim_pr_job` before review.
+- Record the official GitHub decision as an independent registered App.
+  Never review work authored by the same App or principal. A comment
+  marker cannot supply independent approval. Agents must never submit
+  a decision using a human account. An App decision does not fulfill a
+  separate human approval requirement.
+- Finish with `complete_pr_job` and `approved` or `changes_requested`.
+  An approval queues `merge_requested` for CI. Send a clear list of
+  required fixes with a change request. Release the review claim when idle.
+- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 - Independent MCP shadow reviews may be run as validation without
   replacing, duplicating the active claim of, or delaying the official
   App reviewer. They record evidence only. Neither approval nor changes

@@ -18,6 +18,7 @@
     }
   ],
   "crons": [
+    { "path": "/api/internal/reconcile-pr-workflow", "schedule": "*/3 * * * *" },
     { "path": "/api/internal/cleanup-retention", "schedule": "15 3 * * *" }
   ],
   "git": {

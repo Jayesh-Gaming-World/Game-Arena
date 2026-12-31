@@ -20,3 +20,6 @@
 /backend/app/distributed_review.py @jayeshVenkat @vsundramurthy
 /backend/app/maintainer_merge.py @jayeshVenkat @vsundramurthy
 /backend/app/maintainer_ci.py @jayeshVenkat @vsundramurthy
+/backend/app/pr_lifecycle.py @jayeshVenkat @vsundramurthy
+/backend/app/pr_workflow.py @jayeshVenkat @vsundramurthy
+/backend/app/workflow_evidence.py @jayeshVenkat @vsundramurthy

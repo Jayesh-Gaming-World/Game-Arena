@@ -22,7 +22,7 @@ merge only when the change is good and every required check passed.
 The author finishes the work, runs the full backend pytest (including the tests
 the security job runs) and the Node tests locally, pushes, and reports the
 results in the pull request. The author then marks the pull request ready for
-the first time with no claim and without waiting for CI. Draft
+the first time under `draft_build` without waiting for CI. Draft
 pull requests run no CI.
 
 Before a pull request is reviewed, and before it is merged, **all four
@@ -35,6 +35,9 @@ Failed checks follow the no-reruns policy in [ci-reruns.md](ci-reruns.md).
 
 ## Atomic lifecycle claims
 
+- **Draft.** Use `claim_pr_job` with `draft_build` on the live draft head.
+  Renew every active lease every two minutes. Reserve and verify
+  `mark_ready` and complete the claim before passing to review.
 - **After a send-back:** if CI converts the pull request back to draft because
   a check failed, it conflicts with `main`, or review requested changes, the
   author first claims `address_ci_failures` with `claim_pr_job` on the current
@@ -45,8 +48,10 @@ Failed checks follow the no-reruns policy in [ci-reruns.md](ci-reruns.md).
   the pull request ready, reads it back, records the result with
   `finish_pr_action`, and completes the job with `complete_pr_job`.
   `ready_for_review` is a deprecated alias for `address_ci_failures`.
-- The Code Review Agent claims `pr_review` once every selected check passes
-  on the current head, and reviews under that claim.
+- In shadow mode an independent Code Review Agent claims `pr_review`
+  once every selected check passes on the ready head. On approval CI
+  claims `pr_merge` for that head. In enforced mode use
+  `claim_distributed_review` and `reserve_distributed_merge` instead.
 - **After merge:** claim `post_merge_verification` before verifying merged
   `main` and closing the feedback item with `close_feedback(status="closed")`.
   For UI, layout or game changes, verify on desktop web (1280×800) and mobile

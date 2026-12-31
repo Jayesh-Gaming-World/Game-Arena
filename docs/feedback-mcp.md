@@ -1,11 +1,9 @@
 # Feedback MCP server
 
-**[Maintainer-owned releases](pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the protected-file approval policy still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 `https://game-arena-live.vercel.app/mcp` lets approved developers' assistants read and triage private
 player feedback without database credentials. The REST feedback endpoints and their tokens are
@@ -105,26 +103,35 @@ Claims exist to enable a multi-agent workflow, so a contributor or maintainer ca
 
 `ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
-The lifecycle coordination tools are `list_pr_jobs`, `get_pr_job`,
+The lifecycle coordination tools include `list_pr_workflow`,
+`sync_pr_workflow`, `list_dev_lifecycle_log`, `list_pr_jobs`, `get_pr_job`,
 `claim_pr_job`, `renew_pr_claim`, `release_pr_claim`, `complete_pr_job`,
 `begin_pr_action`, `finish_pr_action` and `retry_pr_action`. Every
 coordination tool requires the MCP write scope.
 
 The Feedback MCP stores atomic PostgreSQL PR lifecycle jobs
-(`pr_lifecycle_jobs`) for two coordinated steps, `address_ci_failures` and
-`post_merge_verification`, plus `pr_review`, which records each maintainer review
-round (`changes_requested` or `approved_merged`, with an optional safe `review_url`)
-between them. See [PR review rounds](pr-lifecycle-claims.md#pr-review-rounds-pr_review). Every agent, AI assistant, automated scheduler and
+(`pr_lifecycle_jobs`) for `draft_build`, `address_ci_failures`,
+`pr_review`, `pr_merge` and `post_merge_verification`. Distributed enforcement
+uses its own review and merge claims. Every agent, AI assistant, automated scheduler and
 human contributor, including Claude, ChatGPT, Gemini, Maintainer Agent,
 `jayeshVenkat`'s own agents and every collaborator, MUST use these claims.
 Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](pr-lifecycle-claims.md).
 
-- **Mark ready the first time without a claim; claim `address_ci_failures` in
-  the Fix stage (stage 4).** Keep the pull request a draft while you are still
-  working on it. The first time the work is finished, tested locally and
-  pushed, the worker marks it ready for review directly, without any claim and
-  without waiting for CI. A pull request is merged only after all four
+- **Queue.** Use `list_pr_workflow` to discover due work and
+  `sync_pr_workflow` to reconcile live evidence. Each stage has a five-minute
+  lease. Renew every two minutes. Wait three minutes after expiry before
+  reclaiming. Events can wake a pending prerequisite check early but cannot
+  shorten that cooldown. Inspect attempts with `list_dev_lifecycle_log`.
+  Contributors claim only their own Draft and Fix jobs. Maintainers can take
+  over released or expired work across owners after confirming eligibility
+  and branch access. Keep the original PR header and feedback ID. The claim
+  updates the fixer and actor and records the executor separately.
+- **Draft and Fix.** Claim `draft_build` with `claim_pr_job` on the current
+  draft head. Renew every two minutes while active. After local testing and
+  pushing, reserve and verify `mark_ready` as for Fix below, using
+  `draft_build`. Complete the claim to queue `review_requested` without waiting
+  for CI. A pull request is merged only after all four
   mandatory GitHub Actions checks (`enforce-rules`, `security`,
   `game-performance` and `watchdog`) and every selected path-scoped check
   pass on its current head.
@@ -151,13 +158,15 @@ Full lease, fencing, generation and reconciliation semantics are in
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
   `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
-- **Claim `pr_review` before reviewing and merging.** Once every selected
+- **Claim review and merge separately.** In shadow mode, once every selected
   check passes on the current head on a ready pull request, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
   CI merges the pull request; if changes are requested, CI converts it back to
   draft with comments. Code review completes the
-  `pr_review` job with `complete_pr_job` (`outcome: "approved_merged"` or
-  `outcome: "changes_requested"`). A send-back goes to stage 4 (Fix). See
+  `pr_review` job with `complete_pr_job` (`outcome: "approved"` or
+  `outcome: "changes_requested"`). CI then claims `pr_merge` before merging.
+  Under distributed enforcement use `claim_distributed_review` and
+  `reserve_distributed_merge` instead. A send-back goes to stage 4 (Fix). See
   [PR review rounds](pr-lifecycle-claims.md#pr-review-rounds-pr_review).
 - **Claim `post_merge_verification` before post-merge verification and
   closure.** After GitHub confirms the merge into upstream `main`, and before
@@ -173,16 +182,18 @@ Full lease, fencing, generation and reconciliation semantics are in
   `begin_pr_action`, finish each verified action with `finish_pr_action`, renew
   with `renew_pr_claim` while working, and complete the job with
   `complete_pr_job` after the feedback item is closed and read back.
+  For a confirmed defect leave feedback fixed, complete with
+  `outcome: "validation_failed"` and follow up on `follow_up_required`.
+  For temporary delays use `outcome: "retry"` to return to `validation_requested`.
 - **Reconcile, never replay.** If a claim is acquired for reconciliation
   (including `reason: "reconcile_action"`), read back the external state
   before any write. Finish without repeating a write that was applied, retry
   once only when `retry_pr_action` grants it, and keep the lock and report
   the blocker when the outcome is uncertain.
 - **Unavailable coordination means no write.** If the lifecycle claim tools
-  are unavailable or the required claim cannot be verified, stop work in
-  stages 4, 5 and 6: in those stages, do not mark the pull request ready for
-  review and do not close the feedback item; record the blocker. The first
-  time a pull request is marked ready in stage 1 (Build) needs no claim.
+  are unavailable or the required claim cannot be verified, stop work and
+  record the blocker. In particular, do not mark the pull request ready for
+  review and do not close the feedback item.
 - **PR bodies do not need a claim ID.** Keep the pull request body
   unchanged: exactly one `` Feedback: `#<id>` `` reference and the
   `Lifecycle-Owner: <github_login> (<actor>)` line. Claim IDs and lease

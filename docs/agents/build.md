@@ -1,11 +1,9 @@
 # Build Agent (maintainers and contributors)
 
-**[Maintainer-owned releases](../pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the [protected-file approval policy](../ci.md) still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](../pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 [AGENTS.md](../../AGENTS.md) on `main` is the primary rulebook for every agent.
 
@@ -80,7 +78,7 @@ choose their own actor names freely.
   their authenticated GitHub login, never as the App.
 - Opens every pull request as a draft. Keeps it a draft while the work is
   unfinished. Once the work is finished, tested locally and pushed, marks it
-  ready for review, with no claim and without waiting for CI.
+  ready for review under `draft_build` without waiting for CI.
 - Before handing a pull request to CI, runs the full backend pytest,
   including the tests the security job runs, and the Node tests locally, and
   reports the results in the pull request.
@@ -99,6 +97,13 @@ choose their own actor names freely.
   bug it fixes.
 
 ### Home pull requests
+
+A contributor claims only its own work. A maintainer can claim another
+owner’s released Draft or Fix job or recover it after expiry and cooldown.
+Verify branch access and the live owner first, then follow the
+[handoff protocol](../pr-lifecycle-claims.md#build-ownership-and-history).
+This exception preserves the original PR header and requires current claim
+proof on every action.
 
 - The Build Agent registered for an owner pair owns every pull request with
   that pair, end to end until merge, and then runs post-merge verification.

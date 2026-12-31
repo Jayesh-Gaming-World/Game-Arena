@@ -23,7 +23,7 @@ EXPECTED_AGENT_WORK_TOOLS = {
 EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
     "get_agent_management_policy",
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
-    "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
+    "list_pr_workflow", "sync_pr_workflow", "list_dev_lifecycle_log", "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests",
     "list_pr_inbox_query_types", "open_pr_inbox_query", "reply_pr_inbox_thread", "ping_pr_inbox_thread",
@@ -37,7 +37,7 @@ EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
     "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
-    "dismiss_distributed_review_verdict", "reserve_distributed_merge", "reserve_maintainer_merge", "reconcile_distributed_merge",
+    "dismiss_distributed_review_verdict", "reserve_distributed_merge", "renew_distributed_merge", "reserve_maintainer_merge", "reconcile_distributed_merge",
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
@@ -89,7 +89,7 @@ def client(disposable_database, monkeypatch, github):
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
             "mcp_oauth_codes, mcp_oauth_refresh_tokens RESTART IDENTITY CASCADE"
         )
-        connection.execute("TRUNCATE pr_lifecycle_jobs")
+        connection.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, pr_workflow_hints")
         for test_login in ("second-writer", "ReaderDev"):
             connection.execute(
                 "INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by) "
@@ -838,13 +838,13 @@ def test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle():
     from app.feedback_mcp import INSTRUCTIONS
 
     for expected in [
-        '(1) the author builds, tests locally, pushes and marks ready the first time with no claim and no CI wait',
+        '(1) Claim draft_build',
         "(2) CI admits ready PRs first",
         "(3) on failure or conflict CI",
-        '(4) the author claims job_type "address_ci_failures" before fixing',
+        '(4) Claim address_ci_failures before fixing',
         'begin_pr_action action "mark_ready"',
-        '(5) once every selected check passes Code review claims job_type "pr_review"',
-        '(6) the author claims job_type "post_merge_verification"',
+        '(5) Require independent review on every current green head',
+        '(6) Claim post_merge_verification',
         "Never wait for a ci-green note",
         "Review knowledge is OPTIONAL",
     ]:
@@ -967,7 +967,7 @@ def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(
     _, reader = sign_in(client, github, "readerdev")
     names = {"claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
              "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
-             "dismiss_distributed_review_verdict", "reserve_distributed_merge", "reserve_maintainer_merge", "reconcile_distributed_merge"}
+             "dismiss_distributed_review_verdict", "reserve_distributed_merge", "renew_distributed_merge", "reserve_maintainer_merge", "reconcile_distributed_merge"}
     for identity, owner_access, writer_access in ((owner, True, True), (contributor, False, True), (reader, False, False)):
         token = identity["access_token"]
         tools = {t["name"]: t for t in rpc(client, token, "tools/list").json()["result"]["tools"]}

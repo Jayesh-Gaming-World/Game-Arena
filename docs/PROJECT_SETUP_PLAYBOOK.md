@@ -310,8 +310,7 @@ The same contract applies to every person and every assistant.
    assistant slug. `enforce-rules` fails when either is missing. The webhook
    review/gate routine applies the matching `actor:<slug>` label.
 4. **Mark ready after local testing.** Finish, test locally and push, then
-   mark the PR **ready for review** the first time with no claim and no CI
-   wait. Ready PRs run CI. If a check fails or the PR
+   mark the PR **ready for review** under `draft_build` without waiting for CI. Ready PRs run CI. If a check fails or the PR
    conflicts with `main`, CI converts it to
    draft. The author then acquires `address_ci_failures` with `claim_pr_job`
    (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
@@ -384,6 +383,11 @@ cluttering the monitor or adding mandatory agent ceremony:
 ## 6. Automated PR review and auto-merge webhook agent
 
 ### 6.1 Webhook
+
+This contributor gate is distinct from the
+[workflow queue webhook](agent-hooks.md#developer-git-workflow-live-monitor).
+Every PR needs independent review and a separate CI merge claim. A
+webhook delivery cannot supply a verdict or permission to merge.
 
 1. In the repository, go to Settings → Webhooks → Add webhook.
 2. Payload URL: `<YOUR_WEBHOOK_URL>` (the agent routine's webhook endpoint).
@@ -748,7 +752,7 @@ The application connects to Postgres only through `DATABASE_URL`.
     a GitHub connector or App for opening and merging PRs.
 12. Connect each assistant to the Feedback MCP at `<production-url>/mcp`.
 13. Pilot with one real feedback item: open it, mark it `in_progress`, open a
-    draft PR, mark it ready after local testing with no claim and no CI wait,
+    draft PR, mark it ready after local testing under `draft_build` without waiting for CI,
    wait for the checks, confirm the webhook review and merge, mark it `fixed`, verify merged `main` on desktop and mobile
     web, then mark it `closed`.
 14. Copy this playbook into the new repository and adjust project-specific

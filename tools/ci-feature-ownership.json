@@ -31,6 +31,8 @@
         "backend/app/dev_feedback.py",
         "backend/app/feedback_access.py",
         "backend/app/pr_lifecycle.py",
+        "backend/app/pr_workflow.py",
+        "backend/app/workflow_evidence.py",
         "backend/tools/feedback.py",
         "client/src/dev/FeedbacksPage.tsx",
         "client/src/dev/FeedbacksPage.web.tsx",
@@ -58,6 +60,8 @@
         "backend/tests/test_feedback_triage_reporter.py",
         "backend/tests/test_close_feedback_claim.py",
         "backend/tests/test_pr_lifecycle.py",
+        "backend/tests/test_pr_workflow.py",
+        "backend/tests/test_workflow_evidence.py",
         "backend/tests/test_pr_review_lifecycle.py",
         "backend/tests/test_api.py",
         "backend/tests/test_list_lessons.py"
