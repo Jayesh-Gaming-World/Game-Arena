@@ -378,6 +378,14 @@ async function exercise(browser, mobile) {
           at:time(-1000+n*60),action:"backfill_github_opened_draft",duration:null,
         }))}});
       }
+      if (path === "/api/dev/git-workflow/dashboard/430/history") {
+        const events = ["merged", "review_approved", "review_commented", "review_requested"].map((action, n) => ({
+          cursor: String(4 - n), stage: n ? "review" : "merge", round_no: 1, rounds: 1,
+          action: "backfill_github_" + action, at: time(-60 - n), state: n ? "ready" : "merged",
+          login: n ? "reviewer" : null, role: "system", duration: null,
+        }));
+        return route.fulfill({ json: { older: null, events } });
+      }
       if (path === "/api/dev/git-workflow/dashboard") {
         const headers = await request.allHeaders();
         assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
@@ -388,12 +396,16 @@ async function exercise(browser, mobile) {
             github_login: "builder", actor: "chatgpt", performer_role: "maintainer", dropped_count: 1,
             reason: "convert_to_draft", updated_at: time(-5), duration_seconds: 81,
             timeline: [{ state: "draft", action: "backfill_github_opened_draft", at: time(-500), role: "system", duration: null }] },
+          ...["feedback_mismatch", "fixer_mismatch", "on_hold"].map((reason, n) => ({
+            state: "validation_requested", feedback_id: 422 + n, pr_number: 430 + n,
+            message: "Imported PR", reason, updated_at: time(-20), duration_seconds: null,
+          })),
           { state: "draft_in_progress", feedback_id: 419, pr_number: 427, message: "Confirm the feedback actor",
             github_login: "dev", actor: "astra", performer_role: "contributor", started_at: time(-60),
             lease_expires_at: time(240), duration_seconds: 60, updated_at: time(-10), timeline: [] },
         ];
         const filtered = rows.filter(row => !selected || row.state === selected);
-        return route.fulfill({json:{server_time: time(0), counts: {change_requested:1,draft_in_progress:1},
+        return route.fulfill({json:{server_time: time(0), counts: {change_requested:1,draft_in_progress:1,validation_requested:3},
           total: filtered.length, rows: filtered}});
       }
       if (path === "/api/dev/git-workflow") {
@@ -503,10 +515,27 @@ async function exercise(browser, mobile) {
       await assertLayout(page,dash,"landscape dashboard");
       await page.setViewportSize(size);
     }
-    await press(dash.locator('[data-state="validation_requested"]'));
+    await press(dash.locator('button[data-state="validation_requested"]'));
+    const imported = dash.locator("article").filter({ hasText: "PR #430" });
+    await imported.getByText("Validation blocked", { exact: true }).waitFor();
+    assert.match(await imported.innerText(), /Verify which feedback item/);
+    const fixer = dash.locator("article").filter({ hasText: "PR #431" });
+    assert.match(await fixer.innerText(), /Validation blocked/);
+    assert.match(await fixer.innerText(), /Verify the assigned fixer/);
+    await dash.getByText("On hold", { exact: true }).waitFor();
+    assert.equal(await dash.getByText("No active claim", { exact: true }).count(), 3);
+    await press(imported.locator("button"));
+    await imported.locator("li").filter({ hasText: "PR merged" }).waitFor();
+    await press(imported.locator("summary").filter({ hasText: "Review" }));
+    for (const action of ["Review requested", "Review comment added", "Review approved"]) {
+      await imported.locator("li").filter({ hasText: action }).waitFor();
+    }
+    assert.equal(await imported.getByText("GitHub", { exact: true }).count(), 1);
+    assert.equal(await imported.getByText("GitHub · @reviewer", { exact: true }).count(), 3);
+    await press(dash.locator('button[data-state="merge_requested"]'));
     await dash.getByText("No items in this state.").waitFor();
     await press(dash.getByRole("button",{name:"Show all"}));
-    await dash.getByText("All work · 2").waitFor();
+    await dash.getByText("All work · 5").waitFor();
     await press(dash.getByRole("button",{name:"Back to Developer"}));
     await nav.waitFor();
     await press(page.locator("#developer-tool-contributors"));

@@ -921,7 +921,7 @@ _REPORT_CTE = _FEEDBACK_CTE + """
 # or writing the expiry on a dashboard read.
 _DASHBOARD_CTE = _FEEDBACK_CTE + """
 , queue AS (
-    SELECT r.id AS feedback_id, r.message, w.pr_number,
+    SELECT r.id AS feedback_id, r.message, COALESCE(w.pr_number,h.pr_number) AS pr_number,
            CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
                 WHEN w.state IS NOT NULL THEN w.state
                 WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
@@ -930,9 +930,11 @@ _DASHBOARD_CTE = _FEEDBACK_CTE + """
                     w.fixer_login, substring(lower(r.fixer) FROM '^([a-z0-9-]+) [(]github[)]$')) AS github_login,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.actor END, w.fixer_actor, r.fixer_actor) AS actor,
            CASE WHEN w.lease_expires_at > now() THEN w.performer_role END AS performer_role,
-           w.started_at, w.lease_expires_at, w.next_check_at, w.reason,
-           COALESCE(w.updated_at,r.updated_at,r.in_progress_at,r.created_at) AS updated_at
+           w.started_at, w.lease_expires_at, w.next_check_at, COALESCE(w.reason,h.blocked_reason) AS reason,
+           COALESCE(w.updated_at,h.imported_at,r.updated_at,r.in_progress_at,r.created_at) AS updated_at
     FROM reports r LEFT JOIN pr_workflow w ON w.feedback_id = r.id
+    LEFT JOIN pr_history_imports h ON h.report_id=r.id AND h.blocked_reason IS NOT NULL
+        AND w.pr_number IS NULL AND r.status='fixed'
 )
 """
 
@@ -988,11 +990,12 @@ def dashboard_history(pr_number: int, before: int | None) -> dict:
     with get_connection() as connection:
         rows = connection.execute("""
             WITH visits AS (
-                SELECT *, CASE WHEN lag(stage) OVER w IS DISTINCT FROM stage
+                SELECT *, row_number() OVER w AS event_position, CASE WHEN lag(stage) OVER w IS DISTINCT FROM stage
                                  OR lag(outcome) OVER w IN ('dropped', 'released') THEN 1 ELSE 0 END AS entered
-                FROM dev_lifecycle_log WHERE pr_number=%s WINDOW w AS (ORDER BY id)
+                FROM dev_lifecycle_log WHERE pr_number=%s
+                WINDOW w AS (ORDER BY CASE WHEN action LIKE 'backfill_github_%%' THEN created_at END NULLS LAST, id)
             ), numbered AS (
-                SELECT *, sum(entered) OVER (PARTITION BY stage ORDER BY id) AS round_no FROM visits
+                SELECT *, sum(entered) OVER (PARTITION BY stage ORDER BY event_position) AS round_no FROM visits
             )
             SELECT id::text AS cursor, stage, round_no, rounds,
                    action, from_state, to_state AS state, created_at AS at,
@@ -1001,8 +1004,8 @@ def dashboard_history(pr_number: int, before: int | None) -> dict:
                    CASE WHEN action IN ('begin_pr_action','finish_pr_action','retry_pr_action','deferred',
                                         'fixer_changed') THEN details END AS detail
             FROM (SELECT *, max(round_no) OVER (PARTITION BY stage) AS rounds FROM numbered) counted
-            WHERE (%s::bigint IS NULL OR id<%s)
-            ORDER BY id DESC LIMIT 101
+            WHERE (%s::bigint IS NULL OR event_position<(SELECT event_position FROM numbered WHERE id=%s))
+            ORDER BY event_position DESC LIMIT 101
         """, (pr_number, before, before)).fetchall()
     return {"events": rows[:100], "older": rows[99]["cursor"] if len(rows) > 100 else None}
 

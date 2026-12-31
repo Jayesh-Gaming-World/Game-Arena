@@ -239,9 +239,13 @@ def import_binding(number):
     """Read a snapshot candidate without granting ownership or write access."""
     try:
         raw = review._fetch_pr(number)
-        if raw["state"] != "open" or raw["merged"] is not False or type(raw["draft"]) is not bool:
+        if type(raw["draft"]) is not bool:
             return None
-        return {**review._pr_binding(raw, number, eligible=False),
-                "state": "draft" if raw["draft"] else "ready"}
+        binding = review._pr_binding(raw, number, eligible=False)
+        if raw["state"] == "closed" and raw["merged"] is True:
+            return {**binding, "state": "merged", "merge_sha": raw["merge_commit_sha"]}
+        if raw["state"] != "open" or raw["merged"] is not False:
+            return None
+        return {**binding, "state": "draft" if raw["draft"] else "ready"}
     except (review.DistributedReviewError, KeyError, TypeError, AttributeError) as error:
         raise LifecycleError("Cannot verify the import candidate.") from error
