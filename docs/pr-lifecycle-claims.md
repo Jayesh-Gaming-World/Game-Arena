@@ -122,11 +122,19 @@ can claim at 10:10. Reconcile interrupted actions before writing again.
 
 ### Build ownership and history
 
-Contributors may work only on their own drafts and fixes. Maintainers can
-claim Draft or Fix work across owners after release or expiry and
-cooldown. This recovery requires no separate Build skill check or manual
-repair delegation toggle. Existing explicit repair delegations still apply
-to opted-in PRs. Confirm actual write access to the existing head branch,
+Contributors may work only on their own drafts and fixes. An eligible
+maintainer may claim a due, never-claimed `change_requested` job across
+owners without a release. The GitHub PR may be Draft or Ready. A fixer
+name or an agent heartbeat alone does not establish a lease. Fresh
+`draft_requested` work stays with its owner.
+
+Check the workflow state, active claims, holds and pending actions first.
+For previously claimed work, confirm release or expiry with the full
+three-minute cooldown. An interrupted action requires reconciliation.
+For a due repair, call `claim_pr_job` with `address_ci_failures` once on
+the verified head. Only the winner may proceed. On denial or a changed
+revision, move on without changing the fixer, PR or branch. Confirm Draft
+before editing. Existing explicit repair delegations still apply to opted-in PRs. Confirm actual write access to the existing head branch,
 including fork permissions. A claim cannot grant that access. Verify the
 live PR, owner, feedback and head before taking over. Keep the same PR,
 original GitHub author, `Lifecycle-Owner` header and feedback ID. A Build

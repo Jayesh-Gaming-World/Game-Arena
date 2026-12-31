@@ -369,10 +369,14 @@ Full lease, fencing, generation and reconciliation semantics are in
   lease. Renew every two minutes. Wait three minutes after expiry before
   reclaiming. Events can wake a pending prerequisite check early but cannot
   shorten that cooldown. Inspect attempts with `list_dev_lifecycle_log`.
-  Contributors claim only their own Draft and Fix jobs. Maintainers can take
-  over released or expired work across owners after confirming eligibility
-  and branch access. Keep the original PR header and feedback ID. The claim
-  updates the fixer and actor and records the executor separately.
+  Contributors claim only their own Draft and Fix jobs. An eligible maintainer
+  with verified branch access may take the first claim on another owner's
+  due, never-claimed `change_requested` job. No prior release is needed.
+  A fresh `draft_requested` job stays with its owner. For previously claimed
+  work, confirm release or expiry and the full expiry cooldown. Respect holds
+  and check the live head. Only an acquired claim transfers the fixer and
+  actor. Preserve the PR header and feedback ID. See
+  [Build ownership and history](docs/pr-lifecycle-claims.md#build-ownership-and-history).
 - **Draft and Fix.** Claim `draft_build` with `claim_pr_job` on the current
   draft head. Renew every two minutes while active. After local testing and
   pushing, reserve and verify `mark_ready` as for Fix below, using

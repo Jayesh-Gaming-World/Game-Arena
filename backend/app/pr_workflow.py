@@ -438,6 +438,7 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if row and _waiting(row, now):
         return jobs._denied(row["reason"])
     prior = jobs._get(conn, number, kind)
+    delegation = jobs._delegation(conn, number) if stage == "change" else None
     if row and row["lease_expires_at"]:
         if (row["source"] != "lifecycle" or stage != _stage(row) or not prior
                 or (row["github_login"], row["actor"]) != performer[:2]
@@ -456,6 +457,12 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
         row = backfill(conn, live, now)
     if not row:
         target, head, _ = _classify(live, None)
+        # A different actor cannot turn an untracked, healthy Draft into a
+        # repair just by choosing address_ci_failures instead of draft_build.
+        if (not recovery and not prior and stage == "change" and target == "draft_requested"
+                and performer[:2] != (live["owner_login"], live["owner_actor"])
+                and not (delegation and delegation["enabled"])):
+            return jobs._denied("draft_requested")
         if recovery or (stage == "change" and live["state"] == "draft"):
             target, head = stage+"_requested", args["head_sha"]
         row = _create(conn, dict(live, head_sha=head), target, now)
@@ -471,7 +478,6 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if stage in BUILD and (live["owner_login"], live["owner_actor"]) != (login, actor):
         if role != "maintainer" or (not recovery and not live["can_push"]):
             raise LifecycleError("Maintainer branch access could not be verified.")
-    delegation = jobs._delegation(conn, number) if stage == "change" else None
     delegated = (stage == "change" and transfer and
                  ((delegation and delegation["enabled"]) or (prior and prior["executor_login"])))
     if stage in BUILD and transfer and not delegated:
