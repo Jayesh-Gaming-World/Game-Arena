@@ -79,8 +79,10 @@ export function safeInstructionEdit(file) {
       !isAgentInstruction(file.filename ?? "") ||
       typeof file.beforeText !== "string" || typeof file.afterText !== "string") return false;
   const { beforeText: before, afterText: after } = file;
+  // Standalone Markdown anchor lines are inert when unchanged.
+  const htmlScreen = (before + "\n" + after).replace(/^<a id="[A-Za-z0-9_-]+"><\/a>$/gim, "");
   if (before.length > 262144 || after.length > 262144 || before === after ||
-      /[\r\0\uFFFD]/.test(before + after) || /<!--|<\/?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)/i.test(before + after)) return false;
+      /[\r\0\uFFFD]/.test(before + after) || /<!--|<\/?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)/i.test(htmlScreen)) return false;
   const a = before.split("\n"), b = after.split("\n");
   if (a.length !== b.length) return false;
   let fence = null, changed = false;

@@ -64,5 +64,23 @@
     "beforeText": "Use the instructions.\n",
     "afterText": "Use the instructions.\n",
     "safe": false
+  },
+  {
+    "name": "unchanged standalone anchor",
+    "beforeText": "<a id=\"agent-types\"></a>\nUse teh guide.\n",
+    "afterText": "<a id=\"agent-types\"></a>\nUse the guide.\n",
+    "safe": true
+  },
+  {
+    "name": "changed anchor",
+    "beforeText": "<a id=\"old\"></a>\nUse teh guide.",
+    "afterText": "<a id=\"new\"></a>\nUse the guide.",
+    "safe": false
+  },
+  {
+    "name": "HTML block",
+    "beforeText": "<pre>\nteh command\n</pre>",
+    "afterText": "<pre>\nthe command\n</pre>",
+    "safe": false
   }
 ]

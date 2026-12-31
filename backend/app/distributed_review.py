@@ -379,12 +379,15 @@ def _is_instruction(path: str) -> bool:
 def _safe_instruction_edit(entry: dict, before: str, after: str) -> bool:
     # Keep in sync with tools/check_pr_rules.mjs. Only exact conventional
     # typo corrections in plain prose qualify. Unknown edits need approval.
+    if not isinstance(before, str) or not isinstance(after, str):
+        return False
+    html_screen = re.sub(r'^<a id="[A-Za-z0-9_-]+"></a>$', "", before + "\n" + after, flags=re.I | re.M)
     if (entry.get("status") != "modified" or entry.get("previous_filename")
             or not _is_instruction(entry.get("filename", ""))
             or not isinstance(before, str) or not isinstance(after, str)
             or len(before) > 262144 or len(after) > 262144 or before == after
             or re.search(r"[\r\x00\uFFFD]", before + after)
-            or re.search(r"<!--|</?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)", before + after, re.I)):
+            or re.search(r"<!--|</?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)", html_screen, re.I)):
         return False
     old, new = before.split("\n"), after.split("\n")
     if len(old) != len(new):
