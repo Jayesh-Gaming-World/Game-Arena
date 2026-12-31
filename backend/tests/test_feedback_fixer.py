@@ -8,8 +8,8 @@ from test_feedback_mcp import (  # noqa: F401
 from tools.feedback import actor_label, init_feedback
 
 
-def writer(client, github, login="jayeshvenkat"):
-    return sign_in(client, github, login)[1]["access_token"]
+def writer(client, github, login="jayeshvenkat", actor="grok-bot"):
+    return sign_in(client, github, login, actor=actor)[1]["access_token"]
 
 
 def ok(result):
@@ -96,7 +96,7 @@ def test_list_filters_by_fixer(client, github):
     token = writer(client, github)
     a, b, c = add_report(client), add_report(client), add_report(client)
     triage(client, token, a, status="in_progress", fixer_actor="grok-bot")
-    triage(client, writer(client, github, "second-writer"), b, status="in_progress", fixer_actor="chatgpt")
+    triage(client, writer(client, github, "second-writer", "chatgpt"), b, status="in_progress", fixer_actor="chatgpt")
     triage(client, token, c, fixer="JayeshVenkat (GitHub)")
     ids = lambda page: sorted(row["id"] for row in page["feedback"])
     assert ids(listed(client, token, fixer="jayeshvenkat")) == sorted([a, c])

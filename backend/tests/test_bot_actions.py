@@ -8,6 +8,8 @@ from test_feedback_mcp import client, github, call, rpc, sign_in  # noqa: F401 -
 PR = 321
 MAINTAINER_ID = 101
 CONTRIBUTOR_ID = 202
+# Each connection writes as its own confirmed actor (feedback #419).
+ACTORS = {"admin": "grok-bot", "contributor": "chatgpt", "other": "claude"}
 TABLES = ("bot_action_request_events", "bot_action_requests", "bot_actions", "bot_action_bots",
           "bot_action_categories")
 
@@ -28,9 +30,10 @@ def catalog(client, github, monkeypatch):
         github["id"] = user_id
         return sign_in(client, github, login, **overrides)[1]["access_token"]
 
-    return {"admin": token("jayeshvenkat", MAINTAINER_ID),
-            "contributor": token("second-writer", CONTRIBUTOR_ID),
-            "other": token("vsundramurthy", 303),
+    return {"admin": token("jayeshvenkat", MAINTAINER_ID, actor=ACTORS["admin"]),
+            "contributor": token("second-writer", CONTRIBUTOR_ID, actor=ACTORS["contributor"]),
+            "other": token("vsundramurthy", 303, actor=ACTORS["other"]),
+            "contributor_claude": token("second-writer", CONTRIBUTOR_ID, actor="claude"),
             "reader": token("second-writer", CONTRIBUTOR_ID, scope="feedback:read"),
             "token": token}
 
@@ -105,7 +108,7 @@ def test_categories_are_extensible_by_admins_only(client, catalog):
                                category="release_notes", label="Release notes")
     result = ok(client, catalog["admin"], "add_action_category", category="release_notes", label="Release notes")
     assert "release_notes" in {c["category"] for c in result["categories"]}
-    published = ok(client, catalog["contributor"], "publish_bot_action", actor="claude",
+    published = ok(client, catalog["contributor_claude"], "publish_bot_action", actor="claude",
                    action_id="claude_release_notes", category="release_notes", title="Release notes",
                    description="Summarize merged changes.")
     assert published["action"]["category"] == "release_notes"
@@ -187,7 +190,7 @@ def test_ci_rerun_requests_are_unavailable(client, catalog):
         response = rpc(client, catalog[who], "tools/call", {"name": "request_ci_rerun", "arguments": {}})
         body = response.json()
         assert "error" in body or body["result"]["isError"] is True, body
-        rejected(client, catalog[who], "request_admin_action", action_id="ci_rerun_infra", actor="chatgpt",
+        rejected(client, catalog[who], "request_admin_action", action_id="ci_rerun_infra", actor=ACTORS[who],
                  pr=PR, reason="Runner lost communication", idempotency_key="removed-action")
     assert ok(client, catalog["admin"], "list_admin_action_requests")["requests"] == []
 
@@ -297,7 +300,8 @@ def test_idempotency_key_rejects_a_different_request(client, catalog):
         {"details": {"target": "preview"}},
         {"details": None},
     ):
-        error = rejected(client, catalog["contributor"], "request_admin_action", **{**original, **change})
+        who = "contributor_claude" if "actor" in change else "contributor"
+        error = rejected(client, catalog[who], "request_admin_action", **{**original, **change})
         assert "idempotency_key" in error and "different request" in error
     assert snapshot() == before
     replay = ok(client, catalog["contributor"], "request_admin_action", **original)
@@ -315,7 +319,7 @@ def test_idempotency_key_rejects_a_different_request(client, catalog):
 def test_retired_actions_cannot_be_requested_or_published(client, catalog, action_id):
     for who in ("admin", "contributor"):
         error = rejected(client, catalog[who], "request_admin_action", action_id=action_id,
-                         actor="chatgpt", pr=PR, reason="Try retired action", idempotency_key="retired")
+                         actor=ACTORS[who], pr=PR, reason="Try retired action", idempotency_key="retired")
         assert "retired" in error
     rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id=action_id,
              category="pr_lifecycle", title="Restore", description="Restore retired action")
@@ -325,7 +329,7 @@ def test_retired_actions_cannot_be_requested_or_published(client, catalog, actio
 def test_startup_migrates_existing_catalog_and_preserves_history(client, catalog):
     kept = ok(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy",
               actor="chatgpt", pr=PR, reason="Deploy", idempotency_key="keep-open")["request"]
-    custom = ok(client, catalog["contributor"], "publish_bot_action", actor="claude",
+    custom = ok(client, catalog["contributor_claude"], "publish_bot_action", actor="claude",
                 action_id="claude_update", category="general_update_sharing", title="Custom update",
                 description="My custom action.")["action"]
     expected = {}
@@ -465,7 +469,7 @@ def test_ci_admission_catalog_requires_ready_pull_requests(client, catalog):
 def test_ci_admission_refuses_draft_pull_requests(client, catalog, pr_state):
     pr_state["state"] = "draft"
     for who in ("contributor", "admin"):
-        error = rejected(client, catalog[who], "request_admin_action", **admission("draft-" + who))
+        error = rejected(client, catalog[who], "request_admin_action", **admission("draft-" + who, actor=ACTORS[who]))
         assert "never admits draft pull requests" in error
     with db.get_connection() as connection:
         assert connection.execute("SELECT count(*) AS n FROM bot_action_requests").fetchone()["n"] == 0

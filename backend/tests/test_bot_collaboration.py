@@ -62,9 +62,9 @@ def mailbox(client, github, monkeypatch):
         return sign_in(client, github, login, **overrides)[1]["access_token"]
 
     return {
-        "contributor": token(REQUESTER, REQUESTER_ID),
-        "other": token(OTHER, OTHER_ID),
-        "maintainer": token(MAINTAINER, MAINTAINER_ID),
+        "contributor": token(REQUESTER, REQUESTER_ID, actor="chatgpt"),
+        "other": token(OTHER, OTHER_ID, actor="claude"),
+        "maintainer": token(MAINTAINER, MAINTAINER_ID, actor="grok-bot"),
         "token": token,
         "records": records,
         "lookups": lookups,
@@ -686,8 +686,10 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
     from app import contributors
     from app.mcp_oauth import Identity, READ, WRITE
 
-    candidate = mailbox["other"]
-    first_owner = mailbox["maintainer"]
+    # Every account writes as the same actor, so only the account can decide access.
+    candidate = mailbox["token"](OTHER, OTHER_ID, actor="review-agent")
+    first_owner = mailbox["token"](MAINTAINER, MAINTAINER_ID, actor="review-agent")
+    contributor_reviewer = mailbox["token"](REQUESTER, REQUESTER_ID, actor="review-agent")
     contributor = mailbox["contributor"]
     queue_owner_tools = {"publish_ci_queue_observation", "claim_ci_queue_work_order",
                          "finish_ci_queue_work_order", "record_ci_queue_decision"}
@@ -707,7 +709,7 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
                   invocation_id="shared-review-proof",
                   eligible_at=(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat())
     # Neither the report fixer nor an ordinary contributor can review.
-    rejected(client, contributor, "claim_pr_job", **review)
+    rejected(client, contributor_reviewer, "claim_pr_job", **review)
     rejected(client, candidate, "claim_pr_job", **review)
     rejected(client, candidate, "ci_queue_heartbeat", bot_slug="queue-b",
              accepting_tasks=True, is_queue_owner=True)
@@ -732,7 +734,7 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
         assert ok(client, reader, "who_am_i")["maintainer_authorized"] is False
         assert not privileged & list_names(client, reader)
         rejected(client, reader, "claim_pr_job", **review)
-        impostor = mailbox["token"](OTHER, 999)
+        impostor = mailbox["token"](OTHER, 999, actor="review-agent")
         assert ok(client, impostor, "who_am_i")["maintainer_authorized"] is False
         assert not privileged & list_names(client, impostor)
         rejected(client, impostor, "claim_pr_job", **review)

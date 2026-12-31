@@ -8,8 +8,8 @@ from test_feedback_mcp import (  # noqa: F401
 from tools.feedback import normalize_actor_slug
 
 
-def writer(client, github):
-    return sign_in(client, github, "jayeshvenkat")[1]["access_token"]
+def writer(client, github, actor="grok-bot"):
+    return sign_in(client, github, "jayeshvenkat", actor=actor)[1]["access_token"]
 
 
 def ok(result):
@@ -73,7 +73,8 @@ def test_create_feedback_requires_and_normalizes_reporter_actor(client, github):
     created = ok(call(client, token, "create_feedback", message="Filed by Grok", reporter_actor="  Grok Bot "))
     assert created["reporter_actor"] == "grok-bot"
     assert created["fixer_actor"] is None
-    spaced = ok(call(client, token, "create_feedback", message="QE bot", reporter_actor="chatgpt_qe"))
+    qe = writer(client, github, "chatgpt-qe")
+    spaced = ok(call(client, qe, "create_feedback", message="QE bot", reporter_actor="chatgpt_qe"))
     assert spaced["reporter_actor"] == "chatgpt-qe"
 
 
@@ -97,7 +98,7 @@ def test_browser_feedback_records_human_reporter_actor(client, github):
 
 
 def test_triage_in_progress_requires_fixer_actor_unless_already_set(client, github):
-    token = writer(client, github)
+    token = writer(client, github, "claude")
     report = add_report(client)
     assert row_of(client, token, report)["reporter_actor"] == "human"
     assert row_of(client, token, report)["fixer_actor"] is None
@@ -123,7 +124,7 @@ def test_triage_in_progress_requires_fixer_actor_unless_already_set(client, gith
 
 
 def test_triage_can_backfill_reporter_actor(client, github):
-    token = writer(client, github)
+    token = writer(client, github, "chatgpt")
     created = ok(call(client, token, "create_feedback", message="MCP report", reporter_actor="chatgpt"))
     assert created["reporter_actor"] == "chatgpt"
     updated = ok(call(client, token, "triage_feedback", id=created["id"], reporter_actor="Gemini"))
@@ -148,7 +149,7 @@ def test_only_triage_fixer_actor_schema_accepts_null_and_blank(client, github):
 
 @pytest.mark.parametrize("cleared", [None, "", " \t\n "])
 def test_triage_explicitly_clears_fixer_actor_and_leaves_fixer(client, github, cleared):
-    token = writer(client, github)
+    token = writer(client, github, "chatgpt")
     report = add_report(client)
     original = ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="chatgpt"))
     cleared_row = ok(call(client, token, "triage_feedback", id=report, status="open", fixer_actor=cleared))
@@ -161,7 +162,7 @@ def test_triage_explicitly_clears_fixer_actor_and_leaves_fixer(client, github, c
 
 @pytest.mark.parametrize("cleared", [None, "", " \t\n "])
 def test_triage_clears_actor_with_fixer_unless_explicit_override(client, github, cleared):
-    token = writer(client, github)
+    token = writer(client, github, "chatgpt")
     report = add_report(client)
     ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="chatgpt"))
 
@@ -191,7 +192,7 @@ def test_triage_reporter_actor_still_cannot_be_cleared_or_invalid(client, github
 
 @pytest.mark.parametrize("bad", ["bad!", "-lead", "x" * 33, 4])
 def test_triage_fixer_actor_still_rejects_invalid_nonblank_values(client, github, bad):
-    token = writer(client, github)
+    token = writer(client, github, "chatgpt")
     report = add_report(client)
     ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="chatgpt"))
     assert "fixer_actor" in error_text(call(client, token, "triage_feedback", id=report, fixer_actor=bad))
@@ -281,7 +282,7 @@ def test_reviewer_triage_clears_actor_with_fixer(client, github, monkeypatch):
 
 
 def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
-    token = writer(client, github)
+    token = writer(client, github, "chatgpt")
     claimed = add_report(client)
     ok(call(client, token, "triage_feedback", id=claimed, status="in_progress", fixer_actor="chatgpt"))
     fixed = ok(call(client, token, "close_feedback", id=claimed, status="fixed", pr_details="PR #1"))
@@ -302,10 +303,11 @@ def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
 
 def test_list_feedback_filters_by_actor_slugs(client, github):
     token = writer(client, github)
+    chatgpt, claude = writer(client, github, "chatgpt"), writer(client, github, "claude")
     grok = ok(call(client, token, "create_feedback", message="From grok", reporter_actor="grok-bot"))["id"]
-    chat = ok(call(client, token, "create_feedback", message="From chatgpt", reporter_actor="chatgpt"))["id"]
+    chat = ok(call(client, chatgpt, "create_feedback", message="From chatgpt", reporter_actor="chatgpt"))["id"]
     human = add_report(client)
-    ok(call(client, token, "triage_feedback", id=grok, status="in_progress", fixer_actor="claude"))
+    ok(call(client, claude, "triage_feedback", id=grok, status="in_progress", fixer_actor="claude"))
     ok(call(client, token, "triage_feedback", id=chat, status="in_progress", fixer_actor="grok-bot"))
 
     def ids(**filters):
