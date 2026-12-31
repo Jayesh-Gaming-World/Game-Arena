@@ -15,6 +15,7 @@
 /tools/maintainer_approvers.mjs @jayeshVenkat @vsundramurthy
 /tools/maintainer-approvers.json @jayeshVenkat @vsundramurthy
 /tools/review_verdict.mjs @jayeshVenkat @vsundramurthy
+/tools/app-merge-gate.mjs @jayeshVenkat @vsundramurthy
 /tools/pr-owner-labels.mjs @jayeshVenkat @vsundramurthy
 /tools/maintainer-approval-label.mjs @jayeshVenkat @vsundramurthy
 /backend/app/distributed_review.py @jayeshVenkat @vsundramurthy

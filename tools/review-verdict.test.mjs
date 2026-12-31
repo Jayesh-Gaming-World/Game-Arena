@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { verdictOfReview, codeReviewVerdict } from "./review_verdict.mjs";
+import { verdictOfReview, codeReviewVerdict, MERGE_APP_LOGIN } from "./review_verdict.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -84,4 +84,28 @@ test("An App-authored PR needs an independent reviewer and verified matching aut
   assert.equal(shadowReviewVerdict([rv(), hv()], HEAD, APP_LOGIN, context), "approved");
   assert.equal(shadowReviewVerdict([rv()], HEAD, APP_LOGIN, ctx()), null);
   assert.equal(shadowReviewVerdict([rv()], HEAD, "author-one", ctx({ delegateLogins: [APP_LOGIN] })), null);
+});
+
+
+test("game-arena-vs-merge-bot[bot] counts as an independent review principal for vsundramurthy PRs when driving agent is not the fixer", () => {
+  const mergeReview = (overrides = {}) => ({
+    id: 50,
+    state: "APPROVED",
+    commit_id: HEAD,
+    submitted_at: "2026-12-31T12:00:00Z",
+    user: { login: MERGE_APP_LOGIN, type: "Bot" },
+    ...overrides,
+  });
+  const vsCtx = (extra = {}) => ({
+    trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
+    authorLogin: "vsundramurthy",
+    ownerLogin: "vsundramurthy",
+    ownerActor: "chatgpt",
+    ...extra,
+  });
+  assert.equal(shadowReviewVerdict([mergeReview()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "grok-bot", fixerActor: "chatgpt" })), "approved");
+  assert.equal(shadowReviewVerdict([mergeReview()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "chatgpt", fixerActor: "chatgpt" })), null);
+  assert.equal(shadowReviewVerdict([mergeReview()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "grok-bot", builderActors: ["grok-bot"] })), null);
+  assert.equal(shadowReviewVerdict([mergeReview({ state: "CHANGES_REQUESTED" }), hv()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "grok-bot" })), "changes");
+  assert.equal(humanMaintainerVerdict([mergeReview()], HEAD, vsCtx()), null);
 });

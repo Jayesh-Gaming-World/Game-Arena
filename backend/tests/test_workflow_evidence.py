@@ -170,3 +170,38 @@ def test_failed_selected_job_requires_completed_live_evidence(monkeypatch, job_s
     with pytest.raises(review.DistributedReviewError) as exc:
         maintainer_ci.verify({}, protected=False)
     assert type(exc.value) is expected
+
+
+def test_vs_merge_bot_is_separate_review_principal_but_never_human_approval(ready, monkeypatch):
+    entry = {**_review(OTHER), "user": {"id": 999999, "login": "game-arena-vs-merge-bot[bot]", "type": "Bot"}}
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [entry])
+    monkeypatch.setattr(pr_workflow, "was_builder", lambda *args: False)
+    observed = evidence.observe(PR)
+    assert observed["verdict"] == "approved"
+    # On protected files, the App approval alone does not satisfy human maintainer approval.
+    monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md", "status": "modified"}])
+    protected_obs = evidence.observe(PR)
+    assert protected_obs["verdict"] == "approved"
+    assert protected_obs["approvals"] is False
+
+
+def test_pr_workflow_independent_allows_vs_merge_bot_only_for_non_fixer_driving_agent(review_db):
+    live = {
+        "pr_number": 999,
+        "author_login": "vsundramurthy",
+        "owner_login": "vsundramurthy",
+        "owner_actor": "chatgpt",
+        "head_sha": HEAD,
+    }
+    from app.db import get_connection
+    with get_connection() as conn:
+        # grok-bot driving game-arena-vs-merge-bot[bot] on chatgpt's PR is independent
+        pr_workflow._independent(conn, live, ("vsundramurthy", "grok-bot", "maintainer"),
+                                 via_app=pr_workflow.MERGE_APP_LOGIN)
+        # chatgpt driving the App on its own PR is rejected
+        with pytest.raises(LifecycleError):
+            pr_workflow._independent(conn, live, ("vsundramurthy", "chatgpt", "maintainer"),
+                                     via_app=pr_workflow.MERGE_APP_LOGIN)
+        # Without via_app, same principal is still rejected
+        with pytest.raises(LifecycleError):
+            pr_workflow._independent(conn, live, ("vsundramurthy", "grok-bot", "maintainer"))

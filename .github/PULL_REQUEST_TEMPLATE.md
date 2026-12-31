@@ -37,7 +37,7 @@ Rules: <sha>
 
 ## Verification
 
-<!-- Commands run and results. After merge, the lifecycle owner verifies merged main on desktop web and mobile web before closing the feedback item. -->
+<!-- Commands run and results. After merge, the fixer or an eligible maintainer claims verification and checks merged main on desktop web and mobile web before closing the feedback item. -->
 
 <!-- If code under backend/app/, backend/tools/ or client/src/ changes without tests, add: -->
 <!-- No-tests-reason: <why tests are not applicable> -->
