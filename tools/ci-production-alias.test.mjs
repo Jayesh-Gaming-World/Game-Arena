@@ -85,8 +85,8 @@ function sandbox(fn) {
 
 test("production alias check and guarded rollback run only on pushes to main", () => {
   const job = lobby.jobs["production-alias"];
-  assert.deepEqual(flatten(job.needs), ["plan", "ci-admission"]);
-  const needs = { plan: { result: "success" }, "ci-admission": { result: "success", outputs: { admitted: "true" } } };
+  assert.deepEqual(flatten(job.needs), ["plan"]);
+  const needs = { plan: { result: "success" } };
   const github = { event_name: "push", ref: "refs/heads/main", repository: "Jayesh-Gaming-World/Game-Arena" };
   assert.equal(condition(job.if, github, needs), true);
   assert.equal(condition(job.if, { ...github, repository: "vsundramurthy/Game-Arena" }, needs), true);
@@ -97,9 +97,7 @@ test("production alias check and guarded rollback run only on pushes to main", (
     { repository: "other/repo" },
   ]) assert.equal(condition(job.if, { ...github, ...change }, needs), false, JSON.stringify(change));
   assert.equal(condition(job.if, github, { ...needs, plan: { result: "failure" } }), false);
-  // Feedback #402: admission is removed; production-alias no longer reads an admission output.
   assert.doesNotMatch(String(job.if), /admitted/);
-  assert.equal(condition(job.if, github, { ...needs, "ci-admission": { result: "failure" } }), false);
   assert.equal(condition(job.if, github, needs, true), false);
 
   const smoke = job.steps.find((s) => s.id === "smoke");

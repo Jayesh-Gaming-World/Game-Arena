@@ -57,7 +57,7 @@ MAX_LOOKUPS_PER_ACCOUNT_HOUR = 8
 FINDINGS_MAX = 8000
 VERDICTS = ("approved", "changes_requested")
 MANDATORY = frozenset(("enforce-rules", "security", "game-performance", "watchdog"))
-REQUIRED = MANDATORY | {"plan", "ci-admission"}
+REQUIRED = MANDATORY | {"plan"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.

@@ -136,7 +136,7 @@ test("workflow scans only canonical main after its required checks succeed", asy
   const yaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml");
   const workflow = yaml.load(await readFile(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8"));
   const job = workflow.jobs["check-pr-conflicts"];
-  assert.deepEqual(job.needs, ["plan", "ci-admission", "security", "game-performance", "watchdog"]);
+  assert.deepEqual(job.needs, ["plan", "security", "game-performance", "watchdog"]);
   assert.match(job.if, /github\.event_name == 'push'/);
   assert.match(job.if, /github\.ref == 'refs\/heads\/main'/);
   for (const need of job.needs) assert.ok(job.if.includes(`needs.${need}.result == 'success'`));

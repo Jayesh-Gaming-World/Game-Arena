@@ -201,20 +201,20 @@ The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
 
 **Mandatory-first CI (feedback #237).** `.github/workflows/lobby-smoke.yml`
-runs `plan`, `ci-admission` and the four mandatory checks on pull requests and
+runs `plan` and the four mandatory checks on pull requests and
 pushes. A mandatory failure leaves the run red while the other checks finish. Pushes to `main` run the full backend and Node
-suite, and also the `production-alias` job after `plan` and `ci-admission`.
+suite, and also the `production-alias` job after `plan`.
 That job waits for the pushed commit's deployment, checks the production alias
 and runs the guarded rollback after three production startup failures
 (feedback #371). The separate `.github/workflows/browser-tests.yml` runs the
 full browser suite nightly and on manual dispatch: `resolve-ref`, its own
 `plan`, `browser-build`, the Lobby startup browser matrix
 (`needs: [resolve-ref, plan, browser-build]`), the `browser` startup check,
-Multiplayer and preview. It runs at most 4 Lobby browser checks at once, does
-not need `ci-admission`, and never rolls back production. The CI admission label and gate are removed (feedback #402).
+Multiplayer and preview. It runs at most 4 Lobby browser checks at once and
+never rolls back production.
 Ready (non-draft) pull requests run CI on open, push and ready-for-review; draft
-pull requests run no CI. `ci-admission` stays as an always-green check that reads
-no labels. Opening, reopening, pushing to or marking ready a pull request cancels that pull request's older run, but pushes to `main` are never canceled. Label changes start no jobs and cancel nothing. See
+pull requests run no CI.
+Opening, reopening, pushing to or marking ready a pull request cancels that pull request's older run, but pushes to `main` are never canceled. Label changes start no jobs and cancel nothing. See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
 **No reruns.** Failed GitHub Actions jobs are never retried or rerun, including

@@ -420,7 +420,7 @@ const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs", "tools/envir
 
 // CI and workflow Node tests, run for .github changes and for CI tooling.
 const CI_NODE_TESTS = [
-  "tools/ci-admission.test.mjs",
+  "tools/ci-workflow.test.mjs",
   "tools/ci-affected-checks.test.mjs",
   "tools/ci-browser-suites.test.mjs",
   "tools/ci-guide.test.mjs",

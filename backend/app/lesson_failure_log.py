@@ -33,7 +33,7 @@ _JSON_LABEL = re.compile(
 )
 _WORKFLOWS = ("Lobby startup", "Multiplayer browser", "Isolated Game Arena preview")
 _JOBS = (
-    "enforce-rules", "security", "game-performance", "watchdog", "ci-admission",
+    "enforce-rules", "security", "game-performance", "watchdog",
     "lobby", "multiplayer", "two-players", "multiplayer-suites", "multiplayer-build",
 )
 _STOP = set("""

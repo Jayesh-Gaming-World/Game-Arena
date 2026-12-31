@@ -84,7 +84,7 @@ test('security aggregate is fail closed and parallel stage respects original run
   assert.equal(jobs['security-backend'].strategy['fail-fast'], false);
   assert.ok(jobs['security-backend'].services.postgres);
   for (const name of ['security-node','security-backend']) {
-    assert.deepEqual(jobs[name].needs,['security-prepare','ci-admission','game-performance','watchdog']);
+    assert.deepEqual(jobs[name].needs,['security-prepare','plan','game-performance','watchdog']);
     assert.ok(jobs[name].steps.some(s => s.uses === 'actions/download-artifact@v4' && s.with.name === 'arena-web-${{ github.sha }}-${{ github.run_attempt }}'));
   }
   assert.equal(jobs['gate-fail-fast-security'], undefined);
