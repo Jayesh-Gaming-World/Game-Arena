@@ -310,17 +310,19 @@ The same contract applies to every person and every assistant.
    assistant slug. `enforce-rules` fails when either is missing. The webhook
    review/gate routine applies the matching `actor:<slug>` label.
 4. **Mark ready after local testing.** Finish, test locally and push, then
-   mark the PR **ready for review** under `draft_build` without waiting for CI. Ready PRs run CI. If a check fails or the PR
-   conflicts with `main`, CI converts it to
-   draft. The author then acquires `address_ci_failures` with `claim_pr_job`
-   (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
+   mark the PR **ready for review** under `draft_build` without waiting for CI. Ready PRs run CI. For
+   [Change Requested](pr-lifecycle-claims.md#change-requested), the Build
+   Agent acquires `address_ci_failures` with `claim_pr_job`
+   (`job_type: "address_ci_failures"`) on Ready or Draft. On Ready, reserve
+   `convert_to_draft` and verify Draft before editing. Fix the full round
+   of failures, conflicts and review feedback, test, push changes and mark it
    ready again with `begin_pr_action` (`action: "mark_ready"`). Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
    and never push empty commits.
 5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
    `watchdog` and every selected path-scoped check pass on the latest head,
    Code review acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
    and reviews the diff, tests and quality. CI merges only when the review is
-   satisfactory; otherwise CI sends the PR back to draft with comments, returning it to
+   satisfactory. Requested changes return the PR to
    stage 4 (Fix).
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
    `pr_details`, add an `implementation` summary, keep the learning metadata
@@ -432,7 +434,7 @@ webhook delivery cannot supply a verdict or permission to merge.
    - No secrets, tokens or personal data are committed.
    - Docs and links are accurate.
 6. If not satisfied, leave review comments or `REQUEST_CHANGES` explaining
-   what to fix, and convert the PR to draft. The author acquires
+   what to fix. Publish `change_requested`. The Build Agent acquires
    `address_ci_failures` with `claim_pr_job` before making changes.
 7. If satisfied and all required checks pass, merge into `main`, resolving
    merge conflicts when needed. Then make sure the linked feedback item is

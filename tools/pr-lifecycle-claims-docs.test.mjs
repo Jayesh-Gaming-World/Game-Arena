@@ -166,7 +166,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   // Delegated exact-head pushes are stage-4 repair actions only. Keep the
   // original owner mark-ready action and the other scopes strictly bounded.
   assert.match(server, /^PUSH_REPAIR = "push_delegated_head"$/m);
-  assert.match(server, /"address_ci_failures": \("mark_ready", PUSH_REPAIR\),/);
+  assert.match(server, /"address_ci_failures": \("convert_to_draft", "mark_ready", PUSH_REPAIR\),/);
   assert.match(server, /"pr_review": \(\),/);
   const cancel = server.match(/_tool\("cancel_pr_action",[\s\S]*?\n\s*\(\*PROOF, "action", "verified_not_applied"\)\)/);
   assert.ok(cancel, "delegated push cancellation requires the existing fencing proof and verified outcome");

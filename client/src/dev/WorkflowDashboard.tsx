@@ -1,0 +1,237 @@
+import { useEffect, useState } from "react";
+import { apiRequest, isApiError } from "../api";
+import { authHeaders } from "../auth";
+import { PanelHeader } from "../PanelHeader";
+import { gitWorkflowErrorMessage } from "./gitWorkflowApi";
+import { durationLabel } from "./gitWorkflowModel";
+import type { GitWorkflowToolProps } from "./GitWorkflowTool";
+import "./workflowDashboard.css";
+
+type Event = {
+  cursor: string; stage: string; round_no: number; rounds: number; detail: string | null;
+  started_at: string | null; finished_at: string | null; expired_at: string | null;
+  state: string; action: string; at: string; login: string | null; actor: string | null;
+  role: string; duration: number | null; outcome: string | null;
+};
+type Work = {
+  feedback_id: number; message: string; pr_number: number | null; state: string;
+  github_login: string | null; actor: string | null; performer_role: string | null;
+  started_at: string | null; lease_expires_at: string | null; next_check_at: string | null;
+  reason: string | null; updated_at: string; duration_seconds: number | null; dropped_count: number;
+};
+type Snapshot = { server_time: string; counts: Record<string, number>; rows: Work[]; total: number };
+const limit = 50;
+const stages = ["draft", "review", "change", "merge", "validation"];
+const states = ["open", ...stages.flatMap(stage => [stage + "_requested", stage + "_in_progress"]), "closed"];
+const words = (key: string) => key.replace(/^validation_/, "post-validation_").replaceAll("_", " ");
+const labels: Record<string, string> = {
+  change_requested: "Change Requested", convert_to_draft: "Ready on GitHub · Move to Draft before editing",
+  backfill_v1: "Imported into workflow", backfill_github_opened_draft: "Opened as Draft",
+  backfill_github_opened_ready: "Opened as Ready", backfill_github_ready_for_review: "Marked ready for review",
+  backfill_github_convert_to_draft: "Moved to Draft", feedback_unassigned: "Feedback needs a fixer",
+  feedback_fixed: "Feedback already marked fixed",
+};
+const label = (key: string) => labels[key] ?? words(key).replace(/^./, c => c.toUpperCase());
+const time = (value: string) => new Date(value).toLocaleString(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+});
+const identity = (login: string | null, actor: string | null, role: string | null) =>
+  [login && "@" + login, actor, role].filter(Boolean).join(" · ") || "Unassigned";
+
+const actions: Record<string, string> = {
+  open: "Start a draft", draft_requested: "Claim draft", draft_in_progress: "Build and test",
+  review_requested: "Review current head", review_in_progress: "Submit verdict",
+  change_requested: "Check and fix", change_in_progress: "Test and request review",
+  merge_requested: "Verify merge gates", merge_in_progress: "Confirm merge",
+  validation_requested: "Verify merged build", validation_in_progress: "Report validation",
+  closed: "None", cancelled: "None", follow_up_required: "Start follow-up work",
+};
+type HistoryPage = { events: Event[]; older: string | null };
+type Access = Pick<GitWorkflowToolProps, "apiBase" | "token">;
+
+function History({ apiBase, token, number, updated }: Access & { number: number; updated: string }) {
+  const [history, setHistory] = useState<HistoryPage>();
+  const [before, setBefore] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const version = before ? "" : updated;
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = before ? "?before=" + encodeURIComponent(before) : "";
+    setPending(true);
+    apiRequest<HistoryPage>(apiBase, "/api/dev/git-workflow/dashboard/" + number + "/history" + query,
+      { headers: authHeaders(token), cache: "no-store", signal: controller.signal })
+      .then(page => {
+        if (controller.signal.aborted) return;
+        setError("");
+        setHistory(prev => before && prev ? { events: [...prev.events, ...page.events], older: page.older } : page);
+      }).catch(e => {
+        if (!controller.signal.aborted) {
+          setError(gitWorkflowErrorMessage(e));
+          if (isApiError(e) && (e.status === 401 || e.status === 403)) setHistory(undefined);
+        }
+      }).finally(() => { if (!controller.signal.aborted) setPending(false); });
+    return () => controller.abort();
+  }, [apiBase, token, number, before, version, retry]);
+
+  const groups = new Map<string, Map<number, Event[]>>();
+  for (const event of history?.events ?? []) {
+    const rounds = groups.get(event.stage) ?? new Map<number, Event[]>();
+    const events = rounds.get(event.round_no) ?? [];
+    events.push(event);
+    rounds.set(event.round_no, events);
+    groups.set(event.stage, rounds);
+  }
+  return <div className="prdash-history">
+    <div className="prdash-line">
+      <a href={"https://github.com/Jayesh-Gaming-World/Game-Arena/pull/" + number} target="_blank" rel="noopener noreferrer">Open PR #{number} ↗</a>
+      <small>Newest first · Local time</small>
+    </div>
+    {error && <p role="alert">{error} <button className="devfb-btn" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
+    {before && <button className="devfb-btn" onClick={() => setBefore("")}>Return to latest</button>}
+    {pending && <small>Loading history…</small>}
+    {history?.events.length === 0 && <small>No events recorded yet.</small>}
+    {[...groups].map(([stage, rounds]) => {
+      const latest = [...rounds.values()][0][0];
+      return <details className="prdash-stage" key={stage} open={stage === history?.events[0]?.stage}>
+        <summary>{label(stage)} · Rounds ({latest.rounds})</summary>
+        {[...rounds].map(([round, events]) => <section key={round}>
+          <strong>Round {round}</strong>
+          <ol>{events.map(event => <li key={event.cursor}>
+            <time dateTime={event.at}>{time(event.at)}</time>
+            <span>{label(event.action)}{event.detail && " · " + words(event.detail)}
+              <small>{label(event.state)}{event.outcome && " · " + words(event.outcome)}</small></span>
+            <span>{event.action.startsWith("backfill_github_") ? "GitHub · @" + event.login : identity(event.login, event.actor, event.role)}</span>
+            <span>{event.duration !== null ? durationLabel(event.duration) : "—"}
+              {event.started_at && event.duration !== null && <small>Started {time(event.started_at)}</small>}
+              {event.expired_at && <small>Expired {time(event.expired_at)}</small>}
+              {event.finished_at && <small>Finished {time(event.finished_at)}</small>}
+            </span>
+          </li>)}</ol>
+        </section>)}
+      </details>;
+    })}
+    {history?.older && <button className="devfb-btn" disabled={pending} onClick={() => setBefore(history.older!)}>Load older events</button>}
+  </div>;
+}
+
+function Item({ row, now, apiBase, token }: Access & { row: Work; now: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const waiting = row.next_check_at && Date.parse(row.next_check_at) > Date.parse(now);
+  const finished = ["closed", "cancelled"].includes(row.state);
+  const agent = finished ? "All Finished" : row.state.endsWith("_in_progress") ? "Agent Working" : "Awaiting Agent";
+  const blocked = row.reason && ["feedback_unassigned", "feedback_fixed", "convert_to_draft"].includes(row.reason);
+  return <article>
+    <button className="prdash-item" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <span>
+        <span className="prdash-refs">{expanded ? "▾" : "▸"} {row.pr_number && "PR #" + row.pr_number + " · "}Feedback #{row.feedback_id}</span>
+        <strong className="prdash-title">{row.message}</strong>
+      </span>
+      <span>
+        <strong data-state={row.state}>{label(row.state)}</strong>
+        <small>{time(row.updated_at)}</small>
+      </span>
+      <span>
+        <strong>{blocked && row.reason ? label(row.reason) : actions[row.state]}</strong>
+        {row.lease_expires_at ? <small>Lease ends {time(row.lease_expires_at)}</small> :
+          waiting && row.next_check_at ? <small>Next check {time(row.next_check_at)}</small> : null}
+      </span>
+      <span>
+        <strong>{agent}</strong>
+        {row.github_login && <small>{identity(row.github_login, row.actor, row.performer_role)}</small>}
+        {row.duration_seconds !== null && <small>{row.started_at ? "Elapsed " : "Last attempt "}{durationLabel(row.duration_seconds)}</small>}
+        {!!row.dropped_count && <small className="prdash-drop">Dropped attempts · {row.dropped_count}</small>}
+      </span>
+    </button>
+    {expanded && (row.pr_number ? <History apiBase={apiBase} token={token} number={row.pr_number} updated={row.updated_at} /> :
+      <p>No PR history yet. {row.message}</p>)}
+  </article>;
+}
+
+export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitWorkflowToolProps, "onFeedbacks">) {
+  const [state, setState] = useState("draft_in_progress");
+  const [offset, setOffset] = useState(0);
+  const [revision, refresh] = useState(0);
+  const [result, setResult] = useState<{ key: string; data: Snapshot }>();
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const key = state + "/" + offset;
+  const data = result?.key === key ? result.data : null;
+  const counts = result?.data.counts;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let active = false;
+    const load = async () => {
+      if (document.hidden || active) return;
+      active = true;
+      setLoading(true);
+      try {
+        const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+        if (state) query.set("state", state);
+        const snapshot = await apiRequest<Snapshot>(apiBase, "/api/dev/git-workflow/dashboard?" + query,
+          { headers: authHeaders(token), cache: "no-store", signal });
+        if (signal.aborted) return;
+        setResult({ key, data: snapshot });
+        if (offset && offset >= snapshot.total) setOffset(0);
+        setError("");
+      } catch (e) {
+        if (signal.aborted) return;
+        if (isApiError(e) && (e.status === 401 || e.status === 403)) setResult(undefined);
+        setError(gitWorkflowErrorMessage(e));
+      } finally {
+        active = false;
+        if (!signal.aborted) setLoading(false);
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 5000);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [apiBase, token, state, offset, revision, key]);
+
+  const select = (next: string) => { setState(next === state ? "" : next); setOffset(0); };
+  const extras = ["follow_up_required", "cancelled"].filter(s => counts?.[s] || s === state);
+  return <div className="devfb prdash" id="dev-pr-dashboard">
+    <header className="devfb-bar">
+      <PanelHeader label="Close PR Dashboard" onClose={onClose}>
+        <div className="devfb-heading">
+          <button className="devfb-btn devfb-back" onClick={onBack} aria-label="Back to Developer">←<em>Developer</em></button>
+          <h1>PR Dashboard</h1>
+          <button className="devfb-btn devfb-refresh" onClick={() => refresh(r => r + 1)} disabled={loading} aria-label="Refresh dashboard">↻<em>Refresh</em></button>
+        </div>
+      </PanelHeader>
+    </header>
+    <main>
+      <div className="prdash-line">
+        <strong>Workflow overview</strong>
+        <small role="status">{error ? "Updates paused" : result ? "Live · 5s · " + time(result.data.server_time) : "Loading…"}</small>
+      </div>
+      {error && <div role="alert" className="devfb-banner" data-tone="error">{error}{data && " Showing the last successful update."}</div>}
+      <section aria-label="Filter by workflow state" className="prdash-counts">
+        {[...states, ...extras].map(s => <button key={s} data-state={s} onClick={() => select(s)}
+          title={s.replace(/^validation_/, "post_validation_")} aria-pressed={s === state}>
+          <b>{counts ? counts[s] ?? 0 : "–"}</b><span>{label(s)}</span>
+        </button>)}
+      </section>
+      <div className="prdash-line">
+        <h2>{state ? label(state) : "All work"}{data && " · " + data.total}</h2>
+        {state && <button className="devfb-btn" onClick={() => select("")}>Show all</button>}
+      </div>
+      {data && data.rows.length === 0 && <p>No items in this state.</p>}
+      {!!data?.rows.length && <div className="prdash-columns"><span>PR & feedback</span><span>Status</span><span>Next action</span><span>Agent</span></div>}
+      {data?.rows.map(row => <Item apiBase={apiBase} token={token} key={row.feedback_id + "-" + row.pr_number} row={row} now={data.server_time} />)}
+      {data && data.total > limit && <nav className="prdash-line" aria-label="Pages">
+        <button className="devfb-btn" disabled={!offset} onClick={() => setOffset(offset - limit)}>Previous</button>
+        <span>{offset + 1}–{offset + data.rows.length} of {data.total}</span>
+        <button className="devfb-btn" disabled={offset + limit >= data.total} onClick={() => setOffset(offset + limit)}>Next</button>
+      </nav>}
+    </main>
+  </div>;
+}

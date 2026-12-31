@@ -142,11 +142,12 @@ verified author and PR header. Never edit the header to obtain access.
   its registered owner; if the signals disagree or ownership is unclear, it
   stops and requests a decision.
 - Home pull requests stay conflict-free with `main` and ready, and every
-  send-back on them gets picked up. A Build Agent works on them only while
-  they are drafts. The Build Agent also checks whether one
+  send-back on them gets picked up. A Build Agent may convert a Ready PR
+  to Draft under a fenced `address_ci_failures` claim. Confirm the same
+  head is Draft before editing. The Build Agent also checks whether one
   of its own pull requests is the source of conflicts for other pull
   requests, and fixes that in its own pull request.
-- All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+- All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 ## Maintainer agents own stages
 

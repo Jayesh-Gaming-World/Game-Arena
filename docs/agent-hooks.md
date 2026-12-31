@@ -58,8 +58,9 @@ match is uncertain, check each PR’s **Checks** tab directly.
   to verify the change and post linked results for `enforce-rules`,
   `security`, `game-performance` and `watchdog`. Mark a finished,
   locally tested PR ready under `draft_build` without waiting for CI.
-  If CI converts it back to draft, acquire `address_ci_failures` with
-  `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes and
+  On **Change Requested**, acquire `address_ci_failures` for the open PR with
+  `claim_pr_job` (`job_type: "address_ci_failures"`). Follow the
+  [repair protocol](pr-lifecycle-claims.md#change-requested) before editing and
   mark it ready again under that `address_ci_failures` claim. All four checks
   and every selected path-scoped check must pass on the same head before
   Code review claims `pr_review` and CI merges. Recheck the head immediately before

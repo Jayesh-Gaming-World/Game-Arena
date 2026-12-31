@@ -221,8 +221,8 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
 });
 
 test("PR workflow and evidence changes select the same developer checks as lifecycle claims", () => {
-  for (const path of ["backend/app/pr_workflow.py", "backend/app/workflow_evidence.py",
-    "backend/tests/test_pr_workflow.py", "backend/tests/test_workflow_evidence.py"]) {
+  for (const path of ["backend/app/pr_workflow.py", "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
+    "backend/tests/test_pr_workflow.py", "backend/tests/test_workflow_backfill.py", "backend/tests/test_workflow_dashboard.py", "backend/tests/test_workflow_evidence.py"]) {
     assert.deepEqual(run([path]), run(["backend/app/pr_lifecycle.py"]), path);
   }
 });

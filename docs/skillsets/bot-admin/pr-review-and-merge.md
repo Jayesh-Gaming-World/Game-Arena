@@ -38,10 +38,10 @@ Failed checks follow the no-reruns policy in [ci-reruns.md](ci-reruns.md).
 - **Draft.** Use `claim_pr_job` with `draft_build` on the live draft head.
   Renew every active lease every two minutes. Reserve and verify
   `mark_ready` and complete the claim before passing to review.
-- **After a send-back:** if CI converts the pull request back to draft because
-  a check failed, it conflicts with `main`, or review requested changes, the
-  author first claims `address_ci_failures` with `claim_pr_job` on the current
-  head. No agent changes a pull request while it is ready for review.
+- **Change Requested.** On an open Ready or Draft PR, claim
+  `address_ci_failures` on the current head. For Ready, reserve and verify
+  `convert_to_draft`. [Verify Draft](../../pr-lifecycle-claims.md#change-requested)
+  before editing and reconcile any prior conversion.
 - The author fixes the pull request, pushes, and moves the claim to the new
   head by calling `claim_pr_job` again with the same worker and invocation.
   Under that claim, the author locks `mark_ready` with `begin_pr_action`, marks

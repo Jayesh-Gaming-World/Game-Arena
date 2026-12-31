@@ -887,21 +887,25 @@ def github_snapshot() -> PullSnapshot:
 # Keep a single repeatable-read snapshot of feedback, claim records and DB
 # time. Active locks and leases sort ahead of ordinary rows; ID searches are
 # exact and orphaned claim records stay visible even if their report is absent.
-_REPORT_CTE = """
+_FEEDBACK_CTE = """
 WITH reports AS (
     SELECT DISTINCT ON (id) id, message, status, pr_details, fixer, fixer_actor,
-           created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at
+           created_at, updated_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at
     FROM (
         SELECT id, message, status, pr_details, fixer, fixer_actor,
-               created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
+               created_at, updated_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
                0 AS source_order FROM private_feedback
         UNION ALL
         SELECT id, message, status, pr_details, fixer, fixer_actor,
-               created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
+               created_at, updated_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
                1 AS source_order FROM feedback
     ) AS all_reports
     ORDER BY id, source_order
-), ids AS (
+)
+"""
+
+_REPORT_CTE = _FEEDBACK_CTE + """
+, ids AS (
     SELECT id FROM reports
     UNION SELECT feedback_id FROM pr_lifecycle_jobs
 ), priority AS (
@@ -911,6 +915,97 @@ WITH reports AS (
     FROM pr_lifecycle_jobs GROUP BY feedback_id
 )
 """
+
+# Keep one row per PR and show reports without a queue record once. Project
+# expired leases using the same DB time as the counts, without claiming work
+# or writing the expiry on a dashboard read.
+_DASHBOARD_CTE = _FEEDBACK_CTE + """
+, queue AS (
+    SELECT r.id AS feedback_id, r.message, w.pr_number,
+           CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
+                WHEN w.state IS NOT NULL THEN w.state
+                WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
+                WHEN r.status = 'closed' THEN 'closed' ELSE 'open' END AS state,
+           COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.github_login END,
+                    w.fixer_login, substring(lower(r.fixer) FROM '^([a-z0-9-]+) [(]github[)]$')) AS github_login,
+           COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.actor END, w.fixer_actor, r.fixer_actor) AS actor,
+           CASE WHEN w.lease_expires_at > now() THEN w.performer_role END AS performer_role,
+           w.started_at, w.lease_expires_at, w.next_check_at, w.reason,
+           COALESCE(w.updated_at,r.updated_at,r.in_progress_at,r.created_at) AS updated_at
+    FROM reports r LEFT JOIN pr_workflow w ON w.feedback_id = r.id
+)
+"""
+
+
+def dashboard(state: str | None, limit: int, offset: int) -> dict:
+    """Return global state counts and one page of developer-visible work, with no external reads."""
+    from app.pr_workflow import RETRY, STAGES, TERMINAL
+
+    counts = dict.fromkeys(("open", *(f"{stage}_{suffix}" for stage in STAGES.values()
+                                      for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
+    if state is not None and state not in counts:
+        raise HTTPException(422, "Unknown workflow state.")
+    with get_connection() as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        connection.execute("SET LOCAL TIME ZONE 'UTC'")
+        now = connection.execute("SELECT now() AS now").fetchone()["now"]
+        for item in connection.execute(_DASHBOARD_CTE + "SELECT state, count(*) AS n FROM queue GROUP BY state"):
+            counts[item["state"]] = item["n"]
+        rows = connection.execute(_DASHBOARD_CTE + """
+            , page AS (
+                SELECT * FROM queue WHERE %s::text IS NULL OR state = %s
+                ORDER BY updated_at DESC, feedback_id DESC, pr_number DESC LIMIT %s OFFSET %s
+            )
+            SELECT p.feedback_id, p.message, p.pr_number, p.state, p.github_login, p.actor,
+                   COALESCE(p.performer_role, CASE WHEN c.role='owner' THEN 'maintainer' ELSE c.role END)
+                       AS performer_role,
+                   CASE WHEN p.lease_expires_at > now() THEN p.started_at END AS started_at,
+                   CASE WHEN p.lease_expires_at > now() THEN p.lease_expires_at END AS lease_expires_at,
+                   CASE WHEN p.lease_expires_at <= now() THEN p.lease_expires_at + %s
+                        ELSE p.next_check_at END AS next_check_at,
+                   CASE WHEN p.lease_expires_at <= now() THEN 'cooldown' ELSE p.reason END AS reason,
+                   p.updated_at,
+                   CASE WHEN p.started_at IS NOT NULL
+                        THEN EXTRACT(EPOCH FROM least(now(),p.lease_expires_at) - p.started_at)::float
+                        ELSE history.duration_seconds END AS duration_seconds,
+                   COALESCE(history.drops,0) + CASE WHEN p.lease_expires_at <= now() THEN 1 ELSE 0 END AS dropped_count
+            FROM page p
+            LEFT JOIN approved_contributors c ON c.github_login_lower=lower(p.github_login) AND c.status='active'
+            LEFT JOIN LATERAL (
+                SELECT duration_seconds, count(*) FILTER (WHERE outcome='dropped') OVER () AS drops
+                FROM dev_lifecycle_log WHERE pr_number=p.pr_number AND feedback_id=p.feedback_id
+                  AND outcome IS NOT NULL
+                ORDER BY id DESC LIMIT 1
+            ) history ON TRUE
+            ORDER BY p.updated_at DESC, p.feedback_id DESC, p.pr_number DESC
+        """, (state, state, limit, offset, RETRY)).fetchall()
+    return {"server_time": now, "counts": counts, "total": counts[state] if state else sum(counts.values()),
+            "rows": rows}
+
+
+def dashboard_history(pr_number: int, before: int | None) -> dict:
+    """Page through the full event stream without exposing claim proofs or checkpoints."""
+    with get_connection() as connection:
+        rows = connection.execute("""
+            WITH visits AS (
+                SELECT *, CASE WHEN lag(stage) OVER w IS DISTINCT FROM stage
+                                 OR lag(outcome) OVER w IN ('dropped', 'released') THEN 1 ELSE 0 END AS entered
+                FROM dev_lifecycle_log WHERE pr_number=%s WINDOW w AS (ORDER BY id)
+            ), numbered AS (
+                SELECT *, sum(entered) OVER (PARTITION BY stage ORDER BY id) AS round_no FROM visits
+            )
+            SELECT id::text AS cursor, stage, round_no, rounds,
+                   action, from_state, to_state AS state, created_at AS at,
+                   github_login AS login, actor, performer_role AS role, started_at, finished_at,
+                   expired_at, duration_seconds AS duration, outcome,
+                   CASE WHEN action IN ('begin_pr_action','finish_pr_action','retry_pr_action','deferred',
+                                        'fixer_changed') THEN details END AS detail
+            FROM (SELECT *, max(round_no) OVER (PARTITION BY stage) AS rounds FROM numbered) counted
+            WHERE (%s::bigint IS NULL OR id<%s)
+            ORDER BY id DESC LIMIT 101
+        """, (pr_number, before, before)).fetchall()
+    return {"events": rows[:100], "older": rows[99]["cursor"] if len(rows) > 100 else None}
+
 
 _CLAIMS_SQL = """
 SELECT feedback_id, pr_number, owner_login, actor, executor_login, executor_actor, job_type, worker_id,

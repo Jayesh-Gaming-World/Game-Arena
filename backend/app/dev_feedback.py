@@ -189,6 +189,31 @@ def list_dev_git_workflow(
     return list_workflow(feedback_id, limit, offset, active_only, feedback_status)
 
 
+@router.get("/git-workflow/dashboard")
+def workflow_dashboard(
+    state: Annotated[str | None, Query(max_length=32)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    require_developer(authorization)
+    from app.dev_git_workflow import dashboard
+
+    return dashboard(state, limit, offset)
+
+
+@router.get("/git-workflow/dashboard/{pr_number}/history")
+def workflow_dashboard_history(
+    pr_number: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    before: Annotated[int | None, Query(ge=1, le=9_223_372_036_854_775_807)] = None,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    require_developer(authorization)
+    from app.dev_git_workflow import dashboard_history
+
+    return dashboard_history(pr_number, before)
+
+
 class RepairDelegationPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = Field(strict=True)

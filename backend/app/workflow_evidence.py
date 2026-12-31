@@ -218,7 +218,8 @@ def observe(pr_number, *, stage=None, login=None):
                   "approvals": False, "verdict": None, "review_policy": None, "can_push": False}
         if state == "ready" and stage in (None, "review", "merge") and raw.get("mergeable") is not False:
             _ready(raw, binding, result, check_main=stage != "review")
-        elif state == "draft" and login and stage in (None, "draft", "change"):
+        elif login and ((state == "draft" and stage in (None, "draft", "change"))
+                        or (state == "ready" and stage == "change")):
             result["can_push"] = _can_push(raw, login.casefold())
         else:
             return result
@@ -232,3 +233,15 @@ def observe(pr_number, *, stage=None, login=None):
         return result
     except (review.DistributedReviewError, KeyError, ValueError, TypeError, AttributeError) as error:
         raise LifecycleError("Live PR or ownership verification unavailable. Refresh before acting.") from error
+
+
+def import_binding(number):
+    """Read a snapshot candidate without granting ownership or write access."""
+    try:
+        raw = review._fetch_pr(number)
+        if raw["state"] != "open" or raw["merged"] is not False or type(raw["draft"]) is not bool:
+            return None
+        return {**review._pr_binding(raw, number, eligible=False),
+                "state": "draft" if raw["draft"] else "ready"}
+    except (review.DistributedReviewError, KeyError, TypeError, AttributeError) as error:
+        raise LifecycleError("Cannot verify the import candidate.") from error

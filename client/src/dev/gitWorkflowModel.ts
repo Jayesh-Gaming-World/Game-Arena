@@ -227,10 +227,11 @@ export function workflowActionLabel(value: string | null) {
 }
 
 const JOB_LABELS: Record<string, string> = {
+  draft_build: "Draft build", pr_merge: "Merge PR",
   address_ci_failures: "Address CI failures", ready_for_review: "Address CI failures", pr_review: "PR review", post_merge_verification: "Post-merge check",
 };
 
-const JOB_ORDER: Record<string, number> = { address_ci_failures: 0, ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
+const JOB_ORDER: Record<string, number> = { draft_build: -1, address_ci_failures: 0, ready_for_review: 0, pr_review: 1, pr_merge: 2, post_merge_verification: 3 };
 
 export function workflowJobLabel(jobType: string) {
   return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);

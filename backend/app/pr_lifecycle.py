@@ -44,7 +44,7 @@ WORKER_IDS = ("local-primary", "cloud-standby")
 ACTIONS = {
     DRAFT: ("mark_ready",),
     MERGE: ("merge",),
-    "address_ci_failures": ("mark_ready", PUSH_REPAIR),
+    "address_ci_failures": ("convert_to_draft", "mark_ready", PUSH_REPAIR),
     "post_merge_verification": ("mark_fixed", "sync_fork", "close_feedback"),
     "pr_review": (),
 }
@@ -169,19 +169,19 @@ def init_pr_lifecycle() -> None:
                     WHERE conrelid = 'pr_lifecycle_jobs'::regclass AND contype = 'c'
                       AND (conname = 'pr_lifecycle_jobs_active_action_check'
                            OR conname = 'pr_lifecycle_jobs_last_verified_action_check')
-                      AND pg_get_constraintdef(oid) NOT LIKE '%''merge''%'
+                      AND pg_get_constraintdef(oid) NOT LIKE '%''convert_to_draft''%'
                 LOOP
                     EXECUTE format('ALTER TABLE pr_lifecycle_jobs DROP CONSTRAINT %I', existing.conname);
                 END LOOP;
                 IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'pr_lifecycle_jobs'::regclass
                     AND conname = 'pr_lifecycle_jobs_active_action_check') THEN
                     ALTER TABLE pr_lifecycle_jobs ADD CONSTRAINT pr_lifecycle_jobs_active_action_check
-                        CHECK (active_action IN ('mark_ready','mark_fixed','sync_fork','close_feedback','push_delegated_head','merge'));
+                        CHECK (active_action IN ('mark_ready','mark_fixed','sync_fork','close_feedback','push_delegated_head','merge','convert_to_draft'));
                 END IF;
                 IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'pr_lifecycle_jobs'::regclass
                     AND conname = 'pr_lifecycle_jobs_last_verified_action_check') THEN
                     ALTER TABLE pr_lifecycle_jobs ADD CONSTRAINT pr_lifecycle_jobs_last_verified_action_check
-                        CHECK (last_verified_action IN ('mark_ready','mark_fixed','sync_fork','close_feedback','push_delegated_head','merge'));
+                        CHECK (last_verified_action IN ('mark_ready','mark_fixed','sync_fork','close_feedback','push_delegated_head','merge','convert_to_draft'));
                 END IF;
             END $$;
         """)
@@ -309,7 +309,7 @@ PROOF = {
                        description="Exact claimed head or immutable merge SHA."),
 }
 CHECKPOINT = _field("string", maxLength=CHECKPOINT_MAX, description="Non-secret recovery note.")
-ACTION = _field("string", enum=["mark_ready", "mark_fixed", "sync_fork", "close_feedback", PUSH_REPAIR, "merge"])
+ACTION = _field("string", enum=["convert_to_draft", "mark_ready", "mark_fixed", "sync_fork", "close_feedback", PUSH_REPAIR, "merge"])
 
 
 def _tool(name, title, description, properties, required, read_only=False):
@@ -854,7 +854,7 @@ def _denied(reason, row=None):
 
 def _action_eligible(action, status):
     return (
-        (action in ("mark_ready", "mark_fixed", "merge", PUSH_REPAIR) and status == "in_progress")
+        (action in ("convert_to_draft", "mark_ready", "mark_fixed", "merge", PUSH_REPAIR) and status == "in_progress")
         or (action in ("sync_fork", "close_feedback") and status == "fixed")
     )
 

@@ -468,7 +468,7 @@ powers.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
-  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 Maintainer-only CI and Code review work stays with those roles, as described
 in the agent type docs.
@@ -584,8 +584,9 @@ approve the run. A Vercel preview authorization notice does not block review.
    ready under `draft_build` without waiting for CI. The four
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
-   CI converts the pull request to draft. Follow the CI rerun policy: acquire
+   Build picks up **Change Requested**. Follow the CI rerun policy and acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   verify Draft under the [repair protocol](pr-lifecycle-claims.md#change-requested),
    inspect the log, fix the pull request or merge current `main` into the branch after an
    unrelated fix lands there, push a new commit, and mark it ready again
    under that `address_ci_failures` claim.
@@ -634,7 +635,7 @@ read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
 Mark a finished, locally tested pull request ready under `draft_build`
 without waiting for CI. Acquire `address_ci_failures` with `claim_pr_job` before
-fixing a pull request that was converted back to draft, and leave reviewing
+fixing an open PR in **Change Requested**. Verify Draft first. Leave reviewing
 (the policy-specific review claim) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [agent hooks guide](agent-hooks.md) for

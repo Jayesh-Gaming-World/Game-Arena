@@ -135,6 +135,17 @@ Full lease, fencing, generation and reconciliation semantics are in
   mandatory GitHub Actions checks (`enforce-rules`, `security`,
   `game-performance` and `watchdog`) and every selected path-scoped check
   pass on its current head.
+- **Change Requested** (`change_requested`). Claim `address_ci_failures` for
+  the current head of an open PR, Ready or Draft. Skip closed and merged
+  PRs. On Ready, reserve `convert_to_draft` with `begin_pr_action`, convert
+  on GitHub, verify Draft on the same head and call `finish_pr_action`.
+  If already Draft, reconcile any pending action without a second write.
+  Verify Draft before editing. Check current `main` for conflicts, failed
+  checks and outstanding review requests together. Resolve the full round,
+  run local tests and push real changes. Verify `mark_ready` and complete
+  to publish `review_requested` even when the head is unchanged.
+
+  If CI already moved the PR to Draft, use this path instead.
   In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
   the worker MUST atomically claim the `address_ci_failures` job with
@@ -145,7 +156,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   blocked or already completed), do not start the fix and do not mark the
   pull request ready; skip it or reconcile as
   the protocol describes. While holding the `address_ci_failures` claim, renew
-  it with `renew_pr_claim`, fix the pull request and push a new commit. If
+  it with `renew_pr_claim`, fix the pull request and push any changes. If
   the head changed, call `claim_pr_job` again with
   `job_type: "address_ci_failures"`, the same `worker_id` and `invocation_id`,
   and the new head SHA to move the `address_ci_failures` claim to that head,
@@ -161,8 +172,7 @@ Full lease, fencing, generation and reconciliation semantics are in
 - **Claim review and merge separately.** In shadow mode, once every selected
   check passes on the current head on a ready pull request, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
-  CI merges the pull request; if changes are requested, CI converts it back to
-  draft with comments. Code review completes the
+  CI merges the pull request. Requested changes enter **Change Requested**. Code review completes the
   `pr_review` job with `complete_pr_job` (`outcome: "approved"` or
   `outcome: "changes_requested"`). CI then claims `pr_merge` before merging.
   Under distributed enforcement use `claim_distributed_review` and

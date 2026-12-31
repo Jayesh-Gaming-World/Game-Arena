@@ -267,7 +267,7 @@ test("contributor label covers sensitive paths and leaves excluded docs alone", 
   const identity = { author: "contributor", owner: "contributor", trustedApprovers: [] };
   for (const file of [".github/workflows/browser-tests.yml", ".github/CODEOWNERS",
     "tools/check_pr_rules.mjs", "backend/app/auth.py", "docs/agents/maintainer/ci.md",
-    "backend/app/pr_lifecycle.py", "backend/app/pr_workflow.py", "backend/app/workflow_evidence.py"]) {
+    "backend/app/pr_lifecycle.py", "backend/app/pr_workflow.py", "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py"]) {
     assert.equal(needsMaintainerApproval({ ...identity, files: [file] }), true, file);
   }
   for (const file of ["CLAUDE.md", "docs/review-knowledge.md", "docs/feedback-mcp.md"]) {

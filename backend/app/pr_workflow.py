@@ -156,11 +156,12 @@ def _renew(conn, row, now, expires, role):
 
 
 def _check(conn, row, now, reason, performer):
-    _record(conn, row, "deferred" if reason else "checked", now, details=reason, performer=performer)
+    blocked = reason and reason != "convert_to_draft"
+    _record(conn, row, "deferred" if blocked else "checked", now, details=reason, performer=performer)
     return conn.execute("""
         UPDATE pr_workflow SET last_checked_at=%s,next_check_at=%s,reason=%s,updated_at=%s
         WHERE pr_number=%s RETURNING *
-    """, (now, now + RETRY if reason else now, reason, now, row["pr_number"])).fetchone()
+    """, (now, now + RETRY if blocked else now, reason, now, row["pr_number"])).fetchone()
 
 
 def _classify(live, row):
@@ -175,7 +176,7 @@ def _classify(live, row):
         return ("change_requested" if change else "draft_requested"), head, None
     if (live["mergeable"] is False or live["ci"] == "failed" or live["verdict"] == "changes_requested"
             or (row and _stage(row) == "change" and row["head_sha"] == head)):
-        return "change_requested", head, "awaiting_draft"
+        return "change_requested", head, "convert_to_draft"
     merge = (row and _stage(row) == "merge" and row["head_sha"] == head and live["verdict"] == "approved")
     target = "merge_requested" if merge else "review_requested"
     if live["mergeable"] is not True or live["ci"] != "green":
@@ -299,7 +300,7 @@ def hint(event, payload):
                 ON CONFLICT (pr_number) DO UPDATE SET due_at=EXCLUDED.due_at""", (number, now))
         conn.execute("""
             UPDATE pr_workflow SET next_check_at=%s, updated_at=%s
-            WHERE reason IN ('prerequisites','merge_prerequisites','awaiting_draft')
+            WHERE reason IN ('prerequisites','merge_prerequisites','feedback_unassigned','feedback_fixed')
               AND (pr_number=ANY(%s) OR (%s AND state='merge_requested'))
         """, (now, now, list(numbers), main))
 
@@ -342,6 +343,17 @@ def _refresh(number, performer):
             if performer[2] != "system" and not _authorized(previous, performer):
                 raise LifecycleError("Contributor access is limited to your own work.")
             return previous
+    if not previous and performer[2] in ("system", "maintainer"):
+        from app.workflow_backfill import V1, backfill
+        if number in V1:
+            from app.workflow_evidence import import_binding
+            candidate = import_binding(number)
+            if candidate:
+                with get_connection() as conn:
+                    now = jobs._lock(conn)
+                    inserted = backfill(conn, candidate, now)
+                    if inserted:
+                        return inserted
     live = _observe(number, None, None)
     with get_connection() as conn:
         now = jobs._lock(conn)
@@ -382,6 +394,7 @@ def _discover(stage, performer, limit):
     with get_connection() as conn:
         rows = conn.execute("""
             SELECT * FROM pr_workflow WHERE state=%s AND next_check_at<=clock_timestamp()
+            AND reason IS DISTINCT FROM 'feedback_unassigned' AND reason IS DISTINCT FROM 'feedback_fixed'
             AND (%s OR (fixer_login=%s AND fixer_actor=%s))
             ORDER BY next_check_at,pr_number LIMIT %s
         """, (stage+"_requested", maintainer, *performer[:2], limit)).fetchall()
@@ -411,7 +424,12 @@ def _require_live(live, stage, name, args, recovering):
     if recovering or name == "release_pr_claim":
         return
     finishing = name in ("finish_pr_action", "complete_pr_job")
-    if stage in BUILD:
+    if stage == "change" and args.get("action") == "convert_to_draft":
+        if live["state"] != ("draft" if finishing else "ready"):
+            raise LifecycleError("Verify conversion to Draft on the claimed head.")
+    elif stage == "change" and name in ("claim_pr_job", "renew_pr_claim") and live["state"] == "ready":
+        return  # Ready work may be claimed, but code changes and mark_ready still require Draft.
+    elif stage in BUILD:
         if live["state"] != ("ready" if finishing else "draft"):
             raise LifecycleError("Verify draft/ready state before continuing.")
     elif stage == "merge" and finishing:
@@ -451,6 +469,9 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
         return jobs._denied("pr_busy")
     recovery = prior and not prior["completed_at"] and prior["head_sha"] == args["head_sha"] and (
         prior["active_action"] or prior["last_verified_action"] in ("mark_ready", "merge", "close_feedback"))
+    if not row and not recovery:
+        from app.workflow_backfill import backfill
+        row = backfill(conn, live, now)
     if not row:
         target, head, _ = _classify(live, None)
         if recovery or (stage == "change" and live["state"] == "draft"):
@@ -638,7 +659,7 @@ def reconcile_due(snapshot, limit=8):
             INSERT INTO pr_workflow_hints(pr_number, due_at)
             SELECT pr_number,%s FROM pr_workflow WHERE state LIKE '%%_requested'
             AND next_check_at<=%s AND (last_checked_at IS NULL OR last_checked_at<=%s)
-            AND (reason IS NOT NULL OR state IN ('review_requested','merge_requested'))
+            AND ((reason IS NOT NULL AND reason <> 'convert_to_draft') OR state IN ('review_requested','merge_requested'))
             ON CONFLICT DO NOTHING
         """, (now, now, now-RETRY))
         hints = conn.execute("""

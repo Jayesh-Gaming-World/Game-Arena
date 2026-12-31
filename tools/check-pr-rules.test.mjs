@@ -49,7 +49,7 @@ test("protected path list matches CODEOWNERS scope", () => {
     "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
-    "backend/app/workflow_evidence.py",
+    "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
     ".github/workflows/lobby-smoke.yml",
     ".github/workflows/enforce-rules-review.yml",
     "docs/ci.md",

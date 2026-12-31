@@ -309,10 +309,10 @@ from the last verified step:
    mandatory GitHub Actions checks (`enforce-rules`, `security`,
    `game-performance` and `watchdog`) and every selected path-scoped check
    pass on the latest head.
-5. **Fix after a kick-out or send-back.** If CI converts the pull
-   request to draft for a failure, conflict or review changes, acquire
+5. **Change Requested.** For an open Ready or Draft PR in `change_requested`,
+   acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`)
-   before making changes on the same branch. Push the changes and mark it
+   and [verify Draft](pr-lifecycle-claims.md#change-requested) before editing. Push changes and mark it
    ready again under that `address_ci_failures` claim.
 6. **Merged.** After GitHub confirms the merge, record the PR URL, merge SHA
    and implementation, and mark the feedback `fixed`.
@@ -349,7 +349,13 @@ semantics are in
 
 - **Ready for review.** Claim `draft_build` with `claim_pr_job` on the current
   draft head. Reserve and verify `mark_ready` after local testing and pushing.
-  Complete the claim to queue `review_requested` without waiting for CI. In stage 4 (Fix), after the pull request is converted back to draft for a
+  Complete the claim to queue `review_requested` without waiting for CI.
+- **Change Requested.** Claim `address_ci_failures` for an open Ready or Draft
+  PR. If Ready, reserve and verify `convert_to_draft` under that claim.
+  Do not edit until the same open head is Draft. If already Draft,
+  reconcile any pending conversion without repeating it.
+  If CI already moved the PR to Draft, use this path instead.
+  In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
   the scheduler MUST atomically claim the `address_ci_failures` job with
   `claim_pr_job` (`job_type: "address_ci_failures"`). This stops local and cloud
@@ -445,13 +451,20 @@ Each run:
    claim draft_build using claim_pr_job and renew every two minutes. After
    local testing and pushing, reserve mark_ready with begin_pr_action,
    mark ready without waiting for CI, verify, finish_pr_action and
-   complete_pr_job to queue review_requested. If the pull request is converted
+   complete_pr_job to queue review_requested. For change_requested on a
+   Ready PR, claim address_ci_failures then reserve convert_to_draft, convert
+   once, verify the same open head is Draft and finish the action before
+   editing. Skip merged and closed PRs. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
    the address_ci_failures lifecycle job with claim_pr_job (job_type
-   "address_ci_failures") before fixing it, push the changes, and if the head
+   "address_ci_failures") before fixing it. Reconcile any existing Draft.
+   Check main conflicts, CI failures and review requests in one round.
+   Run local tests, push changes if any, and if the head
    changed move the same address_ci_failures claim to the new head with
    claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
+   Confirm the ready result before finishing. Publish review_requested
+   even for the same head.
    In shadow mode Code review claims pr_review with claim_pr_job (job_type
    "pr_review") and CI claims pr_merge. Use the distributed equivalents in
    enforced mode. CI merges only after independent approval and after
@@ -520,13 +533,20 @@ Each run:
    claim draft_build using claim_pr_job and renew every two minutes. After
    local testing and pushing, reserve mark_ready with begin_pr_action,
    mark ready without waiting for CI, verify, finish_pr_action and
-   complete_pr_job to queue review_requested. If the pull request is converted
+   complete_pr_job to queue review_requested. For change_requested on a
+   Ready PR, claim address_ci_failures then reserve convert_to_draft, convert
+   once, verify the same open head is Draft and finish the action before
+   editing. Skip merged and closed PRs. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
    the address_ci_failures lifecycle job with claim_pr_job (job_type
-   "address_ci_failures") before fixing it, push the changes, and if the head
+   "address_ci_failures") before fixing it. Reconcile any existing Draft.
+   Check main conflicts, CI failures and review requests in one round.
+   Run local tests, push changes if any, and if the head
    changed move the same address_ci_failures claim to the new head with
    claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
+   Confirm the ready result before finishing. Publish review_requested
+   even for the same head.
    In shadow mode Code review claims pr_review with claim_pr_job (job_type
    "pr_review") and CI claims pr_merge. Use the distributed equivalents in
    enforced mode. CI merges only after independent approval and after

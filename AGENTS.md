@@ -107,10 +107,11 @@ step or works around it without the MCP. See
      review** under that claim without waiting for CI. Reserve `mark_ready`
      with `begin_pr_action`, verify the result, then use `finish_pr_action`
      and `complete_pr_job` to hand off to `review_requested`.
-   - If CI converts the pull request back to draft because a check
-     failed, it conflicts with `main`, or review requested changes, first
+   - When an open Ready or Draft PR enters **Change Requested** because a
+     check failed, it conflicts with `main` or review requested changes, first
      atomically claim the `address_ci_failures` lifecycle job with `claim_pr_job`
-     (`job_type: "address_ci_failures"`). Then fix it on the same branch, push,
+     (`job_type: "address_ci_failures"`). If Ready, reserve and verify
+     `convert_to_draft`. Once Draft, fix it on the same branch, test locally, push changes,
      and mark it ready again with `begin_pr_action` (`action: "mark_ready"`),
      followed by `finish_pr_action` and `complete_pr_job`. For failed jobs, see
      [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
@@ -121,7 +122,7 @@ step or works around it without the MCP. See
      pull request is merged into `main` only when the four mandatory checks
      (`enforce-rules`, `security`, `game-performance` and `watchdog`) and every
      selected path-scoped check pass and the independent reviewer is satisfied. Otherwise
-     CI sends it back to draft with comments. See
+     the queue returns it to Build with the findings. See
      [the review and merge lifecycle](CONTRIBUTING.md#pull-request-review-and-merge-lifecycle).
 
    If using `tools/send-collab-pr`, pass both `--main-dir <isolated-main>`
@@ -181,7 +182,7 @@ Resume from there when the blocker is resolved.
 
 | Agent type | Who can run it | Rules |
 | --- | --- | --- |
-| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable). All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs. |
+| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable). All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code. |
 | CI | Maintainers only | [CI](docs/agents/maintainer/ci.md). CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. CI Agent owns getting `main` green and keeping it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again. When `main` goes red frequently, CI Agent investigates the reasons, looking for patterns such as flaky tests, infrastructure problems or timeouts, merges that skipped checks, or tests that are out of date with templates, and proposes solutions to the maintainer. Once it lands, the main-branch conflict-draft workflow is CI's automatic backstop for its conflict-draft duty. |
 | Code review | Maintainers only | [Code review](docs/agents/maintainer/code-review.md) |
 
@@ -307,13 +308,13 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   2. **CI, review and merge:** Ready pull requests run CI on open,
      push and ready-for-review. Once every selected check passes on that head, Code review
      uses the authoritative claim and verdict for the current review policy. On approval, CI merges and
-     marks the feedback item `fixed`; if changes are requested, CI sends the pull
-     request back to draft.
-  3. **Failure, conflict or review send-back:** CI converts the pull
-     request to draft. The lifecycle owner acquires the `address_ci_failures`
-     claim with `claim_pr_job` before fixing failed checks, resolving merge
-     conflicts or addressing review comments on the same branch, then pushes
-     and marks it ready for review under that `address_ci_failures` claim.
+     marks the feedback item `fixed`. Changes enter **Change Requested**.
+  3. **Failure, conflict or review send-back:** Build claims
+     `address_ci_failures` with `claim_pr_job` on the open PR. If still
+     Ready, reserve and verify `convert_to_draft`. Once Draft, fix failed
+     checks, resolve merge conflicts and address review comments on the
+     same branch. Test locally, push changes and mark it ready for review
+     under that `address_ci_failures` claim.
   4. **Merged and `fixed`:** the lifecycle owner acquires the
      `post_merge_verification` claim with `claim_pr_job`, verifies merged
      `main` on desktop web and mobile web, then closes the feedback item.
@@ -328,9 +329,13 @@ Every agent follows these six stages.
 | 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | `draft_build` | Claim the draft, test locally, push and mark ready without waiting for CI. Hand off to `review_requested`. |
 | 2 | CI | CI Agent (Maintainer) | none | Watch CI on ready PRs (CI runs on open, push and ready-for-review; drafts run no CI) and handle failures. |
 | 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
-| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. CI sends changes back to draft. |
+| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the open PR. If Ready, reserve and verify `convert_to_draft`. Once Draft, fix, test, push changes and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. Requested changes enter **Change Requested**. |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+
+The CI conversion in stage 3 is a backstop. A Build Agent can claim an
+open Ready PR in `change_requested` and reserve `convert_to_draft` without
+waiting for CI. Events and scheduled retries replace continuous monitoring.
 
 Each PR has exactly one owner per stage. Marking ready starts CI on a ready PR. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
@@ -376,6 +381,17 @@ Full lease, fencing, generation and reconciliation semantics are in
   mandatory GitHub Actions checks (`enforce-rules`, `security`,
   `game-performance` and `watchdog`) and every selected path-scoped check
   pass on its current head.
+- **Change Requested** (`change_requested`). Claim `address_ci_failures` for
+  the current head of an open PR, Ready or Draft. Skip closed and merged
+  PRs. On Ready, reserve `convert_to_draft` with `begin_pr_action`, convert
+  on GitHub, verify Draft on the same head and call `finish_pr_action`.
+  If already Draft, reconcile any pending action without a second write.
+  Verify Draft before editing. Check current `main` for conflicts, failed
+  checks and outstanding review requests together. Resolve the full round,
+  run local tests and push real changes. Verify `mark_ready` and complete
+  to publish `review_requested` even when the head is unchanged.
+
+  If CI already moved the PR to Draft, use this path instead.
   In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
   the worker MUST atomically claim the `address_ci_failures` job with
@@ -385,7 +401,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   `address_ci_failures` claim is not acquired (for example busy, too early,
   blocked or already completed), do not start any repair work and do not mark the pull request ready; skip it or reconcile as
   the protocol describes. While holding the `address_ci_failures` claim, renew
-  it with `renew_pr_claim`, fix the pull request and push a new commit. If
+  it with `renew_pr_claim`, fix the pull request and push any changes. If
   the head changed, call `claim_pr_job` again with
   `job_type: "address_ci_failures"`, the same `worker_id` and `invocation_id`,
   and the new head SHA to move the `address_ci_failures` claim to that head,
@@ -411,8 +427,9 @@ Full lease, fencing, generation and reconciliation semantics are in
   `claim_distributed_review` and `submit_distributed_review_verdict` instead;
   do not start a second authoritative legacy review or count a shadow verdict.
   Only CI may merge with a current-head `reserve_distributed_merge` and
-  mandatory `reconcile_distributed_merge` read-back. CI alone sends changes
-  requests back to draft; a send-back goes to stage 4 (Fix). See
+  mandatory `reconcile_distributed_merge` read-back. Send changes to stage
+  4 (Fix). The Build Agent verifies Draft or converts a Ready PR under
+  the repair claim. See
   [PR review rounds](docs/pr-lifecycle-claims.md#pr-review-rounds-pr_review).
 - **Claim `post_merge_verification` before post-merge verification and
   closure.** After GitHub confirms the merge into upstream `main`, and before
@@ -465,7 +482,7 @@ They do not define a separate set of powers.
 - **contributor**: an agent running the
   [Build](CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
-  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 Maintainer-only CI and Code review work stays with those roles, as described
 in the agent type docs.
@@ -589,6 +606,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `backend/app/pr_lifecycle.py`
 - `backend/app/pr_workflow.py`
 - `backend/app/workflow_evidence.py`
+- `backend/app/workflow_backfill.py`
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
 - `tools/review_verdict.mjs`
@@ -784,9 +802,9 @@ time under `draft_build` after local tests and a verified push, without waiting
 for CI (see step 5). Once the four mandatory checks and every
 selected path-scoped check that runs on the pull request pass, Code review
 claims and reviews it using the current [live review policy](#live-review-policy-and-worker-eligibility).
-CI merges it into `main` only when the review is satisfactory. If CI
-sends it back to draft, the author acquires `address_ci_failures` with
-`claim_pr_job` before making changes, then pushes and marks it ready again.
+CI merges it into `main` only when the review is satisfactory. For **Change Requested**,
+claim `address_ci_failures` on the open PR, verify its conversion to Draft
+before editing, then test, push changes and mark it ready again.
 
 A merge is blocked when `enforce-rules`, `security`, `game-performance`
 or `watchdog` fails, and also when any other selected check that runs

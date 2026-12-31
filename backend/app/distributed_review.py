@@ -45,7 +45,7 @@ RULE_FILES = frozenset((
     "backend/app/distributed_review.py", "backend/app/maintainer_merge.py", "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
-    "backend/app/workflow_evidence.py",
+    "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
 ))
 RULE_FILE_PREFIXES = (".github/", "docs/agents/")
 LOCK_NAMESPACE = 398
@@ -375,7 +375,7 @@ ALWAYS_APPROVE = frozenset((
     "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
-    "backend/app/workflow_evidence.py",
+    "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
     ".github/workflows/enforce-rules.yml",
     ".github/workflows/enforce-rules-review.yml",
     ".github/workflows/lobby-smoke.yml",

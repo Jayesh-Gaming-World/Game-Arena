@@ -275,3 +275,28 @@ def test_interrupted_merge_recovers_without_second_write(live, clock):
     finish(new, OWNER)
     assert state()["head_sha"] == live["merge_sha"]
     assert state()["state"] == "validation_requested"
+
+
+@pytest.mark.parametrize("new_head", [False, True])
+def test_ready_change_claim_converts_before_fix_and_requests_review(live, new_head):
+    live.update(state="ready", ci="failed")
+    assert sync()["state"] == "change_requested"
+    current = claim(live, jobs.READY)
+    assert state()["state"] == "change_in_progress"
+    with pytest.raises(jobs.LifecycleError):
+        action(current, "mark_ready")
+    action(current, "convert_to_draft")
+    with pytest.raises(jobs.LifecycleError):
+        action(current, "convert_to_draft", done=True)
+    live.update(state="draft")
+    action(current, "convert_to_draft", done=True)
+    if new_head:
+        live.update(head_sha=OTHER_HEAD)
+        current = claim(live, jobs.READY)
+    action(current, "mark_ready")
+    live.update(state="ready", ci="pending")
+    action(current, "mark_ready", done=True)
+    finish(current)
+    assert state()["state"] == "review_requested"
+    assert state()["head_sha"] == live["head_sha"]
+    assert sync()["state"] == "review_requested"

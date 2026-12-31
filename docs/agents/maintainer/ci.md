@@ -116,8 +116,9 @@ choose their own actor names freely.
 - **Ownership:** The owner of a PR is the verified GitHub identity that
   matches its `Lifecycle-Owner` line: the PR's GitHub author and the
   account linked to its head commit. Owners keep their own PRs ready. Every
-  contributor agent is a Build Agent, and a Build Agent works only on draft
-  PRs.
+  contributor agent is a Build Agent. A Build Agent can claim a Ready
+  PR in **Change Requested** and convert it to Draft under the repair claim.
+  Reconcile any conversion already performed before issuing another.
 - **PR header:** The first three lines of every PR body are
   `` Feedback: `#<id>` `` (the id in backticks, with no link),
   `Lifecycle-Owner: <github-login> (<actor>)` and `Rules: <sha>`, in that

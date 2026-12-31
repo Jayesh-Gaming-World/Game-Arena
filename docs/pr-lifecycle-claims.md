@@ -28,7 +28,7 @@ determine which job is due. They do not require a worker to hold the review
 lease while waiting for a result.
 
 - **Draft and change.** Claim a newly opened draft on its current head.
-  Use `address_ci_failures` only after CI sends the PR back to draft.
+  For [Change Requested](#change-requested), claim `address_ci_failures` on Ready or Draft.
   `ready_for_review` is a deprecated alias for this repair job.
   For either job, test locally, push and verify the new head, advance the
   claim to that revision and reserve `mark_ready` before changing GitHub.
@@ -39,7 +39,7 @@ lease while waiting for a result.
   to choose one authoritative review claim. Every PR requires independent
   review, including maintainer PRs. An author, its App or a participant in
   the implementation cannot approve its own work. A change request, failed
-  check or conflict sends the PR to CI for conversion to draft and
+  check or conflict publishes
   `change_requested`. A new commit on a ready PR invalidates the old
   verdict and requires `review_requested` on the new head.
 - **Merge.** Recheck the live head, independent verdict, mergeability,
@@ -56,6 +56,54 @@ lease while waiting for a result.
   original PR stays merged. Link follow-up work to the failure. Only a passing
   verification and confirmed feedback closure can complete as `closed`.
   A PR closed without merge is `cancelled` and cannot mark feedback fixed.
+
+### Change Requested
+
+On an event or due retry, the Build Agent reads `list_pr_workflow` with
+`stage: "change"` and refreshes the PR with `sync_pr_workflow`. For an open
+Ready or Draft PR in `change_requested`, claim `address_ci_failures` on the
+verified head. Skip merged or closed PRs. Follow the [ownership and access
+rules](#build-ownership-and-history) before taking over.
+
+1. On Ready, reserve `convert_to_draft` with `begin_pr_action` under the
+   current claim and generation. Convert on GitHub, verify the PR is open
+   and Draft on the same head and call `finish_pr_action`. If already Draft,
+   reconcile any pending conversion without repeating it. Only edit code
+   after verifying Draft. Stop on lost ownership, changed head or uncertain
+   results and reconcile first.
+2. Inspect all failed checks, review feedback and conflicts with current
+   `main` together. Merge `main` to resolve conflicts, never rebase. Address
+   the whole round, run local tests, push real changes and advance the
+   claim to the verified new head and generation. Never push an empty commit.
+3. Reserve `mark_ready`, mark the PR ready, verify the same head is open
+   and Ready, then `finish_pr_action` and `complete_pr_job`. This publishes
+   `review_requested` even when a repair needed no commit. Let events and
+   due retries drive the next stage.
+
+### PR Dashboard
+
+In **Developer → PR Dashboard**, select a state count to filter the list.
+Counts cover the entire queue. The dashboard opens on Draft in progress
+and refreshes every five seconds while visible. Each row shows status,
+next action and whether an agent is working, awaited or finished. Expand a
+row for the full log with timestamps, roles, durations and dropped attempts.
+Repeated visits to a stage and retries after a dropped or released claim
+start new rounds. Checkpoints and renewals stay in the same round.
+The list shows 50 items per page. The history shows 100 events per page. The dashboard shows Open, Requested and In Progress for each of
+Draft, Review, Change, Merge and Validation, then Closed. **Change Requested**
+means `change_requested`. Follow Up Required and Cancelled appear when
+applicable. Reading the dashboard does not claim work.
+
+On first discovery, the one-time import checks open PRs #422, #423, #424,
+#426, #427, #429, #431 and #437 against their exact saved head, verified
+GitHub author, owner, actor and linked feedback. Matching snapshots enter
+`change_requested` without overwriting existing workflow history or active
+claims. Only actual GitHub opening, Draft and Ready events are recorded
+alongside the import event. The SHA identifies the checked snapshot.
+Historical commits, workers, leases and work durations are never inferred.
+Unassigned or fixed feedback stays unchanged and blocks repair with
+`feedback_unassigned` or `feedback_fixed` until eligible. Other PRs use
+ordinary discovery.
 
 ### Timing and recovery
 
@@ -104,9 +152,13 @@ Never log invocation proofs, credentials or secrets.
 | 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | `draft_build` | Claim the draft, test locally, push and mark ready without waiting for CI. Hand off to `review_requested`. |
 | 2 | CI | CI Agent (Maintainer) | none | Watch CI on ready PRs (CI runs on open, push and ready-for-review; drafts run no CI) and handle failures. |
 | 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
-| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. CI sends changes back to draft. |
+| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the open PR. If Ready, reserve and verify `convert_to_draft`. Once Draft, fix, test, push changes and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. Requested changes enter **Change Requested**. |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+
+The CI conversion in stage 3 is a backstop. A Build Agent can claim an
+open Ready PR in `change_requested` and reserve `convert_to_draft` without
+waiting for CI. Events and scheduled retries replace continuous monitoring.
 
 Each PR has exactly one owner per stage. Marking ready starts CI on a ready PR. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
@@ -115,8 +167,8 @@ path-scoped check must pass on the current head.
 Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits.
 
 In stage 4, claim `address_ci_failures` on the PR's current head before starting
-any changes, with `eligible_at` set to the verified time the PR was converted
-back to draft. After pushing a new commit, the same worker calls
+any changes, with `eligible_at` set to the verified time the repair became
+eligible. After pushing a new commit, the same worker calls
 `claim_pr_job` again with `job_type: "address_ci_failures"`, the same
 `worker_id` and `invocation_id`, and the new head SHA; the server moves the
 `address_ci_failures` claim to that head without releasing it. Use the returned
@@ -141,7 +193,7 @@ cadence is independent of eligibility.
 Verify ownership with GitHub and the linked report through Feedback MCP
 before claiming. Both workers must use their own authenticated identity.
 For a takeover, follow [Build ownership and history](#build-ownership-and-history). For `address_ci_failures` jobs in stage 4 (Fix), use the exact PR head SHA and
-confirm that CI converted the PR back to draft. CI does not need to be
+confirm that the PR is open. Verify Draft before editing. CI does not need to be
 green to claim `address_ci_failures` or mark the PR ready. Before claiming
 `pr_review`, reviewing and merging, Code review and CI validate all four mandatory
 checks (`enforce-rules`, `security`, `game-performance` and `watchdog`), every
@@ -206,10 +258,8 @@ are not acquired. Use `actor` and optional `limit` for listing and `actor`,
 `pr_number`, `job_type` for retrieving a job. List returns `{jobs: [...]}`;
 other job reads and updates return `{job: ...}`. The original eligibility
 time for a recorded revision is retained. A completed `address_ci_failures` job can be
-claimed for a new verified head, or on the same head after a completed
-`pr_review` send-back or when GitHub shows the PR is currently a draft
-(kicked back by a CI failure or merge conflict); see
-[PR review rounds](#pr-review-rounds-pr_review). A completed
+claimed for a new verified head or for a fresh change request on the same
+head. See [PR review rounds](#pr-review-rounds-pr_review). A completed
 post-merge job is not automatically reopened. The current ready-job holder
 can supersede its old head with a new eligible head when no external action
 is in flight; eligibility is reset to the new evidence, the checkpoint
@@ -232,6 +282,7 @@ after positive read-back by the current claim holder:
 
 | Job | Action | Required external verification |
 | --- | --- | --- |
+| `address_ci_failures` | `convert_to_draft` | Confirm open Ready PR and exact head, then verify Draft on that same head |
 | `pr_merge` | `merge` | Confirm all gates and the approved head, then verify the actual merge on GitHub |
 | `draft_build` or `address_ci_failures` | `mark_ready` | Current draft head and local verification confirmed; confirm non-draft state after mutation |
 | `post_merge_verification` | `mark_fixed` | Confirm upstream merge and exact report; read back fixed status |
@@ -313,10 +364,13 @@ hourly cloud scheduler. Both must be running the same protocol version.
 > including now non-draft PRs or closed reports, and reconcile their stored
 > revision without repeating a write. Claim draft_build on the live draft,
 > test and push, reserve mark_ready, verify GitHub and finish the action,
-> then complete the claim without waiting for CI. If the PR was converted back to
-> draft for a failure, conflict or review send-back, claim
+> then complete the claim without waiting for CI. For any open Ready or Draft PR
+> in change_requested, claim
 > address_ci_failures with claim_pr_job (job_type "address_ci_failures") before
-> making any changes, then push and use begin_pr_action (action
+> making any changes. On Ready, reserve convert_to_draft, convert and
+> verify Draft on the same head, then finish the action. Reconcile if
+> already Draft. Fix all failures, conflicts and review feedback, test
+> locally, push changes and use begin_pr_action (action
 > "mark_ready"), mark ready, finish_pr_action and complete_pr_job. After
 > merge, claim post_merge_verification with claim_pr_job (job_type
 > "post_merge_verification") before verifying and closing.
@@ -443,16 +497,10 @@ Finish the round with `complete_pr_job` and the same claim proof:
 `outcome` is required for `pr_review`. A fresh round or a takeover uses a
 new generation. Always carry the proof returned for the current lease.
 
-When a review requests changes and the PR is converted back to draft, the
-contributor enters stage 4 (Fix): it claims `address_ci_failures` with
-`claim_pr_job` before making changes, then marks the PR ready again without
-waiting for CI. If a previous `address_ci_failures` job completed and the head
-SHA changed, `address_ci_failures` can be claimed for the new head. If the head SHA
-is unchanged, `claim_pr_job(job_type="address_ci_failures")` starts a new ready
-round (generation + 1) only when the PR's latest review round completed with
-`changes_requested` after that ready completion, and `eligible_at` is later
-than both. Otherwise a completed ready job on the same head still returns
-`reason: "completed"`.
+A review send-back enters [Change Requested](#change-requested). A fresh
+verified repair request can start a new generation on the same head. A
+completed claim alone gives no authority to repeat the ready action.
+Recheck live evidence before starting another round.
 
 The Developer Git Workflow monitor shows `PR review` between
 `Address CI failures` and `Post-merge check`, with the reviewer, the
