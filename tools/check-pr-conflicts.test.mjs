@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COLOR, LABEL, createClient, labelAction, reconcile } from "./check-pr-conflicts.mjs";
+import { COLOR, LABEL, createClient, labelAction, reconcile, safeError } from "./check-pr-conflicts.mjs";
 
 const pr = (number, mergeable, labeled = false, extra = {}) => ({
   id: `id-${number}`, number, state: "OPEN", isDraft: false, baseRefName: "main", headRefOid: "head",
@@ -42,7 +42,7 @@ test("paginates, adds once, removes stale labels and preserves unknowns", async 
     [pr(3, "CONFLICTING"), pr(4, "UNKNOWN", true), pr(5, "MERGEABLE")]]);
   const result = await run(client);
   assert.deepEqual(calls, ["ensure", ["add", 1], ["draft", "id-1"], ["remove", 2], ["add", 3], ["draft", "id-3"]]);
-  assert.deepEqual(result, { sha: "main-sha", added: 2, removed: 1, drafted: 2, unchanged: 1, unknown: 1, stale: false });
+  assert.deepEqual(result, { sha: "main-sha", added: 2, removed: 1, drafted: 2, unchanged: 1, unknown: 1, warnings: 0, stale: false });
 });
 
 test("retries unknown and rechecks before mutation", async () => {
@@ -80,12 +80,40 @@ test("does not remove a label if the PR changed base before the write", async ()
   assert.deepEqual(calls, []);
 });
 
-test("requires explicit SHA and propagates API failures", async () => {
+test("requires explicit SHA", async () => {
   await assert.rejects(reconcile({ client: {}, expectedSha: "" }), /SHA/);
-  const { client } = fixture([[pr(1, "CONFLICTING")]], {
-    async add() { throw new Error("denied"); },
+});
+
+test("a failed label warns and still attempts draft and later PRs", async () => {
+  const logs = [];
+  const { client, calls } = fixture([[pr(1, "CONFLICTING"), pr(2, "CONFLICTING")]], {
+    async add(n) {
+      calls.push(["add", n]);
+      if (n === 1) throw new Error("label denied");
+    },
   });
-  await assert.rejects(run(client), /denied/);
+  const result = await reconcile({ client, expectedSha: "main-sha", delays: [], log: () => {}, warn: line => logs.push(line) });
+  assert.deepEqual(calls, ["ensure", ["add", 1], ["draft", "id-1"], ["add", 2], ["draft", "id-2"]]);
+  assert.equal(result.warnings, 1);
+  assert.equal(result.added, 1);
+  assert.equal(result.drafted, 2);
+  assert.ok(logs.some(line => line.includes("::warning::") && line.includes("#1")));
+});
+
+test("a failed draft leaves its label and does not stop later PRs", async () => {
+  const logs = [];
+  const { client, calls } = fixture([[pr(1, "CONFLICTING"), pr(2, "CONFLICTING")]], {
+    async convertToDraft(id) {
+      calls.push(["draft", id]);
+      if (id === "id-1") throw new Error("draft denied");
+    },
+  });
+  const result = await reconcile({ client, expectedSha: "main-sha", delays: [], log: () => {}, warn: line => logs.push(line) });
+  assert.deepEqual(calls, ["ensure", ["add", 1], ["draft", "id-1"], ["add", 2], ["draft", "id-2"]]);
+  assert.equal(result.warnings, 1);
+  assert.equal(result.added, 2);
+  assert.equal(result.drafted, 1);
+  assert.ok(logs.some(line => line.includes("::warning::") && line.includes("#1")));
 });
 
 test("creates the red label and updates an existing color", async () => {
@@ -157,4 +185,23 @@ test("draft mutation must be confirmed by GitHub", async () => {
     ok: true, text: async () => JSON.stringify({ data: { convertPullRequestToDraft: { pullRequest: { isDraft: false } } } }),
   }) });
   await assert.rejects(client.convertToDraft("id-1"), /confirm draft/);
+});
+
+test("diagnostics redact credentials and keep annotations on one line", () => {
+  const message = safeError(new Error("Bearer secret-token ghp_abc123 github_pat_abc123\nnext\rline%"));
+  assert.doesNotMatch(message, /secret-token|ghp_abc123|github_pat_abc123|[\r\n]/);
+  assert.match(message, /Bearer \[redacted\]/);
+  assert.match(message, /%25/);
+  assert.ok(safeError("x".repeat(500)).length <= 300);
+});
+
+test("GraphQL failures report sanitized details", async () => {
+  const client = createClient({ repository: "owner/repo", token: "test", fetchImpl: async () => ({
+    ok: true, text: async () => JSON.stringify({ errors: [{ message: "Forbidden Bearer secret-token\nnext" }] }),
+  }) });
+  await assert.rejects(client.convertToDraft("id-1"), error => {
+    assert.match(error.message, /GitHub GraphQL request failed: Forbidden/);
+    assert.doesNotMatch(error.message, /secret-token|[\r\n]/);
+    return true;
+  });
 });
