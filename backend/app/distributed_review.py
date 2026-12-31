@@ -61,7 +61,10 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.
-OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "check-pr-conflicts", "contributor-approval-label", "security-backend"))
+POST_MERGE_JOBS = frozenset(("post-merge-owner-labels", "post-merge-test-catalog",
+                             "post-merge-test-catalog / regenerate-test-catalog"))
+OPTIONAL_SKIPPED = POST_MERGE_JOBS | frozenset(("production-alias", "notify-green", "check-pr-conflicts",
+                                               "contributor-approval-label", "security-backend"))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}
 PR = {"pr_number": agent_work._field("integer", minimum=1, maximum=agent_work.MAX_ID)}
@@ -652,6 +655,8 @@ def _verified_ci(binding):
             by_name[job["name"]] = job.get("conclusion")
         if any(name not in by_name for name in REQUIRED):
             raise DistributedReviewError("A mandatory or admission check is missing.")
+        if any(by_name[name] != "skipped" for name in POST_MERGE_JOBS & by_name.keys()):
+            raise DistributedReviewError("Post-merge jobs must never run on pull requests.")
         # Non-full label/body-only runs do not replace a prior full run.
         if all(by_name[name] == "skipped" for name in REQUIRED - {"enforce-rules"}):
             if run.get("conclusion") != "success" or by_name["enforce-rules"] not in ("success", "skipped"):
