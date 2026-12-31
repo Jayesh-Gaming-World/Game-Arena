@@ -246,9 +246,33 @@ uses priority labels. It never merges without Review's approval.
 ## Merge identity: `game-arena-vs-merge-bot`
 
 - **Identity:** GitHub App `game-arena-vs-merge-bot` (bot login `game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only).
-- **Eligible agents:** Any eligible maintainer CI/merge agent (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `jayeshVenkat(grok-bot)`) may use this App to merge PRs (including `vsundramurthy`-authored PRs) provided the driving agent is **not** the PR's fixer, `Lifecycle-Owner` actor, or builder for that head.
-- **How to merge without holding the private key:** After reserving the merge in Feedback MCP (`claim_pr_job` `pr_merge` or `reserve_distributed_merge`), trigger `.github/workflows/app-merge.yml` via `workflow_dispatch` (`pr_number`, `head_sha`, `driving_actor`, `fixer_actor`, and `fixes_main` if fixing red `main`) or via the Feedback MCP merge flow. The workflow mints a short-lived token with `actions/create-github-app-token` from repo secrets `GAME_ARENA_MERGE_APP_ID` and `GAME_ARENA_MERGE_APP_PRIVATE_KEY`, re-verifies exact-head green CI, approved independent review on `head_sha`, human maintainer approval when protected files are touched, no hold labels, and green `main` (unless `fixes_main=true`) via `tools/app-merge-gate.mjs`, then merges with `sha=head_sha`.
-- **Admin prerequisites:** Repo secrets `GAME_ARENA_MERGE_APP_ID=6481788` and `GAME_ARENA_MERGE_APP_PRIVATE_KEY` configured, and `game-arena-vs-merge-bot` added to ruleset `30830417` bypass list.
+
+Only an approved maintainer with an active, enabled Merge agent may drive
+the App. Keep the agent heartbeat and lease current. The authoring agent,
+fixer and builders of this head cannot drive its merge. Review and protected
+human approval requirements still apply.
+
+1. Verify the current head, approvals, CI and green main. In shadow mode,
+   claim `pr_merge` with your own actor and worker. In distributed mode,
+   reserve the approved merge with `reserve_distributed_merge` using the
+   designated App and both CI and Merge roles.
+2. Dispatch `app-merge.yml` from upstream `main` with `pr_number`, `head_sha`,
+   `driving_actor`, and the current reservation `generation`. Leave `dry_run`
+   enabled. This checks the live role, reservation and GitHub evidence
+   without minting the App token. Never submit an invocation ID or key.
+3. After a successful dry run, reserve the lifecycle `merge` action with
+   `begin_pr_action` in shadow mode. For an authorized live merge, dispatch
+   the same inputs with `dry_run=false`. The workflow repeats preflight
+   before minting a repository-scoped token, then rechecks the lease and gates
+   before merging that exact SHA. A failed or uncertain write requires
+   reconciliation. Never replay the dispatch blindly.
+4. Confirm the merged commit on upstream main, finish the action and
+   complete the job or reconcile the distributed reservation.
+
+The workflow uses GitHub OIDC to verify the dispatching account on the
+current main revision against Game Arena. Deploy the matching API before
+using it. Keep `GAME_ARENA_MERGE_APP_ID` and `GAME_ARENA_MERGE_APP_PRIVATE_KEY`
+in repository secrets. Normal repository protections still apply.
 
 ## Related
 

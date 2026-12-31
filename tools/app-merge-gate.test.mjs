@@ -193,3 +193,41 @@ test("blocks when main is red unless fixesMain is true", () => {
   });
   assert.equal(allowedFix.allowed, true, allowedFix.reasons.join("; "));
 });
+
+test("rules-only runs cannot replace the exact full CI run or conceal selected failures", async () => {
+  const { checksForMerge } = await import("./app-merge-gate.mjs");
+  const literal = "security-backend (${{ matrix.shard }})";
+  const names = [...REQUIRED_CHECKS, "security-node", "security-prepare"];
+  const suite = (id, edited) => [...names, edited ? literal : "security-backend (1)"].map(name => ({
+    name, status: "completed", conclusion: edited && name !== "enforce-rules" ? "skipped" : "success",
+    app: { slug: "github-actions" }, head_sha: HEAD, check_suite: { id },
+    details_url: "https://github.com/x/y/actions/runs/" + id + "/job/1",
+    completed_at: new Date(id * 1000).toISOString(),
+  }));
+  const full = suite(1, false);
+  const edited = suite(2, true);
+  const evaluate = checks => evaluateAppMergeGate({
+    pr: basePr(), headSha: HEAD, checkRuns: checksForMerge(checks, HEAD, 1),
+    reviews: [appApproval()], mainGreen: true, drivingActor: "grok-bot", fixerActor: "chatgpt",
+  }).allowed;
+  assert.equal(evaluate([...full, ...edited, ...suite(3, true)]), true);
+  assert.throws(() => evaluate(edited), /full verified/);
+  assert.throws(() => evaluate(full.map(c => ({ ...c, head_sha: OTHER_HEAD }))), /Incomplete/);
+  for (const conclusion of ["failure", "cancelled", "skipped"]) {
+    assert.equal(evaluate(full.map(c => c.name.endsWith("(1)") ? { ...c, conclusion } : c)), false);
+  }
+  assert.equal(evaluate([...full, ...edited.map(c => c.name === "enforce-rules" ?
+    { ...c, conclusion: "failure" } : c)]), false);
+  assert.equal(evaluate([...full, ...edited, { ...edited[0], name: "unknown", conclusion: "skipped" }]), false);
+});
+
+test("a human approval cannot bypass missing driver or driver independence", () => {
+  for (const drivingActor of ["", "chatgpt", "claude", "builder"]) {
+    const decision = evaluateAppMergeGate({
+      pr: basePr(), headSha: HEAD, checkRuns: greenChecks(), mainGreen: true,
+      reviews: [humanApproval()], trustedApprovers: ["jayeshvenkat"],
+      drivingActor, fixerActor: "claude", builderActors: ["builder"],
+    });
+    assert.equal(decision.allowed, false);
+  }
+});

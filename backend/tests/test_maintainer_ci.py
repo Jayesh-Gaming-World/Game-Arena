@@ -187,3 +187,14 @@ class MaintainerCiTests(TestCase):
                 return result
             self.requests.side_effect = truncated
             self.blocked()
+
+    def test_rules_only_literal_unexpanded_shard_and_empty_backend(self):
+        literal = "security-backend (${{ matrix.shard }})"
+        self.add_run(12, LOBBY, ("enforce-rules",),
+                     tuple(n for n in FULL if n != "enforce-rules") + (literal,))
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        self.jobs[10] = [j for j in self.jobs[10] if j["name"] not in SHARDS]
+        self.jobs[10].append(dict(self.jobs[10][0], name=literal, conclusion="skipped"))
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        self.jobs[10][-1]["name"] = "security-backend (1)"
+        self.blocked()

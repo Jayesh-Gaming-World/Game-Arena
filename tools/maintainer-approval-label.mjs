@@ -15,6 +15,7 @@ const SENSITIVE_FILES = new Set([
   "tools/maintainer_approvers.mjs", "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs", "tools/pr-owner-labels.mjs", "tools/maintainer-approval-label.mjs",
   "backend/app/distributed_review.py", "backend/app/maintainer_merge.py",
+  "backend/app/app_merge.py",
   "backend/app/maintainer_ci.py", "backend/app/pr_lifecycle.py",
   "backend/app/pr_workflow.py", "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
   "backend/app/pr_repair_provenance.py", "backend/app/auth.py",

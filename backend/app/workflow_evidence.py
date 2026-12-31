@@ -218,7 +218,7 @@ def observe(pr_number, *, stage=None, login=None):
         with get_connection() as conn:
             statuses = ("in_progress", "fixed", "closed") if state in ("merged", "closed") else ("in_progress",)
             review._verify_pr_ownership(conn, binding, allowed_statuses=statuses)
-        result = {**binding, "state": state, "merge_sha": merge_sha, "mergeable": raw.get("mergeable"),
+        result = {**binding, "base_sha": raw["base"].get("sha"), "state": state, "merge_sha": merge_sha, "mergeable": raw.get("mergeable"),
                   "ci": "pending", "ci_run_id": None, "main_green": False, "main_run_id": None,
                   "approvals": False, "verdict": None, "review_policy": None, "can_push": False}
         if state == "ready" and stage in (None, "review", "merge") and raw.get("mergeable") is not False:

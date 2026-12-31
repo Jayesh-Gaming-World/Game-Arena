@@ -42,6 +42,7 @@ RULE_FILES = frozenset((
     "tools/check_pr_rules.mjs", "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json", "tools/review_verdict.mjs",
     "tools/pr-owner-labels.mjs", "tools/maintainer-approval-label.mjs",
+    "backend/app/app_merge.py",
     "backend/app/distributed_review.py", "backend/app/maintainer_merge.py", "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
@@ -63,8 +64,9 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # the unselected backend child can legitimately skip for an empty scope.
 POST_MERGE_JOBS = frozenset(("post-merge-owner-labels", "post-merge-test-catalog",
                              "post-merge-test-catalog / regenerate-test-catalog"))
-OPTIONAL_SKIPPED = POST_MERGE_JOBS | frozenset(("production-alias", "notify-green", "check-pr-conflicts",
-                                               "contributor-approval-label", "security-backend"))
+EMPTY_BACKEND = frozenset(("security-backend", "security-backend (${{ matrix.shard }})"))
+OPTIONAL_SKIPPED = POST_MERGE_JOBS | EMPTY_BACKEND | frozenset(("production-alias", "notify-green", "check-pr-conflicts",
+                                               "contributor-approval-label"))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}
 PR = {"pr_number": agent_work._field("integer", minimum=1, maximum=agent_work.MAX_ID)}
@@ -382,10 +384,13 @@ ALWAYS_APPROVE = frozenset((
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    "tools/app-merge-gate.mjs",
+    ".github/workflows/app-merge.yml",
     "tools/pr-owner-labels.mjs",
     "tools/maintainer-approval-label.mjs",
     "backend/app/distributed_review.py",
     "backend/app/maintainer_merge.py",
+    "backend/app/app_merge.py",
     "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
@@ -661,6 +666,9 @@ def _verified_ci(binding):
         if all(by_name[name] == "skipped" for name in REQUIRED - {"enforce-rules"}):
             if run.get("conclusion") != "success" or by_name["enforce-rules"] not in ("success", "skipped"):
                 raise DistributedReviewError("A newer current-head rules check failed.")
+            if any(result != "skipped" or name not in REQUIRED | OPTIONAL_SKIPPED | {"security-prepare", "security-node"}
+                   for name, result in by_name.items() if name != "enforce-rules"):
+                raise DistributedReviewError("Ambiguous rules-only CI run.")
             continue
         if (run.get("conclusion") != "success" or any(by_name[name] != "success" for name in REQUIRED)
                 or any(conclusion != "success" and not (name in OPTIONAL_SKIPPED and conclusion == "skipped")
@@ -1227,6 +1235,11 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
         raise DistributedReviewError("CI coordinator policy is paused; merge reservation blocked.")
     _check_existing_lifecycle(connection, binding["pr_number"], now)
     owner = _verify_pr_ownership(connection, binding)
+    if args.get("review_app") == MERGE_APP_LOGIN:
+        try:
+            agent_management.require_role(connection, identity, args["actor"], args["environment"], "merge")
+        except agent_management.AgentManagementError as error:
+            raise DistributedReviewError("An active Merge role is required for App merges.") from error
     _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
                                   owner=owner, operation="Merge",
                                   review_app=args.get("review_app"), actor=args.get("actor"))

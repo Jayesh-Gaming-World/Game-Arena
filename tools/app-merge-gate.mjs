@@ -37,6 +37,10 @@ export const OPTIONAL_SKIPPED = new Set([
   "check-pr-conflicts",
   "contributor-approval-label",
   "security-backend",
+  "security-backend (${{ matrix.shard }})",
+  "post-merge-owner-labels",
+  "post-merge-test-catalog",
+  "post-merge-test-catalog / regenerate-test-catalog",
 ]);
 export const HOLD_LABELS = new Set(["hold", "do-not-merge", "wip", "conflict:main"]);
 
@@ -121,6 +125,10 @@ export function evaluateAppMergeGate({
   if (!authorLogin) reasons.push("PR author login is missing.");
   if (!ownerLogin) reasons.push("PR Lifecycle-Owner header is missing or malformed.");
 
+  if (!drivingActor || !fixerActor || drivingActor === ownerActor || drivingActor === fixerActor ||
+      builderActors.includes(drivingActor)) {
+    reasons.push("A verified independent review and independent merge driver are required.");
+  }
   const verdict = shadowReviewVerdict(reviews, wantHead, authorLogin, {
     trustedApprovers,
     authorLogin,
@@ -158,6 +166,7 @@ export function evaluateAppMergeGate({
 
 async function gh(path, token, { method = "GET", body } = {}) {
   const res = await fetch(`https://api.github.com${path}`, {
+    redirect: "error",
     method,
     headers: {
       Accept: "application/vnd.github+json",
@@ -178,25 +187,79 @@ async function gh(path, token, { method = "GET", body } = {}) {
   return json;
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const get = (flag) => {
-    const i = args.indexOf(flag);
-    return i >= 0 ? args[i + 1] : "";
-  };
-  const prNumber = Number(get("--pr"));
-  const headSha = get("--head");
-  const drivingActor = get("--driving-actor");
-  const fixerActor = get("--fixer-actor");
-  const fixesMain = get("--fixes-main") === "true";
-  const dryRun = args.includes("--dry-run");
-  const repo = process.env.GITHUB_REPOSITORY || "Jayesh-Gaming-World/Game-Arena";
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
-  if (!Number.isInteger(prNumber) || prNumber <= 0) throw new Error("--pr must be a positive integer.");
-  if (!FULL_SHA.test(headSha)) throw new Error("--head must be a 40-character SHA.");
-  if (!token) throw new Error("GITHUB_TOKEN (minted from GAME_ARENA_MERGE_APP_ID / GAME_ARENA_MERGE_APP_PRIVATE_KEY) is required.");
+// The server has verified a complete, successful Lobby run for this exact
+// head. Ignore only skipped placeholders in a separate rules-only suite.
+// A partial suite, failed rules job or unknown skipped check stays blocking.
+export function checksForMerge(checks, head, runId) {
+  if (!Array.isArray(checks) || !Number.isSafeInteger(runId) || runId <= 0 ||
+      checks.some(c => c.head_sha !== head || !c.check_suite?.id)) throw Error("Incomplete check evidence.");
+  const suites = new Map();
+  for (const check of checks) {
+    const id = check.check_suite.id;
+    if (!suites.has(id)) suites.set(id, []);
+    suites.get(id).push(check);
+  }
+  const full = checks.filter(c => c.details_url?.includes("/actions/runs/" + runId + "/job/") &&
+    c.app?.slug === "github-actions");
+  const required = [...REQUIRED_CHECKS, "security-node", "security-prepare"].filter(n => n !== "enforce-rules");
+  if (!required.every(n => full.some(c => c.name === n && c.status === "completed" && c.conclusion === "success"))) {
+    throw Error("Missing full verified Lobby run.");
+  }
+  const placeholders = new Set();
+  for (const suite of suites.values()) {
+    const skipped = suite.filter(c => c.name !== "enforce-rules");
+    if (suite.every(c => c.app?.slug === "github-actions" && c.status === "completed") &&
+        suite.some(c => c.name === "enforce-rules" && c.conclusion === "success") &&
+        required.every(n => skipped.some(c => c.name === n)) &&
+        skipped.every(c => c.conclusion === "skipped" && (required.includes(c.name) || OPTIONAL_SKIPPED.has(c.name)))) {
+      for (const c of skipped) placeholders.add(c);
+    }
+  }
+  return checks.filter(c => !placeholders.has(c));
+}
 
-  const [owner, name] = repo.split("/");
+async function authorize(pr, head, generation, actor, mode) {
+  const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  const audience = ["game-arena", "merge", pr, head, generation, actor, mode].join(":");
+  url.searchParams.set("audience", audience);
+  const oidc = await fetch(url, { redirect: "error", headers: {
+    Authorization: "Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+  }});
+  if (!oidc.ok) throw Error("Workflow identity unavailable.");
+  const { value } = await oidc.json();
+  const path = [pr, head, generation, actor, mode].join("/");
+  const response = await fetch("https://game-arena-live.vercel.app/api/ci/app-merge/" + path, {
+    redirect: "error", headers: { Authorization: "Bearer " + value },
+  });
+  if (!response.ok) throw Error("Game Arena did not verify the Merge role, reservation and gates.");
+  const proof = await response.json();
+  if (proof.allowed !== true || !proof.fixer_actor || !Number.isSafeInteger(proof.ci_run_id)) {
+    throw Error("Invalid merge authorization.");
+  }
+  return proof;
+}
+
+async function main() {
+  const env = process.env;
+  const prNumber = Number(env.PR_NUMBER);
+  const headSha = env.HEAD_SHA;
+  const drivingActor = env.DRIVING_ACTOR;
+  const generation = env.GENERATION;
+  const dryRun = process.argv[2] !== "--execute";
+  const repo = env.GITHUB_REPOSITORY;
+  const token = env.GITHUB_TOKEN;
+  if (repo !== "Jayesh-Gaming-World/Game-Arena" || !token || env.GITHUB_REF !== "refs/heads/main" ||
+      !Number.isSafeInteger(prNumber) || prNumber <= 0 || !FULL_SHA.test(headSha) ||
+      !/^[1-9][0-9]*$/.test(generation || "") || !/^[a-z0-9-]{1,32}$/.test(drivingActor || "")) {
+    throw Error("Invalid workflow or missing merge inputs.");
+  }
+  if (!dryRun && (env.INSTALLATION_ID !== "199830389" || env.APP_SLUG !== "game-arena-vs-merge-bot")) {
+    throw Error("Unexpected GitHub App installation.");
+  }
+  const mode = !dryRun || env.REQUIRE_ACTION === "true" ? "execute" : "dry";
+  const verify = () => authorize(prNumber, headSha, generation, drivingActor, mode);
+  const proof = await verify();
+  const fixerActor = proof.fixer_actor;
   const pr = await gh(`/repos/${repo}/pulls/${prNumber}`, token);
   const [checksResp, reviews, files, mainRuns] = await Promise.all([
     gh(`/repos/${repo}/commits/${headSha}/check-runs?per_page=100`, token),
@@ -204,14 +267,17 @@ async function main() {
     gh(`/repos/${repo}/pulls/${prNumber}/files?per_page=100`, token),
     gh(`/repos/${repo}/actions/workflows/lobby-smoke.yml/runs?branch=main&event=push&per_page=5`, token),
   ]);
+  if (pr.base?.ref !== "main" || checksResp.total_count !== checksResp.check_runs?.length ||
+      checksResp.total_count >= 100 || !Array.isArray(files) || files.length !== pr.changed_files ||
+      !Array.isArray(reviews) || reviews.length >= 100) throw Error("Incomplete PR evidence.");
   const latestMain = (mainRuns?.workflow_runs ?? [])[0];
-  const mainGreen = Boolean(latestMain && latestMain.status === "completed" && latestMain.conclusion === "success");
+  const mainGreen = Boolean(latestMain && latestMain.head_sha === pr.base.sha && latestMain.status === "completed" && latestMain.conclusion === "success");
   const approversConfig = JSON.parse(readFileSync(resolve(process.cwd(), "tools/maintainer-approvers.json"), "utf8"));
   const parsedOwner = parseLifecycleOwner(pr?.body ?? "");
   const trustedApprovers = await resolveTrustedApprovers(
     reviews,
     approversConfig,
-    { owner, repo: name, token },
+    { repo, token },
     {},
     parsedOwner?.valid ? parsedOwner.login : ""
   );
@@ -219,16 +285,15 @@ async function main() {
   const decision = evaluateAppMergeGate({
     pr,
     headSha,
-    checkRuns: checksResp?.check_runs ?? [],
+    checkRuns: checksForMerge(checksResp.check_runs, headSha, proof.ci_run_id),
     reviews,
     files,
     trustedApprovers,
     mainGreen,
-    fixesMain,
     drivingActor,
     fixerActor,
   });
-  console.log(JSON.stringify({ prNumber, headSha, drivingActor, fixesMain, ...decision }, null, 2));
+  console.log(JSON.stringify({ prNumber, headSha, drivingActor, dryRun, ...decision }, null, 2));
   if (!decision.allowed) {
     process.exitCode = 1;
     return;
@@ -237,10 +302,15 @@ async function main() {
     console.log("Dry run passed; skipping merge.");
     return;
   }
+  const finalProof = await verify();
+  if (finalProof.ci_run_id !== proof.ci_run_id || finalProof.fixer_actor !== fixerActor) {
+    throw Error("Merge evidence changed during verification.");
+  }
   const merged = await gh(`/repos/${repo}/pulls/${prNumber}/merge`, token, {
     method: "PUT",
     body: { sha: headSha, merge_method: "merge" },
   });
+  if (merged?.merged !== true) throw Error("GitHub did not confirm the merge.");
   console.log(JSON.stringify({ merged: merged?.merged, sha: merged?.sha, message: merged?.message }));
 }
 
