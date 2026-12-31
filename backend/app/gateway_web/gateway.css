@@ -57,7 +57,7 @@ button, select, textarea { min-height: 2.75rem; }
 #openclaw-config { display: grid; gap: 0.55rem; margin-top: 0.5rem; }
 .secondary { color: #bac8d6; font-size: 0.9rem; }
 #settings-error, #chat-status { font-size: 0.9rem; }
-#settings-error, #chat-status.error { color: #ffc2ae; }
+#settings-error, #chat-status.error, #openclaw-sync-status.error { color: #ffc2ae; }
 #settings-error:empty { display: none; }
 .chat { display: grid; gap: 0.9rem; }
 .chat-header, .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; }

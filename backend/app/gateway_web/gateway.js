@@ -8,6 +8,8 @@ const openClawPicker = byId("openclaw-model-picker");
 const openClawModels = byId("openclaw-models");
 const openClawStatus = byId("openclaw-model-status");
 const saveOpenClawModels = byId("save-openclaw-models");
+const openClawSyncStatus = byId("openclaw-sync-status");
+const retryOpenClawSync = byId("retry-openclaw-sync");
 const model = byId("model");
 const prompt = byId("prompt");
 const send = byId("send");
@@ -24,6 +26,7 @@ let pending;
 let settingsBusy = false;
 let openClawKey = "";
 let savedOpenClawModels = [];
+let openClawSyncResult = null;
 const messages = [];
 
 function selectedOpenClawModels() {
@@ -52,6 +55,25 @@ function refreshControls() {
       : savedOpenClawModels.length === 1 ? "1 model allowed."
       : `${savedOpenClawModels.length} models allowed.`)
     : "";
+  const syncEnabled = session?.openclaw_sync_enabled === true;
+  const syncFailed = openClawSyncResult?.status === "failed";
+  const showRetry = ready && syncEnabled && syncFailed;
+  retryOpenClawSync.hidden = !showRetry;
+  retryOpenClawSync.disabled = !showRetry || settingsBusy || openClawChanged;
+  openClawSyncStatus.hidden = !ready || !(openClawSyncResult || syncEnabled);
+  openClawSyncStatus.classList.toggle("error", !openClawChanged && syncFailed);
+  if (openClawChanged && syncEnabled) {
+    openClawSyncStatus.textContent = "Saving also updates OpenClaw on this Mac.";
+  } else if (syncFailed) {
+    const detail = typeof openClawSyncResult.message === "string" ? openClawSyncResult.message.slice(0, 300) : "";
+    openClawSyncStatus.textContent = "Saved to Game Arena. OpenClaw sync failed." + (detail ? " " + detail : "");
+  } else if (openClawSyncResult?.status === "synced") {
+    openClawSyncStatus.textContent = "Synced to OpenClaw.";
+  } else if (openClawSyncResult) {
+    openClawSyncStatus.textContent = "Saved to Game Arena.";
+  } else {
+    openClawSyncStatus.textContent = "OpenClaw syncs automatically when you save.";
+  }
   model.disabled = !ready || Boolean(pending);
   prompt.disabled = !ready || Boolean(pending);
   send.disabled = !ready || Boolean(pending);
@@ -73,6 +95,7 @@ function showUsage(usage) {
 
 function showSession(next) {
   session = next;
+  openClawSyncResult = null;
   showUsage(next.usage);
   if (next.model_error) settingsError.textContent = next.model_error;
   const identity = typeof next.account === "string" ? next.account : next.account?.email;
@@ -212,9 +235,17 @@ function updateSavedOpenClawModels(models) {
 
 openClawModels.addEventListener("change", refreshControls);
 
-saveOpenClawModels.addEventListener("click", () => runSettings(async () => {
-  const { models } = await readJson(await post("/local/openclaw/models", { models: selectedOpenClawModels() }));
+function applyOpenClawSave({ models, sync }) {
   updateSavedOpenClawModels(models);
+  openClawSyncResult = sync ?? { status: "saved" };
+}
+
+saveOpenClawModels.addEventListener("click", () => runSettings(async () => {
+  applyOpenClawSave(await readJson(await post("/local/openclaw/models", { models: selectedOpenClawModels() })));
+}));
+
+retryOpenClawSync.addEventListener("click", () => runSettings(async () => {
+  applyOpenClawSave(await readJson(await post("/local/openclaw/sync")));
 }));
 
 createKey.addEventListener("click", () => runSettings(async () => {
