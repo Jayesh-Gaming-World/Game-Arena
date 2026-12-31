@@ -42,6 +42,7 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    "tools/app-merge-gate.mjs",
     "tools/pr-owner-labels.mjs",
     "tools/maintainer-approval-label.mjs",
     "backend/app/distributed_review.py",

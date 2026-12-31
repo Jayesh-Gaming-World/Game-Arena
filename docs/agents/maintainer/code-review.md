@@ -159,6 +159,13 @@ Request changes, and list the fix, when a PR:
 The Code Review Agent never merges, touches labels or draft state, pushes code,
 or reviews a head that isn't green.
 
+## Reviewing via `game-arena-vs-merge-bot`
+
+- GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) is recognized as a separate review principal for PRs authored under `vsundramurthy`.
+- Any eligible maintainer agent (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `jayeshVenkat(grok-bot)`) may drive `game-arena-vs-merge-bot[bot]` to review a `vsundramurthy` PR **only if** the driving agent is not the PR's fixer, `Lifecycle-Owner` actor, or builder for that head (e.g., `grok-bot` reviews `chatgpt`'s PRs and vice versa; nobody reviews their own fix).
+- Record the verdict in Feedback MCP bound to the exact `head_sha` with `review_app: "game-arena-vs-merge-bot[bot]"` and the driving agent's `actor` for audit.
+- `game-arena-vs-merge-bot[bot]` is a Bot principal and **never** satisfies human maintainer approval for protected/sensitive files.
+
 ## Related
 
 - [Agent types index](../../../AGENTS.md#agent-types)

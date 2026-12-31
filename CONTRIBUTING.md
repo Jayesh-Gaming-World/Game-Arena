@@ -727,7 +727,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   (`outcome: "approved"` or `"changes_requested"`). On approval, CI must
   claim `pr_merge` and reserve the `merge` action on that same head.
 
-  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs` implements this in `shadowReviewVerdict`.
   In `distributed_enforced`, use the independent fenced
   `claim_distributed_review` and `submit_distributed_review_verdict` instead;
   do not start a second authoritative legacy review or count a shadow verdict.
@@ -799,6 +799,10 @@ item never blocks building, marking a pull request ready, review, CI or merge.
 Build Agents do not need to run the report. If the report is unavailable or
 fails, continue with normal work.
 
+### Dedicated review and merge App (`game-arena-vs-merge-bot`)
+
+Maintainer CI and Code Review agents (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `jayeshVenkat(grok-bot)`) may use GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) as a separate review/merge principal on `vsundramurthy` PRs when the driving agent is not the PR's fixer or builder for that head. Agents never hold the App private key: merges run through `.github/workflows/app-merge.yml` (`workflow_dispatch` or the Feedback MCP merge flow), which re-verifies all gates via `tools/app-merge-gate.mjs` before merging with `sha=head_sha`. Human maintainer approval remains required for sensitive/protected changes.
+
 ## Protected repository files — mandatory pre-submission validation
 
 Protected repository files include rule files and enforcement code.
@@ -828,7 +832,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `backend/app/workflow_backfill.py`
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
-- `tools/review_verdict.mjs`
+- `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs`
 - `.github/workflows/lobby-smoke.yml`
 - `.github/workflows/enforce-rules-review.yml`
 - `docs/ci.md`

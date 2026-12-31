@@ -1,0 +1,98 @@
+name: App merge
+
+# Feedback #440: Gated merge workflow using GitHub App game-arena-vs-merge-bot
+# (App ID 6481788, installation 199830389). Any eligible maintainer CI/merge
+# agent triggers this workflow via workflow_dispatch instead of holding the
+# App's private key locally.
+#
+# Post-merge repo admin setup required:
+#   1. Add repository secrets GAME_ARENA_MERGE_APP_ID (6481788) and
+#      GAME_ARENA_MERGE_APP_PRIVATE_KEY.
+#   2. Add game-arena-vs-merge-bot to ruleset 30830417 bypass list if needed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to merge"
+        required: true
+        type: string
+      head_sha:
+        description: "Exact 40-character PR head commit SHA to verify and merge"
+        required: true
+        type: string
+      driving_actor:
+        description: "Maintainer agent actor driving this merge (for audit and independence check)"
+        required: false
+        default: ""
+        type: string
+      fixer_actor:
+        description: "Current PR fixer actor (optional; blocks self-review through the App)"
+        required: false
+        default: ""
+        type: string
+      fixes_main:
+        description: "Set true only when this PR fixes a red main branch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-merge-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  app-merge:
+    name: app-merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify merge App secrets are configured
+        env:
+          APP_ID: ${{ secrets.GAME_ARENA_MERGE_APP_ID }}
+          APP_KEY: ${{ secrets.GAME_ARENA_MERGE_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "::error title=App merge::GAME_ARENA_MERGE_APP_ID or GAME_ARENA_MERGE_APP_PRIVATE_KEY is not configured. A repo admin must add both secrets before using App merge."
+            exit 1
+          fi
+
+      - name: Mint game-arena-vs-merge-bot installation token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GAME_ARENA_MERGE_APP_ID }}
+          private-key: ${{ secrets.GAME_ARENA_MERGE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify gates and merge PR as game-arena-vs-merge-bot[bot]
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          DRIVING_ACTOR: ${{ inputs.driving_actor }}
+          FIXER_ACTOR: ${{ inputs.fixer_actor }}
+          FIXES_MAIN: ${{ inputs.fixes_main }}
+        run: |
+          set -euo pipefail
+          node tools/app-merge-gate.mjs \
+            --pr "$PR_NUMBER" \
+            --head "$HEAD_SHA" \
+            --driving-actor "$DRIVING_ACTOR" \
+            --fixer-actor "$FIXER_ACTOR" \
+            --fixes-main "$FIXES_MAIN"

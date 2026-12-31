@@ -14,6 +14,7 @@ from app.pr_lifecycle import LifecycleError
 _APPROVERS = Path(__file__).resolve().parents[2] / "tools" / "maintainer-approvers.json"
 _LOGIN = re.compile(r"[a-z0-9][a-z0-9-]{0,38}")
 _APP = "game-arena-grok-bot[bot]"
+_MERGE_APP = "game-arena-vs-merge-bot[bot]"
 
 
 def _metadata(path):
@@ -136,6 +137,10 @@ def _independent_reviews(conn, binding, reviews):
             if not app:
                 continue
             login = app["github_login_lower"]
+        elif login == _MERGE_APP and user["type"] == "Bot":
+            # Dedicated review/merge App (App ID 6481788, installation 199830389):
+            # separate principal from vsundramurthy; never satisfies human approval.
+            pass
         elif user["type"] != "User" or not _LOGIN.fullmatch(login):
             continue
         if login in excluded or str(uid) in excluded_ids or was_builder(conn, number, login):
