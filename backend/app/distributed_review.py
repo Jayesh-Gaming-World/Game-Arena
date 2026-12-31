@@ -57,7 +57,7 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.
-OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "security-backend",
+OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "check-pr-conflicts", "security-backend",
                               *(f"gate-fail-fast ({name})" for name in MANDATORY)))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}

@@ -644,7 +644,7 @@ test("no comment is posted outside cancellation events or when no run was cancel
   });
 });
 
-test("comment write permission is limited to the mandatory jobs, the planner and called workflows", () => {
+test("issue write permission is limited to authorized CI and label jobs", () => {
   const defaults = workflow.slice(workflow.indexOf("\npermissions:\n"), workflow.indexOf("\njobs:\n"));
   assert.match(defaults, /^  issues: read$/m);
   assert.match(defaults, /^  pull-requests: read$/m);
@@ -662,7 +662,8 @@ test("comment write permission is limited to the mandatory jobs, the planner and
     const called = readFileSync(new URL(".github/workflows/" + file, root), "utf8");
     assert.match(called.split("\njobs:\n")[0], /^  issues: write$/m, file);
   }
-  assert.equal((workflow.match(/issues: write/g) || []).length, 5);
+  assert.match(job("check-pr-conflicts"), /^    permissions:\n      contents: read\n      pull-requests: read\n      issues: write$/m);
+  assert.equal((workflow.match(/issues: write/g) || []).length, 6);
   assert.doesNotMatch(workflow, /pull-requests: write/);
 });
 

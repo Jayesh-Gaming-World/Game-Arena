@@ -252,13 +252,14 @@ def ci_fixture(binding, *, conclusion="success", selected=None, selected_status=
     return run, jobs
 
 
-@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
+@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "conflict_label_skipped", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
                                       "truncated", "rerun", "wrong_repository", "review_now_failed", "pending"])
 def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scenario):
     binding = review._pr_binding(make_pr(PR, 1), PR)
-    run, jobs = ci_fixture(binding, selected="security-backend" if scenario == "backend_unselected" else "future-path-suite",
+    selected = {"backend_unselected": "security-backend", "conflict_label_skipped": "check-pr-conflicts"}.get(scenario, "future-path-suite")
+    run, jobs = ci_fixture(binding, selected=selected,
                           selected_status={"selected_failure": "failure", "selected_skip": "skipped",
-                                           "backend_unselected": "skipped"}.get(scenario, "success"))
+                                           "backend_unselected": "skipped", "conflict_label_skipped": "skipped"}.get(scenario, "success"))
     if scenario == "mandatory_missing":
         jobs = [job for job in jobs if job["name"] != "security"]
     if scenario == "wrong_head":
@@ -281,7 +282,7 @@ def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scena
         return {"total_count": len(jobs) + (scenario == "truncated"), "jobs": jobs}
 
     monkeypatch.setattr(review, "_github_get", get)
-    if scenario in ("success", "backend_unselected"):
+    if scenario in ("success", "backend_unselected", "conflict_label_skipped"):
         assert review._verified_ci(binding) == 101
     else:
         with pytest.raises(review.DistributedReviewError):

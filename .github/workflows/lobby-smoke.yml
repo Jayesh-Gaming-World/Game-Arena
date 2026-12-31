@@ -878,9 +878,42 @@ jobs:
   # success() would skip this job whenever a need was skipped, so the
   # condition checks for failure and cancellation instead. Title or body edits
   # only re-run enforce-rules, so edited runs send nothing.
+  check-pr-conflicts:
+    name: check-pr-conflicts
+    # Run only after the main CI checks pass. enforce-rules is PR-only.
+    # The script also checks the live main SHA before changing labels.
+    needs: [plan, ci-admission, security, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      needs.plan.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.security.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reconcile conflict labels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/check-pr-conflicts.mjs
+
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog, check-pr-conflicts]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&
