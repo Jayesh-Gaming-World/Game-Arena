@@ -216,10 +216,11 @@ test("missing secrets skip silently and callback errors never fail the job", () 
 // request's whole Lobby startup run passes.
 const green = workflows["lobby-smoke.yml"].jobs["notify-green"];
 
-test("notify-green waits for every other job and runs only for admitted pull requests", () => {
+test("notify-green waits for the PR CI jobs and runs only for ready pull requests", () => {
   const lobby = workflows["lobby-smoke.yml"];
   assert.ok(green, "notify-green job exists");
-  const others = Object.keys(lobby.jobs).filter((id) => id !== "notify-green");
+  const excluded = new Set(["notify-green", "post-merge-owner-labels", "post-merge-test-catalog"]);
+  const others = Object.keys(lobby.jobs).filter((id) => !excluded.has(id));
   assert.deepEqual([...green.needs].sort(), [...others].sort());
   for (const id of ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog"]) {
     assert.ok(green.needs.includes(id), "needs " + id);

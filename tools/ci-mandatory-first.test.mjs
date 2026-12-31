@@ -125,19 +125,21 @@ test("no workflow cancels superseded runs on main", () => {
       continue;
     }
     if (name === "pr-owner-labels.yml") {
-      // The PR owner labeler has its own group, shared with no other
-      // workflow, and never cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
-      assert.equal(doc.concurrency.group, "pr-owner-labels");
-      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      const ownerLabels = doc.jobs["pr-owner-labels"];
+      const mainOwnerLabels = loadYaml(workflow).jobs["post-merge-owner-labels"];
+      assert.equal(ownerLabels.concurrency.group, "pr-owner-labels");
+      assert.equal(ownerLabels.concurrency["cancel-in-progress"], false);
+      assert.deepEqual(mainOwnerLabels.concurrency, ownerLabels.concurrency);
       continue;
     }
     if (name === "test-catalog-post-merge.yml") {
       // Feedback #379: the post-merge catalog job runs one at a time in its own
       // group and never cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
-      assert.equal(doc.concurrency.group, "test-catalog-main");
-      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      const catalog = doc.jobs["regenerate-test-catalog"];
+      assert.equal(catalog.concurrency.group, "test-catalog-main");
+      assert.equal(catalog.concurrency["cancel-in-progress"], false);
       continue;
     }
     const top = text.split(/\njobs:/)[0];

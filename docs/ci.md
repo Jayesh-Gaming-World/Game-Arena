@@ -526,14 +526,16 @@ Maintainer Agent and human contributors.
 almost every merge to `main` changed it and made the other open pull
 requests conflict (feedback #379). Now only the post-merge job owns it.
 
-- **Post-merge job.** `.github/workflows/test-catalog-post-merge.yml` runs on
-  every push to `main` and on manual dispatch. Runs share the concurrency
-  group `test-catalog-main` and never cancel each other. The job checks out
-  the latest `main`, runs the generator and commits
-  `chore: regenerate test catalog [catalog-bot]` only when the file changed.
-  If `main` moves during the push, it fetches `main` again and regenerates
-  from scratch; it never merges. It skips a push whose head is its own
-  catalog commit, or that changed only the catalog, so it never loops.
+- **Post-merge job.** On pushes to `main`, the Actions list shows **GameArena Workflow**
+  for `.github/workflows/lobby-smoke.yml`. That run includes separate owner-label and
+  test-catalog jobs. After the required main checks and production alias pass,
+  the upstream run calls `.github/workflows/test-catalog-post-merge.yml`.
+  It has no separate push or manual trigger. The job checks out the tested SHA,
+  generates and validates the catalog, and saves it as a seven-day artifact.
+  Publication is serialized by `test-catalog-main`. With publishing credentials,
+  the job commits only the verified snapshot when it changed and the tested
+  SHA is still current. If main advances, its own run handles the new revision.
+  Catalog-only pushes do not create another catalog commit.
 - **Pull requests.** Never commit `backend/app/test_suites_catalog.json`.
   `enforce-rules` fails a pull request whose diff changes it, including a
   rename. The `security` check still runs
@@ -553,7 +555,7 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
   secrets `CATALOG_APP_ID` (the App ID) and `CATALOG_APP_PRIVATE_KEY` (an App
   private key), and adds the App as a bypass actor with mode **Always** on
   the ruleset "Rule files need code-owner review". Until the secrets exist,
-  the job ends with a warning and commits nothing, so `main` does not go red.
+  the job saves the artifact and warns that the repository snapshot was not updated.
   If the secrets exist but the App cannot bypass the ruleset, the push is
   rejected and the job fails.
 - **Production.** Vercel deploys only `main`, and the backend reads the

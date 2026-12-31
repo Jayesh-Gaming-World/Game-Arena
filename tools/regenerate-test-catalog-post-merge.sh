@@ -2,7 +2,7 @@
 # Post-merge test catalog regeneration on main (feedback #379).
 #
 # Run by .github/workflows/test-catalog-post-merge.yml after every push to main
-# and on manual dispatch. Pull requests never commit
+# through the main workflow. Pull requests never commit
 # backend/app/test_suites_catalog.json; this job is the only writer.
 #
 # - Checks out the latest origin/main, regenerates the catalog and commits only
@@ -56,9 +56,17 @@ fi
 
 for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
   git fetch --no-tags --quiet "$REMOTE" "$BRANCH"
+  if [ -n "${VERIFIED_SHA:-}" ] && [ "$(git rev-parse "$REMOTE/$BRANCH")" != "$VERIFIED_SHA" ]; then
+    echo "A newer main revision has its own workflow. Skipping outdated publication."
+    exit 0
+  fi
   git checkout --quiet --detach "$REMOTE/$BRANCH"
   echo "Attempt $attempt: regenerating from $BRANCH $(git rev-parse --short HEAD)"
-  node tools/generate-test-catalog.mjs
+  if [ -n "${VERIFIED_SHA:-}" ]; then
+    cp "${VERIFIED_CATALOG:?missing verified catalog}" "$CATALOG"
+  else
+    node tools/generate-test-catalog.mjs
+  fi
   if git diff --quiet -- "$CATALOG" && [ -z "$(git status --porcelain -- "$CATALOG")" ]; then
     echo "$CATALOG is already up to date on $BRANCH."
     exit 0

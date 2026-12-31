@@ -258,13 +258,20 @@ def ci_fixture(binding, *, conclusion="success", selected=None, selected_status=
 
 
 @pytest.mark.parametrize("scenario", ["success", "backend_unselected", "conflict_label_skipped", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
-                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending"])
+                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending", "post_merge_skips", "post_merge_ran"])
 def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scenario):
     binding = review._pr_binding(make_pr(PR, 1), PR)
     selected = {"backend_unselected": "security-backend", "conflict_label_skipped": "check-pr-conflicts"}.get(scenario, "future-path-suite")
     run, jobs = ci_fixture(binding, selected=selected,
                           selected_status={"selected_failure": "failure", "selected_skip": "skipped",
                                            "backend_unselected": "skipped", "conflict_label_skipped": "skipped"}.get(scenario, "success"))
+    if scenario in ("post_merge_skips", "post_merge_ran"):
+        for i, name in enumerate(("post-merge-owner-labels", "post-merge-test-catalog",
+                                  "post-merge-test-catalog / regenerate-test-catalog"), start=900):
+            jobs.append({"id": i, "head_sha": binding["head_sha"], "name": name, "status": "completed",
+                         "conclusion": "skipped"})
+        if scenario == "post_merge_ran":
+            jobs[-1]["conclusion"] = "success"
     if scenario == "mandatory_missing":
         jobs = [job for job in jobs if job["name"] != "security"]
     if scenario == "wrong_head":
@@ -287,7 +294,7 @@ def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scena
         return {"total_count": len(jobs) + (scenario == "truncated"), "jobs": jobs}
 
     monkeypatch.setattr(review, "_github_get", get)
-    if scenario in ("success", "backend_unselected", "conflict_label_skipped"):
+    if scenario in ("success", "backend_unselected", "conflict_label_skipped", "post_merge_skips"):
         assert review._verified_ci(binding) == 101
     else:
         with pytest.raises(review.DistributedReviewError):

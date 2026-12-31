@@ -1,4 +1,5 @@
 name: Lobby startup
+run-name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'GameArena Workflow' || '' }}
 on:
   push:
     branches: [main, backend-test-isolation]
@@ -698,6 +699,52 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_API_RETRY_BUDGET_MINUTES: "8"
         run: node tools/maintainer-approval-label.mjs
+
+  # These jobs previously ran in separate workflows on main. Keep their
+  # failures visible without making them part of the main CI success gate.
+  post-merge-owner-labels:
+    name: post-merge-owner-labels
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    continue-on-error: true
+    concurrency:
+      group: pr-owner-labels
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check out the default branch only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reconcile owner labels and notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/pr-owner-labels.mjs
+
+  post-merge-test-catalog:
+    name: post-merge-test-catalog
+    needs: [plan, ci-admission, security, game-performance, watchdog, production-alias]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      needs.plan.result == 'success' && needs.ci-admission.result == 'success' &&
+      needs.security.result == 'success' && needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' && needs.production-alias.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-catalog-post-merge.yml
+    secrets:
+      CATALOG_APP_ID: ${{ secrets.CATALOG_APP_ID }}
+      CATALOG_APP_PRIVATE_KEY: ${{ secrets.CATALOG_APP_PRIVATE_KEY }}
 
   notify-green:
     name: notify-green
