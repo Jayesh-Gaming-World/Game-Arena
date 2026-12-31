@@ -519,8 +519,8 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
         if prior and prior["active_action"] == jobs.PUSH_REPAIR:
             raise LifecycleError("Reconcile the delegated push before changing fixer.")
         row = _handoff(conn, row, performer, now)
-    elif stage == "validation" and transfer:
-        raise LifecycleError("Validation belongs to the current feedback fixer.")
+    elif stage == "validation" and transfer and role != "maintainer":
+        raise LifecycleError("Only a maintainer may validate another fixer’s work.")
     if stage == "merge" and recovery and (prior["owner_login"], prior["actor"]) != performer[:2]:
         conn.execute("""UPDATE pr_lifecycle_jobs SET owner_login=%s,actor=%s
                         WHERE pr_number=%s AND job_type='pr_merge'""", (login, actor, number))

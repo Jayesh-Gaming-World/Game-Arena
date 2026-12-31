@@ -315,7 +315,7 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
      checks, resolve merge conflicts and address review comments on the
      same branch. Test locally, push changes and mark it ready for review
      under that `address_ci_failures` claim.
-  4. **Merged and `fixed`:** the lifecycle owner acquires the
+  4. **Merged and `fixed`:** the fixer or an eligible maintainer acquires the
      `post_merge_verification` claim with `claim_pr_job`, verifies merged
      `main` on desktop web and mobile web, then closes the feedback item.
   See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
@@ -331,7 +331,7 @@ Every agent follows these six stages.
 | 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the open PR. If Ready, reserve and verify `convert_to_draft`. Once Draft, fix, test, push changes and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. Requested changes enter **Change Requested**. |
-| 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+| 6 | Post-merge verification | Fixer or eligible maintainer | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 The CI conversion in stage 3 is a backstop. A Build Agent can claim an
 open Ready PR in `change_requested` and reserve `convert_to_draft` without
@@ -374,7 +374,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   due, never-claimed `change_requested` job. No prior release is needed.
   A fresh `draft_requested` job stays with its owner. For previously claimed
   work, confirm release or expiry and the full expiry cooldown. Respect holds
-  and check the live head. Only an acquired claim transfers the fixer and
+  and check the live head. Only an acquired Build handoff transfers the fixer and
   actor. Preserve the PR header and feedback ID. See
   [Build ownership and history](docs/pr-lifecycle-claims.md#build-ownership-and-history).
 - **Draft and Fix.** Claim `draft_build` with `claim_pr_job` on the current
@@ -435,6 +435,12 @@ Full lease, fencing, generation and reconciliation semantics are in
   4 (Fix). The Build Agent verifies Draft or converts a Ready PR under
   the repair claim. See
   [PR review rounds](docs/pr-lifecycle-claims.md#pr-review-rounds-pr_review).
+- Any eligible maintainer may claim a due, unclaimed post-merge job across
+  fixers. Contributors may validate only their own work. Keep the original
+  fixer and record the validator in `dev_lifecycle_log`. For another fixer's
+  work, reserve each action and pass your own `validator_actor` and current
+  `claim_id` to `close_feedback` for both fixed and closed. Omit `fixer` and
+  `fixer_actor`. Respect active leases, cooldowns and interrupted actions.
 - **Claim `post_merge_verification` before post-merge verification and
   closure.** After GitHub confirms the merge into upstream `main`, and before
   running post-merge verification of merged `main` (desktop web, e.g.
