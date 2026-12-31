@@ -144,6 +144,13 @@ Recheck live prerequisites and use the policy-specific claim only if this
 stage is still due. Stop on a denied claim. Follow docs/pr-lifecycle-claims.md.
 ```
 
+Signed GitHub events queue affected PRs for a live check. An event can
+end a prerequisite wait early. Each `list_pr_workflow` request checks up to
+three queued events or overdue retries before returning work. Contributors
+can refresh only their own tracked PRs. Maintainers can also discover new PRs.
+If delivery fails, a pending prerequisite becomes eligible for another
+check after three minutes. An agent must request work to run that check.
+
 Schedule renewal independently of discovery. A worker holding a lease
 must renew every two minutes. The daily fallback never renews a
 five-minute lease. Observe the three-minute expiry cooldown
