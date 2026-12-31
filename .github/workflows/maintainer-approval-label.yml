@@ -3,15 +3,13 @@ name: Maintainer approval label
 # Adds or removes the existing needs-maintainer-approval label (feedback #378).
 # Only the default branch is checked out; pull request data comes from the API.
 # GitHub blocks pull_request_target on this public repository. Fork runs are
-# read-only. Pushes to main, the schedule and manual runs use the default
-# branch to label fork pull requests and reconcile all open pull requests.
+# read-only. The schedule and manual runs use the default branch to label
+# fork pull requests and reconcile all open pull requests.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review, unlabeled]
   pull_request_review:
     types: [submitted, dismissed]
-  push:
-    branches: [main]
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
