@@ -15,11 +15,20 @@ Open **Developer → Local Model Gateway** in Game Arena web, or visit
 [the local Developer page](http://127.0.0.1:8765/). Select **Continue with
 ChatGPT** and authorize plan usage. Pick an available model and send a message.
 
-Select **Create gateway key** on the local page to copy the OpenClaw provider
-configuration. Merge its provider entry into your OpenClaw settings and select
-the shown provider and model. Run OpenClaw and the CLI on the same host.
-Generating another key, signing in again, disconnecting or restarting the CLI
-invalidates the previous OpenClaw key.
+In **OpenClaw**, check the eligible models and task aliases you want the
+local gateway key to allow, then select **Save model access**. GPT-6 Luna is
+selected by default when available. Clear all selections and save to block
+key-authenticated inference. Your selection persists across restarts.
+Developer Chat continues to show every available model.
+
+Select **Create gateway key** to copy an OpenClaw provider configuration
+with only the selected models. Merge its provider entry into your OpenClaw
+settings and select one of those models. Run OpenClaw and the CLI on the
+same host. If you change the selection, update your OpenClaw model list
+to match. The gateway applies the saved selection to model discovery and
+new requests over both HTTP and WebSocket. Saving models keeps the current
+key valid. Generating another key, signing in again, disconnecting or
+restarting the CLI invalidates the previous OpenClaw key.
 
 Use `--routes routes.json` to map task names to available model IDs.
 For example, `{"review":"YOUR_AVAILABLE_MODEL_ID"}` exposes the `review`

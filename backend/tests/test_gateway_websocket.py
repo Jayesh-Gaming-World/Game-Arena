@@ -56,6 +56,7 @@ def gateway(monkeypatch, tmp_path):
     with TestClient(app, base_url=ORIGIN) as client:
         csrf = client.get("/local/session").json()["csrf"]
         origin_headers = {"Origin": ORIGIN, "X-Gateway-CSRF": csrf}
+        client.post("/local/openclaw/models", headers=origin_headers, json={"models": ["review"]}).raise_for_status()
         key = client.post("/local/key", headers=origin_headers).json()["key"]
         yield client, key, origin_headers, calls
 
@@ -189,3 +190,26 @@ def test_second_request_during_inflight_turn_is_rejected(gateway, monkeypatch):
     assert error.value.code == 1008
     assert closed.wait(timeout=2)
     assert started == ["First"]
+
+
+def test_saved_selection_applies_to_an_authenticated_open_socket(gateway):
+    client, key, csrf_headers, calls = gateway
+    with client.websocket_connect(SOCKET, headers={"Authorization": f"Bearer {key}"}) as socket:
+        assert socket.receive_json() == {"type": "ready"}
+        socket.send_json(turn("Unselected model", model="test-model"))
+        error, = receive_turn(socket)
+        assert error["error"]["code"] == "http_403"
+        assert calls == []
+
+        selected = client.post("/local/openclaw/models", headers=csrf_headers, json={"models": ["test-model"]})
+        assert selected.raise_for_status().json() == {"models": ["test-model"]}
+        socket.send_json(turn("Old selection"))
+        error, = receive_turn(socket)
+        assert error["error"]["code"] == "http_403"
+        assert calls == []
+
+        socket.send_json(turn("Updated selection", model="test-model"))
+        chunks = receive_turn(socket)
+        assert any(choice["delta"].get("content") == "Local socket reply"
+                   for chunk in chunks for choice in chunk.get("choices", []))
+        assert [call["input"][0]["content"] for call in calls] == ["Updated selection"]

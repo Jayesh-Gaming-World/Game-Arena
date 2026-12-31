@@ -22,8 +22,16 @@
       </section>
       <section aria-labelledby="openclaw-heading">
         <h2 id="openclaw-heading">OpenClaw</h2>
-        <p class="secondary">Connect OpenClaw to the gateway on this computer. Creating a key replaces the previous one.</p>
-        <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
+        <p class="secondary">Choose which models OpenClaw can use. Creating a key replaces the previous one.</p>
+        <fieldset id="openclaw-model-picker" aria-describedby="openclaw-model-status" hidden disabled>
+          <legend>Allowed models</legend>
+          <div id="openclaw-models"></div>
+        </fieldset>
+        <p id="openclaw-model-status" class="secondary" role="status"></p>
+        <div class="openclaw-actions">
+          <button type="button" id="save-openclaw-models" disabled>Save models</button>
+          <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
+        </div>
         <div id="openclaw-config" hidden>
           <label for="config">OpenClaw configuration</label>
           <textarea id="config" readonly rows="7" spellcheck="false"></textarea>

@@ -11,11 +11,12 @@ import time
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import Headers
 
 from app.gateway_auth import GatewayAuth, GatewayAuthError
 from app.gateway_inference import ChatRequest, GatewayInferenceError, list_models, stream_chat
+from app.gateway_openclaw_access import OpenClawModelAccess
 
 ASSETS = Path(__file__).with_name("gateway_web")
 PORT = 8765
@@ -23,6 +24,10 @@ COOKIE = "arena_gateway_session"
 MAX_BYTES = 2_000_000
 WS_AUTH_TIMEOUT = 10
 DONE = "[DONE]"
+
+
+class ModelSelection(BaseModel):
+    models: list[str] = Field(max_length=512)
 
 
 class SocketProtocolError(Exception):
@@ -54,6 +59,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     auth = GatewayAuth(state_path, origin)
+    openclaw_access = OpenClawModelAccess(state_path)
     browser_key, cli_key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     cache = (None, 0.0, [])
     model_lock = asyncio.Lock()
@@ -147,6 +153,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         response = JSONResponse({
             "csrf": browser_key, "connected": bool(account), "account": account,
             "models": [{"id": model} for model in models], "base_url": f"{origin}/v1",
+            "openclaw_models": openclaw_access.available(models),
             "model_error": model_error, "usage": dict(usage),
         })
         response.set_cookie(COOKIE, browser_key, httponly=True, samesite="strict", path="/local")
@@ -175,17 +182,38 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             reset_session()
         return {"connected": False}
 
+    @app.post("/local/openclaw/models")
+    async def select_openclaw_models(request: Request):
+        browser_request(request)
+        raw = await read_body(request, 32_000)
+        try:
+            selection = ModelSelection.model_validate_json(raw).models
+        except ValidationError:
+            raise HTTPException(422, "Send a list of OpenClaw model IDs.") from None
+        if len(selection) != len(set(selection)):
+            raise HTTPException(422, "Select each model only once.")
+        eligible = await available(await auth.access_token())
+        if any(model not in eligible for model in selection):
+            raise HTTPException(422, "OpenClaw selections must be available gateway models.")
+        try:
+            openclaw_access.save(selection)
+        except (OSError, ValueError):
+            raise HTTPException(503, "Could not save the local OpenClaw selection.") from None
+        return {"models": openclaw_access.available(eligible)}
+
     @app.post("/local/key")
     async def key(request: Request):
         nonlocal cli_key
         browser_request(request)
+        eligible = await available(await auth.access_token())
         cli_key = secrets.token_urlsafe(32)
-        return {"key": cli_key}
+        return {"key": cli_key, "models": openclaw_access.available(eligible)}
 
     @app.get("/v1/models")
     async def models(request: Request):
         api_request(request)
-        ids = await available(await auth.access_token())
+        eligible = await available(await auth.access_token())
+        ids = openclaw_access.available(eligible)
         return {"object": "list", "data": [
             {"id": model, "object": "model", "created": 0, "owned_by": "game-arena"} for model in ids
         ]}
@@ -196,7 +224,9 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         except ValidationError:
             raise HTTPException(422, "Invalid Chat Completions request.") from None
 
-    async def prepare_chat(body: ChatRequest):
+    async def prepare_chat(body: ChatRequest, *, client_key: bool = False):
+        if client_key and body.model not in openclaw_access.selected():
+            raise HTTPException(403, "This model is not enabled in the OpenClaw section.")
         if not body.stream:
             raise HTTPException(400, "This gateway requires stream=true.")
         token = await auth.access_token()
@@ -218,13 +248,16 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
 
         return frames()
 
-    async def chat(request: Request):
+    async def read_body(request: Request, limit: int = MAX_BYTES) -> bytes:
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > MAX_BYTES:
+            if len(raw) + len(chunk) > limit:
                 raise HTTPException(413, "Request body is too large.")
             raw.extend(chunk)
-        frames = await prepare_chat(chat_body(bytes(raw)))
+        return bytes(raw)
+
+    async def chat(request: Request, *, client_key: bool = False):
+        frames = await prepare_chat(chat_body(await read_body(request)), client_key=client_key)
         return StreamingResponse(frames, media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @app.post("/local/chat")
@@ -235,11 +268,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     @app.post("/v1/chat/completions")
     async def openclaw_chat(request: Request):
         api_request(request)
-        return await chat(request)
+        return await chat(request, client_key=True)
 
     async def socket_reply(socket: WebSocket, payload: str):
         try:
-            frames = await prepare_chat(chat_body(payload))
+            frames = await prepare_chat(chat_body(payload), client_key=True)
             try:
                 async for frame in frames:
                     # The inference adapter emits one complete SSE data frame at a time.

@@ -4,6 +4,10 @@ const byId = (id) => document.getElementById(id);
 const connect = byId("connect");
 const disconnect = byId("disconnect");
 const createKey = byId("create-key");
+const openClawPicker = byId("openclaw-model-picker");
+const openClawModels = byId("openclaw-models");
+const openClawStatus = byId("openclaw-model-status");
+const saveOpenClawModels = byId("save-openclaw-models");
 const model = byId("model");
 const prompt = byId("prompt");
 const send = byId("send");
@@ -18,16 +22,36 @@ const config = byId("config");
 let session;
 let pending;
 let settingsBusy = false;
+let openClawKey = "";
+let savedOpenClawModels = [];
 const messages = [];
+
+function selectedOpenClawModels() {
+  return Array.from(openClawModels.querySelectorAll("input:checked"), input => input.value);
+}
+
+function hasOpenClawChanges() {
+  const selected = selectedOpenClawModels();
+  return selected.length !== savedOpenClawModels.length || selected.some(id => !savedOpenClawModels.includes(id));
+}
 
 function refreshControls() {
   const connected = session?.connected === true;
   const ready = connected && model.options.length > 0;
+  const openClawChanged = hasOpenClawChanges();
   connect.hidden = connected;
   connect.disabled = !session || settingsBusy;
   disconnect.hidden = !connected;
   disconnect.disabled = settingsBusy || Boolean(pending);
-  createKey.disabled = !ready || settingsBusy;
+  openClawPicker.hidden = !ready;
+  openClawPicker.disabled = !ready || settingsBusy;
+  saveOpenClawModels.disabled = !ready || settingsBusy || !openClawChanged;
+  createKey.disabled = !ready || settingsBusy || openClawChanged || !savedOpenClawModels.length;
+  openClawStatus.textContent = ready
+    ? (openClawChanged ? "Save your changes to update OpenClaw access."
+      : savedOpenClawModels.length === 1 ? "1 model allowed."
+      : `${savedOpenClawModels.length} models allowed.`)
+    : "";
   model.disabled = !ready || Boolean(pending);
   prompt.disabled = !ready || Boolean(pending);
   send.disabled = !ready || Boolean(pending);
@@ -60,13 +84,16 @@ function showSession(next) {
       if (typeof item?.id === "string" && item.id) model.add(new Option(item.id, item.id));
     }
   }
+  const available = Array.from(model.options, option => option.value);
+  savedOpenClawModels = Array.isArray(next.openclaw_models) ? next.openclaw_models.filter(id => available.includes(id)) : [];
+  renderOpenClawModels(available);
   emptyChat.textContent = next.connected
     ? (model.options.length ? "Send a prompt to start the conversation." : "No models available for this ChatGPT connection.")
     : "Connect your ChatGPT account to start a conversation.";
   if (!next.connected || !model.options.length) {
-    config.value = "";
-    byId("openclaw-config").hidden = true;
+    openClawKey = "";
   }
+  showOpenClawConfig();
   refreshControls();
 }
 
@@ -136,12 +163,23 @@ disconnect.addEventListener("click", () => runSettings(async () => {
   await loadSession();
 }));
 
-function openClawConfig(key) {
+function renderOpenClawModels(models) {
+  openClawModels.replaceChildren(...models.map(id => {
+    const row = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = id;
+    input.checked = savedOpenClawModels.includes(id);
+    row.append(input, id);
+    return row;
+  }));
+}
+
+function openClawConfig(key, models) {
   if (typeof key !== "string" || !key) throw new Error("The gateway did not return a key.");
   const base = new URL(session.base_url ?? "/v1", window.location.origin);
   if (base.origin !== window.location.origin) throw new Error("Unexpected gateway address.");
   const baseUrl = base.href.replace(/\/+$/, "");
-  const modelId = model.value;
   return JSON.stringify({
     models: {
       mode: "merge",
@@ -150,17 +188,40 @@ function openClawConfig(key) {
           baseUrl,
           apiKey: key,
           api: "openai-completions",
-          models: [{ id: modelId, name: modelId, input: ["text"] }]
+          models: models.map(id => ({ id, name: id, input: ["text"] }))
         }
       }
     }
   }, null, 2);
 }
 
+function showOpenClawConfig() {
+  const show = Boolean(openClawKey && savedOpenClawModels.length);
+  config.value = show ? openClawConfig(openClawKey, savedOpenClawModels) : "";
+  byId("openclaw-config").hidden = !show;
+}
+
+function updateSavedOpenClawModels(models) {
+  if (!Array.isArray(models) || models.some(id => typeof id !== "string")) {
+    throw new Error("The gateway did not return the allowed model list.");
+  }
+  savedOpenClawModels = models;
+  renderOpenClawModels(Array.from(model.options, option => option.value));
+  showOpenClawConfig();
+}
+
+openClawModels.addEventListener("change", refreshControls);
+
+saveOpenClawModels.addEventListener("click", () => runSettings(async () => {
+  const { models } = await readJson(await post("/local/openclaw/models", { models: selectedOpenClawModels() }));
+  updateSavedOpenClawModels(models);
+}));
+
 createKey.addEventListener("click", () => runSettings(async () => {
-  const { key } = await readJson(await post("/local/key"));
-  config.value = openClawConfig(key);
-  byId("openclaw-config").hidden = false;
+  const { key, models } = await readJson(await post("/local/key"));
+  if (typeof key !== "string" || !key) throw new Error("The gateway did not return a key.");
+  openClawKey = key;
+  updateSavedOpenClawModels(models);
 }));
 
 byId("copy-config").addEventListener("click", async () => {

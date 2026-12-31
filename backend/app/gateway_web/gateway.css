@@ -42,6 +42,18 @@ button, select, textarea { min-height: 2.75rem; }
 .settings { align-self: start; }
 .settings section { display: grid; gap: 0.55rem; }
 .settings section + section { border-top: 1px solid #415061; margin-top: 1rem; padding-top: 1rem; }
+#openclaw-model-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0.25rem 0.55rem 0.4rem;
+  border: 1px solid #415061;
+  border-radius: 0.4rem;
+}
+#openclaw-model-picker legend { padding-inline: 0.25rem; font-size: 0.9rem; font-weight: 650; }
+#openclaw-models label { display: flex; align-items: center; gap: 0.55rem; min-height: 2rem; overflow-wrap: anywhere; }
+#openclaw-models input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: #f9cd70; }
+#openclaw-model-status:empty { display: none; }
+.openclaw-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 #openclaw-config { display: grid; gap: 0.55rem; margin-top: 0.5rem; }
 .secondary { color: #bac8d6; font-size: 0.9rem; }
 #settings-error, #chat-status { font-size: 0.9rem; }
