@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
 
-export const LABEL = "conflict-with-main";
+export const LABEL = "conflict:main";
+export const LEGACY_LABEL = "conflict-with-main";
+export const SCAN_LIMIT = 250;
 export const COLOR = "D73A4A";
 const RETRIES = [2000, 4000, 8000, 8000];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -10,7 +12,7 @@ export function labelAction(pr) {
   if (pr.state !== "OPEN" || pr.baseRefName !== "main") return "skip";
   const present = pr.labels?.nodes?.some((label) => label.name === LABEL);
   if (pr.mergeable === "CONFLICTING") return present ? "none" : "add";
-  if (pr.mergeable === "MERGEABLE") return present ? "remove" : "none";
+  if (pr.mergeable === "MERGEABLE") return present || pr.labels?.nodes?.some(label => label.name === LEGACY_LABEL) ? "remove" : "none";
   return "unknown";
 }
 
@@ -45,14 +47,14 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
   }
   return {
     async mainSha() { return (await request("GET", `${root}/commits/main`)).sha; },
-    async listPage(cursor) {
-      const data = await graphql(`query($owner:String!, $repo:String!, $cursor:String) {
+    async listPage(cursor, limit = 100) {
+      const data = await graphql(`query($owner:String!, $repo:String!, $cursor:String, $limit:Int!) {
         repository(owner:$owner, name:$repo) {
-          pullRequests(states:OPEN, baseRefName:"main", first:100, after:$cursor) {
+          pullRequests(states:OPEN, baseRefName:"main", first:$limit, after:$cursor) {
             pageInfo { hasNextPage endCursor } nodes { ${fields} }
           }
         }
-      }`, { owner, repo, cursor });
+      }`, { owner, repo, cursor, limit });
       return data.repository.pullRequests;
     },
     async getPr(number) {
@@ -71,7 +73,7 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
     },
     async ensureLabel() {
       let label;
-      try { label = await request("GET", `${root}/labels/${LABEL}`); }
+      try { label = await request("GET", `${root}/labels/${encodeURIComponent(LABEL)}`); }
       catch (err) {
         if (err.status !== 404) throw err;
         try {
@@ -79,14 +81,14 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
           return;
         } catch (createError) {
           if (createError.status !== 422) throw createError;
-          label = await request("GET", `${root}/labels/${LABEL}`);
+          label = await request("GET", `${root}/labels/${encodeURIComponent(LABEL)}`);
         }
       }
-      if (label.color?.toUpperCase() !== COLOR) await request("PATCH", `${root}/labels/${LABEL}`, { color: COLOR });
+      if (label.color?.toUpperCase() !== COLOR) await request("PATCH", `${root}/labels/${encodeURIComponent(LABEL)}`, { color: COLOR });
     },
     async add(number) { await request("POST", `${root}/issues/${number}/labels`, { labels: [LABEL] }); },
-    async remove(number) {
-      try { await request("DELETE", `${root}/issues/${number}/labels/${LABEL}`); }
+    async remove(number, label = LABEL) {
+      try { await request("DELETE", `${root}/issues/${number}/labels/${encodeURIComponent(label)}`); }
       catch (err) { if (err.status !== 404) throw err; }
     },
   };
@@ -105,10 +107,12 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
   log(`Scanning open PRs targeting main at ${expectedSha}`);
   let cursor = null;
   let labelReady = false;
+  let scanned = 0;
   do {
     if (!await current()) return result;
-    const page = await client.listPage(cursor);
-    for (const listed of page.nodes) {
+    const page = await client.listPage(cursor, Math.min(100, SCAN_LIMIT - scanned));
+    for (const listed of page.nodes.slice(0, SCAN_LIMIT - scanned)) {
+      scanned++;
       let pr = listed;
       let action = labelAction(pr);
       for (const delay of delays) {
@@ -132,10 +136,22 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
         await client.add(listed.number);
         result.added++;
       } else if (action === "remove") {
-        await client.remove(listed.number);
+        for (const label of [LABEL, LEGACY_LABEL]) {
+          if (pr.labels?.nodes?.some(item => item.name === label)) await client.remove(listed.number, label);
+        }
         result.removed++;
       } else if (action === "unknown") result.unknown++;
       else result.unchanged++;
+      // Keep the legacy label until the replacement has been applied.
+      if ((action === "add" || action === "none") && pr?.mergeable === "CONFLICTING" &&
+          pr.labels?.nodes?.some(item => item.name === LEGACY_LABEL)) {
+        const latest = await client.getPr(listed.number);
+        if (latest?.state === "OPEN" && latest.baseRefName === "main" &&
+            latest.mergeable === "CONFLICTING" && latest.headRefOid === pr.headRefOid &&
+            latest.labels?.nodes?.some(item => item.name === LABEL) && await current()) {
+          await client.remove(listed.number, LEGACY_LABEL);
+        }
+      }
       if ((action === "add" || action === "none") && pr?.mergeable === "CONFLICTING" && pr.isDraft === false) {
         const latest = await client.getPr(listed.number);
         if (latest?.state === "OPEN" && latest.baseRefName === "main" &&
@@ -148,7 +164,7 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
       }
       log(`#${listed.number}: ${action}`);
     }
-    cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+    cursor = scanned < SCAN_LIMIT && page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   } while (cursor);
   log(`Conflict label scan: ${JSON.stringify(result)}`);
   return result;

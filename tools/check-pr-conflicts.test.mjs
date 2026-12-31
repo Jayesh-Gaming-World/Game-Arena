@@ -158,3 +158,37 @@ test("draft mutation must be confirmed by GitHub", async () => {
   }) });
   await assert.rejects(client.convertToDraft("id-1"), /confirm draft/);
 });
+
+test("migrates legacy labels only after the replacement is present", async () => {
+  const { LEGACY_LABEL } = await import("./check-pr-conflicts.mjs");
+  const legacy = pr(1, "CONFLICTING", false, { labels: { nodes: [{ name: LEGACY_LABEL }] } });
+  const updated = pr(1, "CONFLICTING", true, { labels: { nodes: [{ name: LEGACY_LABEL }, { name: LABEL }] } });
+  let reads = 0;
+  const { client, calls } = fixture([[legacy]], {
+    async getPr() { return ++reads === 1 ? legacy : updated; },
+    async remove(n, label) { calls.push(["remove", n, label]); },
+  });
+  await run(client);
+  assert.deepEqual(calls, ["ensure", ["add", 1], ["remove", 1, LEGACY_LABEL], ["draft", "id-1"]]);
+});
+
+test("removes both labels from resolved conflicts", async () => {
+  const { LEGACY_LABEL } = await import("./check-pr-conflicts.mjs");
+  const resolved = pr(1, "MERGEABLE", true, { labels: { nodes: [{ name: LEGACY_LABEL }, { name: LABEL }] } });
+  const { client, calls } = fixture([[resolved]], {
+    async remove(n, label) { calls.push(["remove", n, label]); },
+  });
+  await run(client);
+  assert.deepEqual(calls, [["remove", 1, LABEL], ["remove", 1, LEGACY_LABEL]]);
+});
+
+test("scans no more than 250 open PRs", async () => {
+  const pages = [0, 100, 200].map(start => Array.from({ length: 100 }, (_, i) => pr(start + i + 1, "MERGEABLE")));
+  const { client } = fixture(pages);
+  const limits = [];
+  const list = client.listPage;
+  client.listPage = async (cursor, limit) => { limits.push(limit); return list(cursor); };
+  const result = await run(client);
+  assert.deepEqual(limits, [100, 100, 50]);
+  assert.equal(result.unchanged, 250);
+});
