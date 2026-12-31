@@ -76,12 +76,7 @@ test("enforce-rules runs the checker and approver config from the base commit", 
   assert.match(job, /outputs:\n      approval_pending: \$\{\{ steps\.rules\.outputs\.approval_pending \}\}/);
 });
 
-test("a missing maintainer approval fails enforce-rules without fail-fast cancellation", () => {
-  const start = workflow.indexOf("\n  gate-fail-fast-enforce-rules:\n");
-  const job = workflow.slice(start, start + 600);
-  assert.match(job, /if: failure\(\) && needs\.enforce-rules\.outputs\.approval_pending != 'true'/);
-  for (const name of ["security", "game-performance", "watchdog"]) {
-    const s = workflow.indexOf("\n  gate-fail-fast-" + name + ":\n");
-    assert.doesNotMatch(workflow.slice(s, s + 300), /approval_pending/, name);
-  }
+test("missing approval leaves the other checks running", () => {
+  assert.doesNotMatch(workflow, /gate-fail-fast-/);
+  assert.doesNotMatch(workflow, /cancel-pr-run-on-mandatory-failure/);
 });

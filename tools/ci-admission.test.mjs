@@ -239,7 +239,7 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
   }
 
   // Every Lobby startup job is one of the kept checks (feedback #371).
-  const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
+  const watchers = [];
   assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "security-backend", "security-node", "security", "ci-admission", "production-alias", ...watchers, "notify-green", "check-pr-conflicts", "contributor-approval-label"].sort());
   assert.ok(initialRoots.length <= 5);
   assert.deepEqual(Object.keys(browsers.jobs), ["resolve-ref", "plan", "browser-build", "lobby", "browser", "multiplayer", "preview", "notify-browser-failure"]);

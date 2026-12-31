@@ -87,5 +87,5 @@ test('security aggregate is fail closed and parallel stage respects original run
     assert.deepEqual(jobs[name].needs,['security-prepare','ci-admission','game-performance','watchdog']);
     assert.ok(jobs[name].steps.some(s => s.uses === 'actions/download-artifact@v4' && s.with.name === 'arena-web-${{ github.sha }}-${{ github.run_attempt }}'));
   }
-  assert.equal(jobs['gate-fail-fast-security'].needs, 'security');
+  assert.equal(jobs['gate-fail-fast-security'], undefined);
 });

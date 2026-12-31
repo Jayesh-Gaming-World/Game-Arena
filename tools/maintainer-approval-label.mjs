@@ -79,6 +79,8 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
   }
   return {
     getPull: (n) => call("GET", "pulls/" + n),
+    readInstruction: async (path, ref) => decodeInstructionContent(await call("GET",
+      "contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=" + ref)),
     listOpen: () => pages("pulls?state=open"),
     listFiles: (n) => pages("pulls/" + n + "/files"),
     listReviews: (n) => pages("pulls/" + n + "/reviews"),
@@ -121,7 +123,7 @@ export async function syncLabel(n, { client, resolveApprovers, isMaintainer = as
       if (!maintainer) {
         try {
           const reviews = await client.listReviews(n);
-          const trustedApprovers = await resolveApprovers(reviews);
+          const trustedApprovers = await resolveApprovers(reviews, owner.valid ? owner.login : "");
           needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
         } catch (err) {
           // An unknown review state keeps a contributor's label.
@@ -185,7 +187,7 @@ async function main() {
       await syncLabel(pr.number, {
         client, assertMainCurrent: current,
         isMaintainer: login => isTrustedApprover(login, config, ctx, deps),
-        resolveApprovers: reviews => resolveTrustedApprovers(reviews, config, ctx, deps),
+        resolveApprovers: (reviews, owner) => resolveTrustedApprovers(reviews, config, ctx, deps, owner),
       });
     } catch (err) {
       failed++;
