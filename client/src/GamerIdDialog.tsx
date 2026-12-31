@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { isApiError } from "./api";
 import { checkGamerId, loadGamerIdSuggestions, saveGamerId, type PlayerProfile } from "./auth";
-import { changesLabel, gamerIdFormatProblem, limitFromError, GAMER_ID_MAX } from "./gamerId";
+import { changesLabel, gamerIdFormatProblem, limitFromError, saveFailure, GAMER_ID_MAX, GAMER_ID_TAKEN } from "./gamerId";
 import { PanelClose } from "./PanelHeader";
 
 // "retry" is a temporary save failure: the ID already passed its check, so it can be sent again.
@@ -10,7 +10,6 @@ type Status = { tone: "idle" | "checking" | "ok" | "bad" | "error" | "retry"; me
 
 const IDLE: Status = { tone: "idle", message: "3–20 letters or numbers. _ and - can go between them." };
 const AVAILABLE: Status = { tone: "ok", message: "✓ Available" };
-const TAKEN = "Already taken — try another or generate a random one";
 
 /** Picks the first Gamer ID after sign-in, or changes it later from the lobby. */
 export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose, onSignOut }: {
@@ -76,7 +75,7 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
         .then(result => {
           if (mine !== revision.current) return;
           setStatus(result.available ? AVAILABLE
-            : { tone: "bad", message: result.valid ? TAKEN : result.reason });
+            : { tone: "bad", message: result.valid ? GAMER_ID_TAKEN : result.reason });
         })
         .catch(() => {
           if (mine === revision.current) setStatus({ tone: "error", message: "Could not check that ID. Edit it to try again." });
@@ -114,13 +113,10 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
         setRemaining(limit.remaining);
         setNextAt(limit.nextAt);
         setStatus(IDLE);
-      } else if (isApiError(error) && error.status === 409) {
-        setStatus({ tone: "bad", message: TAKEN });
-        await refreshSuggestions();
-      } else if (isApiError(error) && error.status === 422) {
-        setStatus({ tone: "bad", message: error.detail });
       } else {
-        setStatus({ tone: "retry", message: "Could not save. Try again." });
+        const known = isApiError(error) ? error : null;
+        setStatus(saveFailure(known?.status ?? null, known?.detail));
+        if (known?.status === 409) await refreshSuggestions();
       }
     } finally {
       setSaving(false);
