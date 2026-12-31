@@ -128,11 +128,17 @@ until the real PR merges and feedback closes.
 
 ## Workflow queue reconciliation
 
-On each relevant event, refresh the affected PR with `sync_pr_workflow`.
-The three-minute Vercel cron calls `/api/internal/reconcile-pr-workflow`
-using the existing `CRON_SECRET`. It reconciles up to eight PRs per run,
-including missed deliveries from the cached inventory. It never performs
-GitHub writes. Configure a read-only `GITHUB_TOKEN` for upstream metadata,
+Signed GitHub events queue affected PRs for a live check. An event can
+end a prerequisite wait early. Each `list_pr_workflow` request checks up to
+three queued events or overdue retries before returning work. Contributors
+can refresh only their own tracked PRs. Maintainers can also discover new PRs.
+If delivery fails, a pending prerequisite becomes eligible for another
+check after three minutes. An agent must request work to run that check.
+
+Once daily, Vercel calls `/api/internal/reconcile-pr-workflow` with
+`CRON_SECRET` (scheduled for 05:17 UTC). This fallback checks up to eight
+PRs, including missed transitions and new PRs from the cached inventory.
+It never writes to GitHub. Configure a read-only `GITHUB_TOKEN` for upstream metadata,
 Actions, reviews and branch permission checks. Missing evidence cannot
 authorize an action. Configure the following instruction for each
 assigned stage. Use the actual MCP actor and a stage such as `review`.
@@ -145,8 +151,8 @@ stage is still due. Stop on a denied claim. Follow docs/pr-lifecycle-claims.md.
 ```
 
 Schedule renewal independently of discovery. A worker holding a lease
-must renew every two minutes. The three-minute callback cannot keep a
-five-minute lease alive reliably. Observe the three-minute expiry cooldown
+must renew every two minutes. Discovery and the daily fallback never
+renew a five-minute lease. Observe the three-minute expiry cooldown
 even when an event wakes the worker. The hook never grants a claim or
 authorizes a GitHub mutation.
 
