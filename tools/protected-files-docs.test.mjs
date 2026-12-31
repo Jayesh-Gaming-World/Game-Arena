@@ -35,7 +35,7 @@ const CONTRACT = [
   ["verified maintainer exemption is scoped", /Verified maintainer authors can change ordinary code and workflows without separate human approval/],
   ["agent instructions require recognized safe edits", /Only checker-recognized safe edits to agent instructions qualify for the routine exemption/],
   ["standard merge remains independent", /only CI may merge and it cannot merge its own PR/],
-  ["owner release requires a reservation and an approved head", /verified owner with a live `reserve_maintainer_merge` reservation may merge their own approved head/],
+  ["maintainer PRs require independent review", /Every PR requires independent review, including maintainer PRs/],
   ["enforce-rules retained as secondary enforcement", /existing `enforce-rules` CI check is retained as a secondary enforcement mechanism/],
 ];
 

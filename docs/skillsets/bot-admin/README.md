@@ -58,7 +58,7 @@ These are interchangeable and composable:
 - **Feedback first.** No Game Arena work starts without a feedback item.
 - **Draft first.** Every pull request is opened as a draft. Once the work is
   finished, tested locally and pushed, the author marks it ready for review,
-  with no claim and without waiting for CI. CI Agent runs CI only for ready pull
+  under `draft_build` without waiting for CI. CI Agent runs CI only for ready pull
   requests. All four mandatory checks and every selected path-scoped check
   must pass on the latest head before review and merge.
 - **No reruns.** Never rerun failed checks, including test failures, flakes
