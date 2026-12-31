@@ -37,7 +37,7 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
     const data = await res.text();
     return data ? JSON.parse(data) : null;
   }
-  const fields = "number state baseRefName headRefOid mergeable labels(first: 100) { nodes { name } }";
+  const fields = "id number state isDraft baseRefName headRefOid mergeable labels(first: 100) { nodes { name } }";
   async function graphql(query, variables) {
     const result = await request("POST", "/graphql", { query, variables });
     if (result.errors?.length || !result.data) throw new Error("GitHub GraphQL request failed");
@@ -60,6 +60,14 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
         repository(owner:$owner, name:$repo) { pullRequest(number:$number) { ${fields} } }
       }`, { owner, repo, number });
       return data.repository.pullRequest;
+    },
+    async convertToDraft(id) {
+      if (!id) throw new Error("PR node ID required");
+      const data = await graphql(`mutation($id:ID!) {
+        convertPullRequestToDraft(input:{pullRequestId:$id}) { pullRequest { id isDraft } }
+      }`, { id });
+      if (data.convertPullRequestToDraft?.pullRequest?.isDraft !== true)
+        throw new Error("GitHub did not confirm draft conversion");
     },
     async ensureLabel() {
       let label;
@@ -86,7 +94,7 @@ export function createClient({ repository, token, fetchImpl = fetch }) {
 
 export async function reconcile({ client, expectedSha, wait = sleep, delays = RETRIES, log = console.log }) {
   if (!expectedSha) throw new Error("Expected main SHA required");
-  const result = { sha: expectedSha, added: 0, removed: 0, unchanged: 0, unknown: 0, stale: false };
+  const result = { sha: expectedSha, added: 0, removed: 0, drafted: 0, unchanged: 0, unknown: 0, stale: false };
   async function current() {
     if (await client.mainSha() === expectedSha) return true;
     result.stale = true;
@@ -109,12 +117,13 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
         pr = await client.getPr(listed.number);
         action = pr ? labelAction(pr) : "skip";
       }
-      // Re-read before changing a label because the head or base may have changed.
-      if (action === "add" || action === "remove") {
+      // A labeled conflict still needs drafting if it is ready. Re-read
+      // before any change because the PR head, base or state may have moved.
+      if (action === "add" || action === "remove" || (pr?.mergeable === "CONFLICTING" && pr.isDraft === false)) {
         pr = await client.getPr(listed.number);
         action = pr ? labelAction(pr) : "skip";
       }
-      if (action === "add" || action === "remove") {
+      if (action === "add" || action === "remove" || (pr?.mergeable === "CONFLICTING" && pr.isDraft === false && action === "none")) {
         if (!await current()) return result;
       }
       if (action === "add") {
@@ -127,6 +136,16 @@ export async function reconcile({ client, expectedSha, wait = sleep, delays = RE
         result.removed++;
       } else if (action === "unknown") result.unknown++;
       else result.unchanged++;
+      if ((action === "add" || action === "none") && pr?.mergeable === "CONFLICTING" && pr.isDraft === false) {
+        const latest = await client.getPr(listed.number);
+        if (latest?.state === "OPEN" && latest.baseRefName === "main" &&
+            latest.mergeable === "CONFLICTING" && latest.isDraft === false &&
+            latest.headRefOid === pr.headRefOid && await current()) {
+          await client.convertToDraft(latest.id);
+          result.drafted++;
+          log(`#${listed.number}: converted to draft`);
+        }
+      }
       log(`#${listed.number}: ${action}`);
     }
     cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
