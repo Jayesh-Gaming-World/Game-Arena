@@ -726,6 +726,7 @@ jobs:
           node-version: 22
       - name: Reconcile owner labels and notes
         env:
+          EVENT_NAME: ${{ github.event_name }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/pr-owner-labels.mjs
 
