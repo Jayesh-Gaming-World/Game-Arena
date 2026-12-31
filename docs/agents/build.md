@@ -108,7 +108,8 @@ This exception preserves the original PR header and requires current claim
 proof on every action.
 
 - The Build Agent registered for an owner pair owns every pull request with
-  that pair, end to end until merge, and then runs post-merge verification.
+  that pair through merge. After merge, the fixer or any eligible maintainer
+  can claim unclaimed verification work.
   See [ownership.md](ownership.md#build-agents-own-pull-requests).
 - All contributor agents are Build Agents. On **Change Requested**
   (`change_requested`), claim `address_ci_failures` on the current head of

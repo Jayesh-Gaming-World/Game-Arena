@@ -141,6 +141,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   });
   assert.deepEqual(tables[1], tables[0], "CONTRIBUTING.md table must match AGENTS.md");
   assert.deepEqual(tables[2], tables[0], "docs/pr-lifecycle-claims.md table must match AGENTS.md");
+  for (const doc of docs) assert.match(read(doc), /`validator_actor` and current\s+`claim_id`/);
   const rows = tables[0];
   assert.match(rows[0], /^\| 1 \| Build \| Build Agent \(Maintainer or Contributor\) \(`Lifecycle-Owner`\) \| `draft_build` \|/);
   assert.match(rows[0], /mark ready without waiting for CI.*`review_requested`/);
@@ -148,7 +149,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) moves every open PR that conflicts with `main` to draft, whatever state it is in\. CI Agent cancels its runs and converts it to draft\. CI Agent posts one `ci-conflict` note per head\. Once the PR is a draft, the owner's Build Agent merges `main` \(never rebases\), resolves the conflicts and marks the PR ready again\. \|$/);
   assert.match(rows[3], /^\| 4 \| Fix \| Build Agent \(Maintainer or Contributor\) \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
   assert.match(rows[4], /^\| 5 \| Review and merge \| Code Review Agent \(Maintainer\) reviews, CI Agent \(Maintainer\) merges \|.*`claim_pr_job` with `job_type: "pr_review"`/);
-  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Build Agent \(Contributor\) \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
+  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Fixer or eligible maintainer \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
 
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
