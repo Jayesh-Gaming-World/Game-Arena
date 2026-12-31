@@ -227,10 +227,11 @@ export function workflowActionLabel(value: string | null) {
 }
 
 const JOB_LABELS: Record<string, string> = {
+  draft_build: "Draft build", pr_merge: "Merge PR",
   address_ci_failures: "Address CI failures", ready_for_review: "Address CI failures", pr_review: "PR review", post_merge_verification: "Post-merge check",
 };
 
-const JOB_ORDER: Record<string, number> = { address_ci_failures: 0, ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
+const JOB_ORDER: Record<string, number> = { draft_build: -1, address_ci_failures: 0, ready_for_review: 0, pr_review: 1, pr_merge: 2, post_merge_verification: 3 };
 
 export function workflowJobLabel(jobType: string) {
   return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);
@@ -584,7 +585,7 @@ export const AGENT_ACTION_LABELS: Record<AgentActionState, string> = {
   done: "No action needed",
 };
 
-export const NEEDS_MAINTAINER_APPROVAL_LABEL = "needs-maintainer-approval";
+export const NEEDS_MAINTAINER_APPROVAL_LABEL = "approval:contributor";
 
 export interface AgentAction {
   state: AgentActionState;
@@ -604,7 +605,7 @@ function agentAction(state: AgentActionState, reason: string): AgentAction {
 /** Exactly one Agent Action state per row. Earlier rules win:
  * 1. No action needed: the feedback is closed, or its PR was closed without merging.
  * 2. Blocked: an open PR has failed checks on its head, or GitHub reports a conflict (only when known).
- * 3. Waiting for Maintainer: an open PR carries needs-maintainer-approval.
+ * 3. Waiting for Maintainer: an open PR carries approval:contributor.
  * 4. Waiting for CI: checks on the head are queued or running.
  * 5. Agent Working: an agent holds a live lifecycle claim, or the author is implementing or verifying before a draft exists.
  * 6. Waiting for Agent: work remains but no agent holds it (draft to finish or fix, review, merge, post-merge check, expired claim).
@@ -619,7 +620,7 @@ export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAc
     if (row.conflict === true) return agentAction("blocked", "PR conflicts with main");
     const failed = count(row.failed_checks);
     if (failed > 0) return agentAction("blocked", `${failed} failed ${failed === 1 ? "check" : "checks"}`);
-    if (hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) return agentAction("waiting_for_maintainer", "Rule-file change needs a maintainer's approval");
+    if (hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) return agentAction("waiting_for_maintainer", "Contributor change to sensitive files needs a maintainer's approval");
     const running = count(row.running_checks);
     const queued = count(row.queued_checks);
     if (running > 0 || queued > 0) {

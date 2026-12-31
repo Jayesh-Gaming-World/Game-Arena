@@ -55,14 +55,14 @@ test("waiting for CI: checks queued or running, or a ready PR not yet admitted",
 });
 
 test("waiting for maintainer: needs-maintainer-approval on an open PR", () => {
-  assert.equal(state(pr({ labels: ["ci:admitted", "needs-maintainer-approval"] })), "waiting_for_maintainer");
-  assert.equal(state(pr({ labels: ["Needs-Maintainer-Approval"], running_checks: 3 })), "waiting_for_maintainer");
+  assert.equal(state(pr({ labels: ["ci:admitted", "approval:contributor"] })), "waiting_for_maintainer");
+  assert.equal(state(pr({ labels: ["APPROVAL:CONTRIBUTOR"], running_checks: 3 })), "waiting_for_maintainer");
 });
 
 test("blocked: failed checks or a known conflict, ahead of every waiting state", () => {
   assert.equal(state(pr({ failed_checks: 1 })), "blocked");
   assert.equal(state(pr({ stage: "pr_draft", pr_state: "draft", conflict: true })), "blocked");
-  assert.equal(state(pr({ failed_checks: 2, labels: ["needs-maintainer-approval"], running_checks: 1 })), "blocked");
+  assert.equal(state(pr({ failed_checks: 2, labels: ["approval:contributor"], running_checks: 1 })), "blocked");
   assert.equal(state(pr({ conflict: false })), "waiting_for_agent");
 });
 
@@ -75,7 +75,7 @@ test("no action needed: closed feedback, closed PR, merged and verified", () => 
 
 test("every row gets exactly one known state", () => {
   const rows = [pr(), pr({ failed_checks: 1 }), pr({ feedback_status: "closed" }), pr({ running_checks: 1 }),
-    pr({ labels: ["needs-maintainer-approval"] }), pr({ pr_state: "draft", stage: "pr_draft" })];
+    pr({ labels: ["approval:contributor"] }), pr({ pr_state: "draft", stage: "pr_draft" })];
   for (const row of rows) {
     const action = deriveAgentAction(row, now);
     assert.ok(Object.hasOwn(AGENT_ACTION_LABELS, action.state));
@@ -107,7 +107,7 @@ test("agent log lists recent steps newest first with time and agent", () => {
 test("agent log records review outcome, merge and maintainer label", () => {
   const review = claim({ job_type: "pr_review", claimed_at: stamp(-4000), completed_at: stamp(-1000), status: "completed",
     review_outcome: "changes_requested" });
-  const log = deriveAgentLog(pr({ claims: [review], labels: ["needs-maintainer-approval"], failed_checks: 1 }), now);
+  const log = deriveAgentLog(pr({ claims: [review], labels: ["approval:contributor"], failed_checks: 1 }), now);
   const steps = log.map((entry) => entry.step);
   assert.ok(steps.includes("Review requested changes"));
   assert.ok(steps.includes("Waiting for maintainer approval"));

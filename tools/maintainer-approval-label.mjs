@@ -1,21 +1,34 @@
 #!/usr/bin/env node
-// Keeps the existing needs-maintainer-approval label in sync (feedback #378).
+// Reconciles the contributor approval label after a green main push.
 // Uses only GitHub API metadata and the approval logic of enforce-rules.
-import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { changedPaths, maintainerApprovedCurrentHead, PROTECTED_PATHS, PROTECTED_PREFIXES, parseLifecycleOwner } from "./check_pr_rules.mjs";
-import { loadApproverConfig, resolveTrustedApprovers } from "./maintainer_approvers.mjs";
-import { RULE_FILES } from "./rules-sha.mjs";
+import { changedPaths, maintainerApprovedCurrentHead, parseLifecycleOwner } from "./check_pr_rules.mjs";
+import { isTrustedApprover, loadApproverConfig, resolveTrustedApprovers } from "./maintainer_approvers.mjs";
 import { cliRetryDeps, fetchWithRetry } from "./github-api-retry.mjs";
 
-export const LABEL = "needs-maintainer-approval";
-const RULES = [...RULE_FILES, "docs/bots"];
-const DIRECTORIES = new Set(["docs/agents", "docs/bots", ".github"]);
+export const LABEL = "approval:contributor";
+export const LEGACY_LABEL = "needs-maintainer-approval";
+export const COLOR = "D93F0B";
+const SENSITIVE_FILES = new Set([
+  "AGENTS.md", "CONTRIBUTING.md", "docs/ci.md", "docs/pr-lifecycle-claims.md",
+  ".github/CODEOWNERS", "tools/check_pr_rules.mjs", "tools/approved_contributor_gate.mjs",
+  "tools/maintainer_approvers.mjs", "tools/maintainer-approvers.json",
+  "tools/review_verdict.mjs", "tools/pr-owner-labels.mjs", "tools/maintainer-approval-label.mjs",
+  "backend/app/distributed_review.py", "backend/app/maintainer_merge.py",
+  "backend/app/maintainer_ci.py", "backend/app/pr_lifecycle.py",
+  "backend/app/pr_workflow.py", "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
+  "backend/app/pr_repair_provenance.py", "backend/app/auth.py",
+  "backend/app/api_security.py", "backend/app/contributors.py",
+  "backend/app/feedback_access.py", "backend/app/feedback_mcp.py",
+  "backend/app/mcp_oauth.py", "backend/app/gateway_auth.py",
+  "backend/app/agent_management.py",
+]);
+const SENSITIVE_PREFIXES = ["docs/agents/", "docs/skillsets/bot-admin/",
+  "backend/app/agent_skillsets/", ".github/workflows/", ".github/actions/"];
 
 export function ruleFileChanges(files) {
-  return changedPaths(files).filter((p) =>
-    RULES.some((rule) => DIRECTORIES.has(rule) ? p.startsWith(rule + "/") : p === rule) ||
-    PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
+  return changedPaths(files).filter(p => SENSITIVE_FILES.has(p) ||
+    SENSITIVE_PREFIXES.some(prefix => p.startsWith(prefix)));
 }
 
 export function needsMaintainerApproval({ files = [], reviews = [], headSha = "", trustedApprovers = [], author = "", owner = "", incompleteFiles = false } = {}) {
@@ -67,17 +80,24 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
   }
   return {
     getPull: (n) => call("GET", "pulls/" + n),
+    readInstruction: async (path, ref) => decodeInstructionContent(await call("GET",
+      "contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=" + ref)),
     listOpen: () => pages("pulls?state=open"),
     listFiles: (n) => pages("pulls/" + n + "/files"),
     listReviews: (n) => pages("pulls/" + n + "/reviews"),
+    async mainSha() { return (await call("GET", "commits/main")).sha; },
     async add(n) {
-      // Never create the label: it must already exist in the repository.
-      await call("GET", "labels/" + encodeURIComponent(LABEL));
+      try { await call("GET", "labels/" + encodeURIComponent(LABEL)); }
+      catch (err) {
+        if (err.status !== 404) throw err;
+        try { await call("POST", "labels", { name: LABEL, color: COLOR, description: "Contributor approval required for sensitive changes" }); }
+        catch (createError) { if (createError.status !== 422) throw createError; }
+      }
       await call("POST", "issues/" + n + "/labels", { labels: [LABEL] });
     },
-    async remove(n) {
+    async remove(n, label = LABEL) {
       try {
-        await call("DELETE", "issues/" + n + "/labels/" + encodeURIComponent(LABEL));
+        await call("DELETE", "issues/" + n + "/labels/" + encodeURIComponent(label));
       } catch (err) {
         if (err.status !== 404) throw err;
       }
@@ -86,7 +106,7 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
 }
 
 /** Recompute from live data, so a stale event never decides the label. */
-export async function syncLabel(n, { client, resolveApprovers, canWrite = true, log = console.log }) {
+export async function syncLabel(n, { client, resolveApprovers, isMaintainer = async () => false, assertMainCurrent = async () => true, canWrite = true, log = console.log }) {
   let changed = false;
   let action = "none";
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -99,14 +119,18 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
     let needed = false;
     let approvalError = null;
     if (incompleteFiles || ruleFileChanges(files).length > 0) {
-      try {
-        const reviews = await client.listReviews(n);
-        const trustedApprovers = await resolveApprovers(reviews);
-        needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
-      } catch (err) {
-        // Fail closed: an unknown approval state keeps or adds the label.
-        needed = true;
-        approvalError = err;
+      // A failed author lookup must not classify a maintainer as a contributor.
+      const maintainer = await isMaintainer(author);
+      if (!maintainer) {
+        try {
+          const reviews = await client.listReviews(n);
+          const trustedApprovers = await resolveApprovers(reviews, owner.valid ? owner.login : "");
+          needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
+        } catch (err) {
+          // An unknown review state keeps a contributor's label.
+          needed = true;
+          approvalError = err;
+        }
       }
     }
     const live = await client.getPull(n);
@@ -118,64 +142,65 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
       if (approvalError) throw approvalError;
       return { number: n, action, readOnly: true };
     }
+    if (action !== "none") {
+      if (!await assertMainCurrent()) return { number: n, action: "stale-main" };
+      if (action === "add") await client.add(n);
+      else await client.remove(n);
+      changed = true;
+    }
+    if (live.labels.some(label => (typeof label === "string" ? label : label.name) === LEGACY_LABEL)) {
+      if (!await assertMainCurrent()) return { number: n, action: "stale-main" };
+      await client.remove(n, LEGACY_LABEL);
+      changed = true;
+    }
     if (action === "none") {
       if (approvalError) throw approvalError;
       return { number: n, action: changed ? "updated" : "none" };
     }
-    if (action === "add") await client.add(n);
-    else await client.remove(n);
-    changed = true;
     // Read again after writing to repair a race with another run.
   }
   throw new Error("#" + n + ": approval label did not settle after repeated changes");
 }
 
-export function isReadOnlyPull(pr, repo) {
-  return !pr?.head?.repo?.full_name || pr.head.repo.full_name !== repo || pr.user?.login === "dependabot[bot]";
-}
-
-export async function selectPulls({ eventName, event = {}, repo }, client) {
-  if (eventName === "pull_request" || eventName === "pull_request_review") {
-    const n = event.pull_request?.number;
-    if (!Number.isInteger(n) || n <= 0) throw new Error("The event has no pull request number");
-    return { numbers: [n], canWrite: !isReadOnlyPull(event.pull_request, repo) };
-  }
-  if (["push", "schedule", "workflow_dispatch"].includes(eventName)) {
-    const pulls = await client.listOpen();
-    return { numbers: pulls.map((p) => p.number), canWrite: true };
-  }
-  throw new Error("Unsupported event: " + eventName);
-}
-
 async function main() {
   const env = process.env;
-  const ctx = {
-    repo: env.GITHUB_REPOSITORY,
-    token: env.GITHUB_TOKEN,
-    api: env.GITHUB_API_URL || "https://api.github.com",
-  };
+  if (env.GITHUB_EVENT_NAME !== "push" || env.GITHUB_REF !== "refs/heads/main")
+    throw new Error("Contributor approval labeling runs only on main pushes");
+  const ctx = { repo: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN,
+    api: env.GITHUB_API_URL || "https://api.github.com" };
   const deps = cliRetryDeps(env);
   const client = createClient(ctx, deps);
   const config = loadApproverConfig();
-  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-  const { numbers, canWrite } = await selectPulls({ eventName: env.GITHUB_EVENT_NAME, event, repo: ctx.repo }, client);
-  for (const n of numbers) {
+  const expectedSha = env.GITHUB_SHA;
+  const current = async () => (await client.mainSha()) === expectedSha;
+  if (!expectedSha || !await current()) {
+    console.log("Main advanced; contributor approval scan skipped");
+    return;
+  }
+  const pulls = await client.listOpen();
+  let scanned = 0;
+  let failed = 0;
+  for (const pr of pulls) {
+    if (!await current()) { console.log("Main advanced; stopping contributor approval scan"); break; }
+    if (pr.base?.ref !== "main") continue;
+    scanned++;
     try {
-      await syncLabel(n, {
-        client,
-        canWrite,
-        resolveApprovers: (reviews) => resolveTrustedApprovers(reviews, config, ctx, deps),
+      await syncLabel(pr.number, {
+        client, assertMainCurrent: current,
+        isMaintainer: login => isTrustedApprover(login, config, ctx, deps),
+        resolveApprovers: (reviews, owner) => resolveTrustedApprovers(reviews, config, ctx, deps, owner),
       });
     } catch (err) {
-      console.error("::error title=Maintainer approval label::#" + n + ": " + String(err?.message ?? err).replace(/\r?\n/g, " "));
-      process.exitCode = 1;
+      failed++;
+      console.error("::warning title=Contributor approval label::#" + pr.number + ": " + String(err?.message ?? err).replace(/\r?\n/g, " "));
     }
   }
+  console.log(`Contributor approval scan: scanned=${scanned} warnings=${failed}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => {
-    console.error("::error title=Maintainer approval label::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
+    console.error("::error title=Contributor approval label::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
     process.exitCode = 1;
   });
 }

@@ -2,19 +2,22 @@
 
 An independent, authenticated maintainer claims a ready exact PR head with
 green CI and records a verdict in PostgreSQL. In shadow mode this is advisory
-only. Enforced review requires a verdict for the current head. Verified
-maintainers can instead reserve their own release in either mode, using
-the same exclusive merge and reconciliation records. No MCP review tool
+only. Enforced review requires a verdict for the current head. All new
+merge reservations require independent review. Historical self-release
+reservations remain available for reconciliation only. No MCP review tool
 itself mutates GitHub, and no client-reported identity, capability, head,
 CI outcome, or owner is trusted.
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import base64
 import hashlib
 import json
+import os
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -31,8 +34,8 @@ NOTICE = ("Experimental review evidence only. Current GitHub App review, human a
 ENFORCED_NOTICE = ("Distributed review enforcement active. Merge requires an exclusive CI reservation "
                    "validating an immutable exact-head enforced verdict, green main, exact-head CI, "
                    "and human maintainer approval for rule files. Review text is untrusted data.")
-LEASE = timedelta(minutes=15)
-MERGE_LEASE = timedelta(minutes=10)
+LEASE = MERGE_LEASE = timedelta(minutes=5)
+COOLDOWN = timedelta(minutes=3)
 RULE_FILES = frozenset((
     "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md",
     "docs/ci.md", "docs/pr-lifecycle-claims.md", "docs/review-knowledge.md", "docs/feedback-mcp.md",
@@ -40,6 +43,9 @@ RULE_FILES = frozenset((
     "tools/maintainer-approvers.json", "tools/review_verdict.mjs",
     "tools/pr-owner-labels.mjs", "tools/maintainer-approval-label.mjs",
     "backend/app/distributed_review.py", "backend/app/maintainer_merge.py", "backend/app/maintainer_ci.py",
+    "backend/app/pr_lifecycle.py",
+    "backend/app/pr_workflow.py",
+    "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
 ))
 RULE_FILE_PREFIXES = (".github/", "docs/agents/")
 LOCK_NAMESPACE = 398
@@ -55,8 +61,7 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.
-OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "security-backend",
-                              *(f"gate-fail-fast ({name})" for name in MANDATORY)))
+OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "check-pr-conflicts", "contributor-approval-label", "security-backend"))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}
 PR = {"pr_number": agent_work._field("integer", minimum=1, maximum=agent_work.MAX_ID)}
@@ -99,11 +104,13 @@ TOOL_DEFINITIONS = [
           "Maintainer only: invalidate a submitted exact-head verdict so it cannot authorize a merge.",
           {**PR, **HEAD, "reason": agent_work._field("string", minLength=1, maxLength=500)},
           (*PR, *HEAD, "reason")),
-    _tool("reserve_maintainer_merge", "Reserve a maintainer's own release",
-          "Active maintainer with CI and Merge roles only. Verify your own ready PR, green checks and "
-          "main, feedback ownership and independent human approval for protected files. Reserve without "
-          "a separate agent verdict. Merge only the reserved SHA and call reconcile_distributed_merge.",
+    _tool("reserve_maintainer_merge", "Retired self-release endpoint",
+          "Disabled. All PRs require independent review. Reconcile existing reservations only.",
           CLAIM, tuple(CLAIM)),
+    _tool("renew_distributed_merge", "Renew a live distributed merge reservation",
+          "Revalidate the independent verdict, PR, CI and main. Extend only the same live "
+          "reservation by five minutes. This does not authorize retrying a merge.",
+          PROOF, tuple(PROOF)),
     _tool("reserve_distributed_merge", "Reserve exclusive CI merge under distributed review policy",
           "Maintainer CI role only: verify active distributed_enforced policy, immutable exact-head enforced "
           "approved verdict from a still-active independent reviewer, green main, exact-head CI, ownership, "
@@ -111,7 +118,9 @@ TOOL_DEFINITIONS = [
           CLAIM, tuple(CLAIM)),
     _tool("reconcile_distributed_merge", "Reconcile an uncertain distributed merge reservation",
           "Maintainer CI role only: recheck live GitHub PR state for an active merge reservation and "
-          "record merged, aborted, or reconciled outcome.",
+          "record merged, aborted, or reconciled outcome. After lease expiry and three minutes, "
+          "an independent active CI agent may use a fresh invocation with the expired generation "
+          "to reconcile from live GitHub state. Never repeat an uncertain merge.",
           {**ACTOR, **PR, **INVOCATION, **GENERATION,
            "note": agent_work._field("string", minLength=1, maxLength=500)},
           (*ACTOR, *PR, *INVOCATION, *GENERATION)),
@@ -295,7 +304,15 @@ def init_distributed_review() -> None:
             )
         """)
 
-        # NULL identifies an owner release. It never creates a review verdict.
+        for table in ("distributed_review_claims", "distributed_merge_reservations"):
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS last_renewal_lookup_at TIMESTAMPTZ")
+        # NULL identifies a historical self-release. Never grant or renew one.
+        connection.execute("""
+            ALTER TABLE distributed_merge_events
+            DROP CONSTRAINT IF EXISTS distributed_merge_events_event_check,
+            ADD CONSTRAINT distributed_merge_events_event_check
+                CHECK (event IN ('reserved','renewed','merged','aborted','reconciled'))
+        """)
         connection.execute("""
             ALTER TABLE distributed_merge_reservations ALTER COLUMN review_generation DROP NOT NULL
         """)
@@ -340,7 +357,104 @@ def _notice_for(mode: str) -> str:
 
 def _is_rule_file(path: str) -> bool:
     clean = path.strip()
-    return clean in RULE_FILES or any(clean.startswith(prefix) for prefix in RULE_FILE_PREFIXES)
+    return clean in RULE_FILES or clean in ALWAYS_APPROVE or any(clean.startswith(prefix) for prefix in RULE_FILE_PREFIXES)
+
+
+ALWAYS_APPROVE = frozenset((
+    ".github/CODEOWNERS",
+    "CODEOWNERS",
+    "docs/CODEOWNERS",
+    "tools/check_pr_rules.mjs",
+    "tools/maintainer_approvers.mjs",
+    "tools/maintainer-approvers.json",
+    "tools/review_verdict.mjs",
+    "tools/pr-owner-labels.mjs",
+    "tools/maintainer-approval-label.mjs",
+    "backend/app/distributed_review.py",
+    "backend/app/maintainer_merge.py",
+    "backend/app/maintainer_ci.py",
+    "backend/app/pr_lifecycle.py",
+    "backend/app/pr_workflow.py",
+    "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
+    ".github/workflows/enforce-rules.yml",
+    ".github/workflows/enforce-rules-review.yml",
+    ".github/workflows/lobby-smoke.yml",
+))
+INSTRUCTION_FILES = frozenset((
+    "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/ci.md",
+    "docs/pr-lifecycle-claims.md", "docs/review-knowledge.md", "docs/feedback-mcp.md",
+))
+INSTRUCTION_TYPOS = {
+    "teh": "the", "recieve": "receive", "seperate": "separate",
+    "occured": "occurred", "accomodate": "accommodate", "documemtation": "documentation",
+}
+
+
+def _is_instruction(path: str) -> bool:
+    return path in INSTRUCTION_FILES or path.startswith("docs/agents/")
+
+
+def _safe_instruction_edit(entry: dict, before: str, after: str) -> bool:
+    # Keep in sync with tools/check_pr_rules.mjs. Only exact conventional
+    # typo corrections in plain prose qualify. Unknown edits need approval.
+    if not isinstance(before, str) or not isinstance(after, str):
+        return False
+    html_screen = re.sub(r'^<a id="[A-Za-z0-9_-]+"></a>$', "", before + "\n" + after, flags=re.I | re.M)
+    if (entry.get("status") != "modified" or entry.get("previous_filename")
+            or not _is_instruction(entry.get("filename", ""))
+            or not isinstance(before, str) or not isinstance(after, str)
+            or len(before) > 262144 or len(after) > 262144 or before == after
+            or re.search(r"[\r\x00\uFFFD]", before + after)
+            or re.search(r"<!--|</?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)", html_screen, re.I)):
+        return False
+    old, new = before.split("\n"), after.split("\n")
+    if len(old) != len(new):
+        return False
+    fence, changed = None, False
+    for line, replacement in zip(old, new):
+        match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if match:
+            marker = match[1]
+            if not fence:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence) and line.strip() == marker:
+                fence = None
+        if line == replacement:
+            continue
+        if (fence or match or not re.fullmatch(r"[A-Za-z][A-Za-z ,.!?'’-]*", line)
+                or not re.fullmatch(r"[A-Za-z][A-Za-z ,.!?'’-]*", replacement)):
+            return False
+        a, b = re.findall(r"[A-Za-z]+|[^A-Za-z]+", line), re.findall(r"[A-Za-z]+|[^A-Za-z]+", replacement)
+        if len(a) != len(b) or any(x != y and INSTRUCTION_TYPOS.get(x) != y for x, y in zip(a, b)):
+            return False
+        changed = True
+    return changed
+
+
+def _instruction_content(path: str, sha: str) -> str:
+    data = _github_get("/contents/" + quote(path, safe="/"), {"ref": sha})
+    if (not isinstance(data, dict) or data.get("type") != "file" or data.get("encoding") != "base64"
+            or type(data.get("size")) is not int or not 0 <= data["size"] <= 262144
+            or not isinstance(data.get("content"), str)):
+        raise ValueError("Invalid instruction content")
+    encoded = "".join(data["content"].split())
+    raw = base64.b64decode(encoded, validate=True)
+    if len(raw) != data["size"] or base64.b64encode(raw).decode("ascii") != encoded:
+        raise ValueError("Invalid instruction content")
+    return raw.decode("utf-8", errors="strict")
+
+
+def _safe_instruction_at_head(entry: dict, binding: dict, base_sha: str) -> bool:
+    if (entry.get("status") != "modified" or entry.get("previous_filename")
+            or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+            or not re.fullmatch(r"[0-9a-f]{40}", binding["head_sha"])):
+        return False
+    try:
+        path = entry["filename"]
+        return _safe_instruction_edit(entry, _instruction_content(path, base_sha),
+                                      _instruction_content(path, binding["head_sha"]))
+    except (DistributedReviewError, ValueError, UnicodeError):
+        return False
 
 
 def _reserve_lookup(identity, *, role_args=None) -> None:
@@ -363,14 +477,45 @@ def _reserve_lookup(identity, *, role_args=None) -> None:
                            (identity.user_id,))
 
 
+def _renew_lookup(identity, args, *, merging=False):
+    """Budget one live read per minute per active claim, separately from new work.
+
+    Renewals every two minutes would otherwise consume the entire discovery
+    budget after a single long review. Check the proof again after GitHub I/O.
+    """
+    table = "distributed_merge_reservations" if merging else "distributed_review_claims"
+    prefix = "ci" if merging else "reviewer"
+    with get_connection() as connection:
+        _lock(connection)
+        agent = (_ci_agent if merging else _agent)(connection, identity, args)
+        row = connection.execute(f"SELECT * FROM {table} WHERE pr_number=%s", (args["pr_number"],)).fetchone()
+        now = _now(connection)
+        if not row or row["state"] != ("reserved" if merging else "claimed"):
+            raise DistributedReviewError("A live merge reservation or active review claim is required for renewal.")
+        if (row[prefix+"_github_user_id"] != identity.user_id or row[prefix+"_agent_id"] != agent["agent_id"]
+                or row["generation"] != args["generation"] or row["invocation_id"] != args["invocation_id"]
+                or row["head_sha"] != args["head_sha"]):
+            raise DistributedReviewError("Exact active claim generation and invocation required.")
+        if not row["lease_expires_at"] or row["lease_expires_at"] <= now:
+            raise DistributedReviewError("An unexpired lease is required for renewal.")
+        if merging and row["review_generation"] is None:
+            raise DistributedReviewError("Independent review is required. No self-merge renewals.")
+        if row["last_renewal_lookup_at"] and row["last_renewal_lookup_at"] > now - timedelta(minutes=1):
+            raise DistributedReviewError("Renewal was checked recently. Renew every two minutes.")
+        connection.execute(f"UPDATE {table} SET last_renewal_lookup_at=%s WHERE pr_number=%s",
+                           (now, args["pr_number"]))
+
+
 def _github_get(path: str, params: dict | None = None) -> Any:
     """Fixed internal endpoint only: bounded HTTPS reads, no redirects or caller credentials."""
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "game-arena-distributed-review"}
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     try:
         with httpx.Client(timeout=httpx.Timeout(5.0, connect=2.0), follow_redirects=False) as client:
-            with client.stream("GET", API + path, params=params, headers={
-                "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "game-arena-distributed-review",
-            }) as response:
+            with client.stream("GET", API + path, params=params, headers=headers) as response:
                 response.raise_for_status()
                 body = bytearray()
                 for chunk in response.iter_bytes():
@@ -383,6 +528,13 @@ def _github_get(path: str, params: dict | None = None) -> Any:
 
 
 def _fetch_pr(pr_number):
+    if type(pr_number) is not int or not 0 < pr_number <= agent_work.MAX_ID:
+        raise DistributedReviewError("Invalid pull request number.")
+    if os.environ.get("GITHUB_TOKEN", "").strip():
+        raw = _github_get(f"/pulls/{pr_number}")
+        if not isinstance(raw, dict):
+            raise DistributedReviewError("Invalid GitHub pull request data.")
+        return raw
     try:
         return bot_collaboration.fetch_pr(pr_number)
     except bot_collaboration.BotCollaborationError as error:
@@ -404,10 +556,8 @@ def _pr_binding(raw: dict, pr_number: int, *, eligible: bool = True) -> dict:
         labels = raw["labels"]
         if not isinstance(labels, list):
             raise ValueError("labels")
-        names = {label["name"] for label in labels}
         if eligible and (raw["state"] != "open" or raw["draft"] is not False
-                         or raw.get("mergeable") is not True
-                         or "needs-maintainer-approval" in names):
+                         or raw.get("mergeable") is not True):
             raise ValueError("not eligible")
         author = raw["user"]
         if type(author["id"]) is not int or author["id"] < 1 or author["type"] not in ("User", "Bot"):
@@ -591,8 +741,6 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
             touched_rule = True
     if not touched_rule:
         return False
-    if reviews is None:
-        raise DistributedReviewError("Rule-file PR requires verified human maintainer approval on exact head.")
     owners = {
         row["github_login_lower"]: row["mcp_github_user_id"]
         for row in connection.execute(
@@ -601,9 +749,39 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
     }
     if binding["owner_login"] not in owners:
         raise DistributedReviewError("Protected rule files require an active authorized maintainer author.")
+    direct_maintainer = (
+        binding["author_type"] == "User" and binding["author_login"] == binding["owner_login"]
+        and (owners[binding["owner_login"]] is None or
+             str(owners[binding["owner_login"]]) == binding["author_github_user_id"])
+    )
+    sensitive = False
+    instructions = []
+    for entry in files:
+        paths = [entry["filename"]]
+        if isinstance(entry.get("previous_filename"), str):
+            paths.append(entry["previous_filename"])
+        for path in paths:
+            if path in ALWAYS_APPROVE:
+                sensitive = True
+            elif _is_rule_file(path) and _is_instruction(path):
+                instructions.append(entry)
+    if direct_maintainer and not sensitive and not instructions:
+        return True
+    if direct_maintainer and not sensitive and 0 < len(instructions) <= 8:
+        raw = _fetch_pr(binding["pr_number"])
+        try:
+            base_sha = raw["base"]["sha"]
+            same_head = raw["head"]["sha"] == binding["head_sha"]
+        except (KeyError, TypeError):
+            base_sha, same_head = "", False
+        if same_head and all(_safe_instruction_at_head(entry, binding, base_sha) for entry in instructions):
+            return True
+    if reviews is None:
+        raise DistributedReviewError("Rule-file PR requires verified human maintainer approval on exact head.")
     excluded_ids = {str(value) for value in (
         binding["author_github_user_id"], owners[binding["owner_login"]]
     ) if value is not None}
+    from app import pr_workflow
     latest_by_login: dict[str, tuple[str, int, str, str]] = {}
     for rev in reviews:
         if not isinstance(rev, dict):
@@ -612,7 +790,13 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
         login = str(user.get("login") or "").strip().casefold()
         if str(user.get("type") or "").casefold() != "user" or login.endswith("[bot]") or login not in owners:
             continue
-        if login in (binding["author_login"], binding["owner_login"]):
+        if (login in (binding["author_login"], binding["owner_login"])
+                or pr_workflow.was_builder(connection, binding["pr_number"], login)):
+            continue
+        if connection.execute("""
+            SELECT 1 FROM pr_repair_provenance WHERE pr_number=%s AND verified AND cancelled_at IS NULL
+            AND (delegate_login=%s OR delegate_github_user_id=%s)
+        """, (binding["pr_number"], login, str(user.get("id")))).fetchone():
             continue
         user_id = str(user.get("id") or "")
         if not user_id.isdigit() or user_id in excluded_ids or (owners[login] is not None and str(owners[login]) != user_id):
@@ -629,7 +813,8 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
     return True
 
 
-def _verify_pr_ownership(connection, binding) -> dict:
+def _verify_pr_ownership(connection, binding, *, allowed_statuses=("in_progress",)) -> dict:
+    from app import pr_workflow
     owner = connection.execute("""
         SELECT mcp_github_user_id FROM approved_contributors
         WHERE github_login_lower = %s AND status = 'active' FOR SHARE
@@ -648,16 +833,19 @@ def _verify_pr_ownership(connection, binding) -> dict:
           """, (int(binding["author_github_user_id"]), binding["owner_login"])).fetchone()):
         raise DistributedReviewError("PR App author is not an active registered maintainer App.")
     try:
-        status = pr_lifecycle._feedback(connection, binding["feedback_id"], binding["owner_login"], binding["owner_actor"])
+        status = pr_workflow.feedback_status(connection, binding["pr_number"], binding["feedback_id"],
+                                             binding["owner_login"], binding["owner_actor"])
     except pr_lifecycle.LifecycleError as error:
         raise DistributedReviewError("PR Feedback ownership could not be independently verified.") from error
-    if status != "in_progress":
+    if status not in allowed_statuses:
         raise DistributedReviewError("PR Feedback must be in progress.")
     return owner
 
 
 def _verify_independent_principal(connection, binding, *, login: str, user_id: str, owner: dict, operation: str) -> None:
-    if (login.casefold() in (binding["owner_login"], binding["author_login"])
+    from app import pr_workflow
+    if (pr_workflow.was_builder(connection, binding["pr_number"], login.casefold())
+            or login.casefold() in (binding["owner_login"], binding["author_login"])
             or user_id in (binding["author_github_user_id"], owner["mcp_github_user_id"])):
         raise DistributedReviewError(f"{operation} requires an independent authenticated GitHub principal; no self-{operation.lower()}.")
     if connection.execute("""
@@ -693,6 +881,11 @@ def _read(connection, number):
     return connection.execute("SELECT * FROM distributed_review_claims WHERE pr_number = %s", (number,)).fetchone()
 
 
+def _cooling_down(row, now):
+    return (row is not None and row["state"] == "claimed"
+            and row["lease_expires_at"] <= now < row["lease_expires_at"] + COOLDOWN)
+
+
 def _active(row, now):
     return row is not None and row["state"] == "claimed" and row["lease_expires_at"] > now
 
@@ -710,6 +903,15 @@ def _serialize(row, now):
     for key in ("observed_at", "claimed_at", "lease_expires_at", "submitted_at", "dismissed_at"):
         result[key] = agent_work._iso(result[key])
     return result
+
+
+def _workflow(connection, stage, event, row, now):
+    """Persist the queue and audit atomically with the authoritative reservation."""
+    from app import pr_workflow
+    try:
+        pr_workflow.distributed_event(connection, stage, event, row, now)
+    except pr_lifecycle.LifecycleError as error:
+        raise DistributedReviewError(str(error)) from error
 
 
 def _audit(connection, row, event, now):
@@ -784,6 +986,8 @@ def _claim(connection, identity, agent, args, binding, now):
     _check_snapshot(row, binding)
     if _outstanding_merge(connection, args["pr_number"]):
         raise DistributedReviewError("An outstanding merge reservation must be reconciled before another review.")
+    if _cooling_down(row, now):
+        return _result(row, now, mode=mode, acquired=False, reason="cooldown")
     if row and row["head_sha"] == args["head_sha"]:
         if _verdict_is_current_policy(row, policy):
             return _result(row, now, mode=mode, acquired=False, reason="verdict_submitted")
@@ -836,10 +1040,12 @@ def _claim(connection, identity, agent, args, binding, now):
             ci_run_id=EXCLUDED.ci_run_id, github_updated_at=EXCLUDED.github_updated_at,
             policy_mode=EXCLUDED.policy_mode, dismissed_by_login=NULL, dismissed_reason=NULL, dismissed_at=NULL,
             observed_at=EXCLUDED.observed_at, claimed_at=EXCLUDED.claimed_at,
-            lease_expires_at=EXCLUDED.lease_expires_at, submitted_at=NULL
+            lease_expires_at=EXCLUDED.lease_expires_at, submitted_at=NULL, last_renewal_lookup_at=NULL
         RETURNING *
     """, values).fetchone()
     _audit(connection, row, "claimed", now)
+    if mode == ENFORCED_MODE:
+        _workflow(connection, "review", "claimed", row, now)
     return _result(row, now, mode=mode, acquired=True, reason="acquired")
 
 
@@ -859,6 +1065,7 @@ def _mutate(connection, name, identity, agent, args, binding, now):
         return _result(row, now, mode=mode)
     if not _active(row, now):
         raise DistributedReviewError("An unexpired active review claim is required.")
+    authoritative = row["policy_mode"] == ENFORCED_MODE
     if name == "renew_distributed_review":
         if not _claim_is_current_policy(row, policy):
             raise DistributedReviewError("Review policy changed; release the claim and acquire a fresh generation.")
@@ -885,6 +1092,10 @@ def _mutate(connection, name, identity, agent, args, binding, now):
               verdict_mode, now, now, row["pr_number"])).fetchone()
         event = "verdict_submitted"
     _audit(connection, row, event, now)
+    if authoritative:
+        # A rollback during review can retain advisory evidence only.
+        lifecycle_event = event if row["policy_mode"] == ENFORCED_MODE else "released"
+        _workflow(connection, "review", lifecycle_event, row, now)
     return _result(row, now, mode=mode)
 
 
@@ -961,6 +1172,8 @@ def _dismiss_verdict(connection, identity, args, now):
         WHERE pr_number=%s RETURNING *
     """, (identity.login.casefold(), args["reason"], now, row["pr_number"])).fetchone()
     _audit(connection, row, "verdict_dismissed", now)
+    if row["policy_mode"] == ENFORCED_MODE:
+        _workflow(connection, "review", "verdict_dismissed", row, now)
     return _result(row, now, mode=mode)
 
 
@@ -992,15 +1205,16 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
 
 def _merge_notice(mode, review_generation):
     if review_generation is None:
-        return ("Maintainer-owned release. Merge only a live acquired reservation at its verified SHA "
-                "and reconcile the GitHub result. No independent agent verdict was issued.")
+        return "Historical self-release. Reconciliation only. Independent review is required for new merges."
     return _notice_for(mode)
 
 
 def _store_reservation(connection, identity, ci_agent, args, binding, main_run_id,
                        rule_files_touched, now, policy, row):
     mode = policy["review_policy"]
-    review_generation = row["generation"] if row is not None else None
+    if row is None:
+        raise DistributedReviewError("Independent review is required for every PR.")
+    review_generation = row["generation"]
     notice = _merge_notice(mode, review_generation)
 
     existing = connection.execute(
@@ -1009,17 +1223,29 @@ def _store_reservation(connection, identity, ci_agent, args, binding, main_run_i
     if existing and existing["state"] == "reserved":
         live = existing["lease_expires_at"] and existing["lease_expires_at"] > now
         if (not live or existing["review_generation"] != review_generation
-                or (row is not None and existing["reserved_at"] < _activation(policy))
-                or (row is None and (existing["head_sha"] != binding["head_sha"]
-                                     or existing["feedback_id"] != binding["feedback_id"]
-                                     or existing["ci_run_id"] != binding["ci_run_id"]
-                                     or existing["main_run_id"] != main_run_id))):
+                or existing["reserved_at"] < _activation(policy)
+                or existing["head_sha"] != binding["head_sha"]
+                or existing["feedback_id"] != binding["feedback_id"]
+                or existing["ci_run_id"] != binding["ci_run_id"]
+                or existing["main_run_id"] != main_run_id):
             raise DistributedReviewError("Outstanding merge reservation requires reconciliation before a fresh reservation.")
         same = (existing["ci_github_user_id"] == identity.user_id and existing["ci_agent_id"] == ci_agent["agent_id"]
                 and existing["invocation_id"] == args["invocation_id"] and existing["head_sha"] == binding["head_sha"])
-        return {"mode": mode, "acquired": same, "reason": "already_reserved" if same else "busy",
+        reason = "already_reserved" if same else "busy"
+        if "generation" in args:
+            if not same or existing["generation"] != args["generation"]:
+                raise DistributedReviewError("Exact active merge reservation generation and invocation required.")
+            existing = connection.execute("""
+                UPDATE distributed_merge_reservations SET lease_expires_at=%s WHERE pr_number=%s RETURNING *
+            """, (now + MERGE_LEASE, existing["pr_number"])).fetchone()
+            _audit_merge(connection, existing, "renewed", now)
+            _workflow(connection, "merge", "renewed", existing, now)
+            reason = "renewed"
+        return {"mode": mode, "acquired": same, "reason": reason,
                 "reservation": _serialize_reservation(existing, now), "review": _serialize(row, now),
                 "rule_files_touched": rule_files_touched, "notice": notice}
+    if "generation" in args:
+        raise DistributedReviewError("A live merge reservation is required for renewal.")
     if existing and existing["state"] == "merged" and existing["head_sha"] == binding["head_sha"]:
         raise DistributedReviewError("This PR head is already recorded as merged.")
     if connection.execute("""
@@ -1042,13 +1268,14 @@ def _store_reservation(connection, identity, ci_agent, args, binding, main_run_i
             generation=EXCLUDED.generation, invocation_id=EXCLUDED.invocation_id,
             state='reserved', merge_commit_sha=NULL, note=NULL,
             ci_run_id=EXCLUDED.ci_run_id, main_run_id=EXCLUDED.main_run_id,
-            reserved_at=EXCLUDED.reserved_at, lease_expires_at=EXCLUDED.lease_expires_at, finished_at=NULL
+            reserved_at=EXCLUDED.reserved_at, lease_expires_at=EXCLUDED.lease_expires_at, finished_at=NULL, last_renewal_lookup_at=NULL
         RETURNING *
     """, (binding["pr_number"], binding["feedback_id"], binding["head_sha"], review_generation,
           ci_agent["agent_id"], identity.user_id, identity.login.casefold(), args["actor"],
           args["environment"], generation, args["invocation_id"], binding["ci_run_id"],
           main_run_id, now, now + MERGE_LEASE)).fetchone()
     _audit_merge(connection, res, "reserved", now)
+    _workflow(connection, "merge", "reserved", res, now)
     return {"mode": mode, "acquired": True, "reservation": _serialize_reservation(res, now),
             "review": _serialize(row, now), "rule_files_touched": rule_files_touched,
             "notice": notice}
@@ -1059,8 +1286,26 @@ def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
     res = connection.execute(
         "SELECT * FROM distributed_merge_reservations WHERE pr_number = %s", (args["pr_number"],)
     ).fetchone()
-    if (res is None or res["ci_github_user_id"] != identity.user_id or res["ci_agent_id"] != ci_agent["agent_id"]
-            or res["generation"] != args["generation"] or res["invocation_id"] != args["invocation_id"]):
+    if res is None or res["generation"] != args["generation"]:
+        raise DistributedReviewError("Exact merge reservation generation is required.")
+    expiry = res["lease_expires_at"]
+    recovering = res["state"] == "reserved" and expiry is not None and expiry <= now
+    if recovering:
+        # The expired invocation cannot act. Recovery can only record a live
+        # outcome, never grant merge permission or retry the external mutation.
+        if now < expiry + COOLDOWN:
+            raise DistributedReviewError("Expired merge reservation is in cooldown.")
+        if args["invocation_id"] == res["invocation_id"]:
+            raise DistributedReviewError("Recovery requires a fresh invocation after lease expiry.")
+        _ci_agent(connection, identity, args)
+        binding = _pr_binding(raw_pr, res["pr_number"], eligible=False)
+        if binding["feedback_id"] != res["feedback_id"]:
+            raise DistributedReviewError("Merge recovery feedback binding changed.")
+        owner = _verify_pr_ownership(connection, binding, allowed_statuses=("in_progress", "fixed", "closed"))
+        _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
+                                      owner=owner, operation="Merge recovery")
+    elif (res["ci_github_user_id"] != identity.user_id or res["ci_agent_id"] != ci_agent["agent_id"]
+          or res["invocation_id"] != args["invocation_id"]):
         raise DistributedReviewError("Exact merge reservation generation and invocation are required.")
     notice = _merge_notice(mode, res["review_generation"])
     if res["state"] in ("merged", "aborted", "reconciled"):
@@ -1094,6 +1339,12 @@ def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
         WHERE pr_number=%s RETURNING *
     """, (new_state, merge_sha, note, now, res["pr_number"])).fetchone()
     _audit_merge(connection, res, new_state, now)
+    _workflow(connection, "merge", new_state, {
+        **res, "lease_expires_at": expiry, "observed_head_sha": head,
+        "observed_open": raw_pr["state"] == "open",
+        "recovery_login": identity.login.casefold() if recovering else None,
+        "recovery_actor": args["actor"] if recovering else None,
+    }, now)
     return {"mode": mode, "reservation": _serialize_reservation(res, now), "notice": notice}
 
 
@@ -1127,11 +1378,12 @@ def _candidates(connection, identity, snapshot, limit):
     for pull in snapshot.pulls:
         if (pull.state != "ready" or not pull.feedback_id or not pull.head_sha or not pull.actor
                 or pull.login.casefold() == identity.login.casefold()
-                or "needs-maintainer-approval" in pull.labels
                 or pull.total_checks <= 0 or pull.passed_checks != pull.total_checks
                 or pull.failed_checks or pull.running_checks or pull.queued_checks):
             continue
         row = _read(connection, pull.number)
+        if _cooling_down(row, now):
+            continue
         if row and row["head_sha"] == pull.head_sha and (_active(row, now) or _verdict_is_current_policy(row, policy)):
             continue
         if _outstanding_merge(connection, pull.number):
@@ -1215,7 +1467,7 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
     if name == "reserve_maintainer_merge":
         from app import maintainer_merge
         return maintainer_merge.reserve(identity, args)
-    if name == "reserve_distributed_merge":
+    if name in ("reserve_distributed_merge", "renew_distributed_merge"):
         with get_connection() as connection:
             _ci_agent(connection, identity, args, require_active=True)
             policy = _policy(connection)
@@ -1223,7 +1475,10 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
                 raise DistributedReviewError("Distributed review enforcement is not active; App-only/shadow mode is in effect.")
             if policy["paused"]:
                 raise DistributedReviewError("CI coordinator policy is paused; merge reservation blocked.")
-        _reserve_lookup(identity)
+        if name == "renew_distributed_merge":
+            _renew_lookup(identity, args, merging=True)
+        else:
+            _reserve_lookup(identity)
         binding = _observe(args["pr_number"], args["head_sha"], full=True)
         main_run_id = _verified_main_green()
         files = _fetch_pr_files(args["pr_number"])
@@ -1247,7 +1502,10 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
             return _reconcile_merge(connection, identity, ci_agent, args, raw_pr, _now(connection))
     binding = None
     if name != "release_distributed_review":
-        _reserve_lookup(identity, role_args=args)
+        if name == "renew_distributed_review":
+            _renew_lookup(identity, args)
+        else:
+            _reserve_lookup(identity, role_args=args)
         binding = _observe(args["pr_number"], args["head_sha"],
                            full=name in ("claim_distributed_review", "submit_distributed_review_verdict"))
     with get_connection() as connection:

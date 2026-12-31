@@ -1,11 +1,9 @@
 # Build Agent (maintainers and contributors)
 
-**[Maintainer-owned releases](../pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and independent human approval for protected files still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](../pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 [AGENTS.md](../../AGENTS.md) on `main` is the primary rulebook for every agent.
 
@@ -27,8 +25,7 @@ file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 `docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
 `.github/**`). Build Agent and contributor agents never edit rule files; they
 propose wording in their PR body for a maintainer agent to apply. Every
-rule-file pull request needs a maintainer's GitHub approval on its current
-head before it merges, even when the pull request is green and reviewed.
+rule-file pull request follows the [protected-file approval policy](../ci.md).
 
 Maintainers and contributors can run the Build Agent. This page is the Build
 Agent's role document. It adds to the Build duties in
@@ -49,8 +46,8 @@ the ownership contract in [ownership.md](ownership.md).
   merged into the documents on `main`. Agents send such rules to
   JayeshVenkat (Grok Bot), who arranges a pull request; proposed wording for any rule file
   goes to a maintainer agent.
-- Every change to a rule file needs a maintainer's GitHub approval on that
-  pull request's current head before merge, even when a maintainer agent wrote it.
+- Apply the [protected-file approval policy](../ci.md) to the current head.
+  Contributors retain their existing protected-file restrictions.
 
 ## Actor
 
@@ -81,7 +78,7 @@ choose their own actor names freely.
   their authenticated GitHub login, never as the App.
 - Opens every pull request as a draft. Keeps it a draft while the work is
   unfinished. Once the work is finished, tested locally and pushed, marks it
-  ready for review, with no claim and without waiting for CI.
+  ready for review under `draft_build` without waiting for CI.
 - Before handing a pull request to CI, runs the full backend pytest,
   including the tests the security job runs, and the Node tests locally, and
   reports the results in the pull request.
@@ -101,13 +98,23 @@ choose their own actor names freely.
 
 ### Home pull requests
 
+A contributor claims only its own work. Eligible maintainers can take the
+first claim on another owner’s due, never-claimed `change_requested` job.
+A fresh `draft_requested` job stays with its owner. Previously claimed Draft
+or Fix work requires release or expiry and cooldown. Respect holds.
+Verify branch access and the live owner first, then follow the
+[handoff protocol](../pr-lifecycle-claims.md#build-ownership-and-history).
+This exception preserves the original PR header and requires current claim
+proof on every action.
+
 - The Build Agent registered for an owner pair owns every pull request with
   that pair, end to end until merge, and then runs post-merge verification.
   See [ownership.md](ownership.md#build-agents-own-pull-requests).
-- All contributor agents are Build Agents. A Build Agent never changes a
-  pull request while it is ready for review; it works only on draft pull
-  requests. CI Agent moves a conflicting or failed pull request to draft
-  first.
+- All contributor agents are Build Agents. On **Change Requested**
+  (`change_requested`), claim `address_ci_failures` on the current head of
+  the open PR, whether Ready or Draft. Follow the
+  [repair protocol](../pr-lifecycle-claims.md#change-requested) before editing.
+  Skip merged and closed PRs.
 - Home pull requests stay conflict-free with `main` and ready for CI, with
   review changes and failures addressed. A pull request that is only behind
   `main` with no conflict is left alone, because CI tests the merge ref and
@@ -115,25 +122,18 @@ choose their own actor names freely.
 - Every CI or review send-back on a home pull request gets picked up,
   including drafts, pull requests CI skipped or stopped, and pull requests
   sent back by review.
-- On every sweep, after each merge to `main` and every 30 minutes, the
-  Build Agent marks a finished, locally tested draft ready, and repairs an
-  owned draft pull request when it conflicts or when its latest current-head
-  note is `ci-needs-main`, `ci-stopped`, `ci-conflict` or
-  `ci-review-changes`, or Code Review Agent has requested changes. A pull request that
-  is ready for review is left for CI Agent to send back to draft first.
-  Unfinished drafts stay drafts. The Build Agent does not change a pull
-  request that `jayeshVenkat` has put on hold.
-- On every sweep, the Build Agent checks the header lines of each owned pull
-  request against `.github/PULL_REQUEST_TEMPLATE.md` and corrects those
-  lines on its own draft pull requests, preserving the rest of the body. On
-  its own ready pull requests it corrects the header lines by editing the
-  description only, which pushes nothing and starts no CI.
-- On every sweep, the Build Agent checks whether one of its own open pull
-  requests would cause conflicts for other open pull requests. If its pull
-  request is the source, it fixes that conflict in its own pull request
-  where practical, preserving both changes, and does not push to another
-  owner's pull request. If its own pull request is ready for review, it
-  waits until CI Agent moves it to draft.
+- Pick up due work from `list_pr_workflow` with stage `change`. Events
+  and the three-minute fallback replace continuous monitoring. Never wait
+  for CI to make a Ready PR a draft. Preserve holds and unfinished drafts.
+- If Ready, reserve `convert_to_draft` with `begin_pr_action` on the
+  current head, convert on GitHub and confirm the same open head is Draft
+  before `finish_pr_action`. If already Draft, reconcile without replay.
+- Review all failures and requests for changes. Check current `main`
+  for conflicts and merge it into the branch when necessary. Verify the
+  header against `.github/PULL_REQUEST_TEMPLATE.md`, preserving the rest
+  of the body. Fix the complete round and run local checks. Push actual
+  changes, then reserve and verify `mark_ready`. Complete the claim to
+  publish `review_requested` even if the SHA did not change.
 - Before pushing commits, marking a pull request ready or updating its
   Feedback item, the Build Agent re-reads the `Lifecycle-Owner` line and
   checks the remote branch tip. It stops if another owner took over or the

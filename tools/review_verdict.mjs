@@ -2,13 +2,8 @@
 // (feedback #365, decision of Dec 29, 2026), and, in shadow_only mode, an
 // eligible human maintainer's GitHub review verdict (feedback #407).
 //
-// The Code Review Agent posts verdicts only as the GitHub App
-// game-arena-grok-bot[bot]:
-//   - APPROVED or CHANGES_REQUESTED reviews from the App, or
-//   - on a pull request the App itself authored (GitHub blocks self-review),
-//     a COMMENTED review from the App (only when the PR author is the App) whose body carries
-//     <!-- review-approved:<full head sha> --> or
-//     <!-- review-changes:<full head sha> -->.
+// The Code Review Agent's App can submit decisive GitHub reviews only on
+// someone else's PR. A COMMENTED marker never authorizes a merge.
 // In shadow_only mode, an APPROVED or CHANGES_REQUESTED review on the exact
 // current head from an eligible human maintainer is also an accepted code
 // review verdict. Eligibility uses the same trusted-approver source as
@@ -21,8 +16,6 @@
 // counts only for the pull request's current head SHA.
 
 export const REVIEW_APP_LOGIN = "game-arena-grok-bot[bot]";
-
-const MARKER = /<!--\s*review-(approved|changes):([0-9a-fA-F]{40})\s*-->/g;
 
 const loginOf = (review) => String(review?.user?.login ?? "").trim().toLowerCase();
 const sha = (v) => String(v ?? "").trim().toLowerCase();
@@ -45,23 +38,14 @@ export function isBotReview(review) {
  * headSha is the pull request's current head.
  */
 export function verdictOfReview(review, headSha, prAuthor = "") {
-  if (!isReviewApp(review)) return null;
+  const author = String(prAuthor ?? "").trim().toLowerCase();
+  if (!isReviewApp(review) || !author || author === REVIEW_APP_LOGIN) return null;
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   const state = String(review?.state ?? "").toUpperCase();
   if (state === "APPROVED" || state === "CHANGES_REQUESTED") {
     if (sha(review?.commit_id) !== head) return null;
     return state === "APPROVED" ? "approved" : "changes";
-  }
-  if (state === "COMMENTED") {
-    const found = [...String(review?.body ?? "").matchAll(MARKER)];
-    // A marker COMMENT is the verdict only on a pull request the App authored,
-    // where GitHub blocks the App's own APPROVE / REQUEST_CHANGES review.
-    if (String(prAuthor ?? "").trim().toLowerCase() !== REVIEW_APP_LOGIN) return null;
-    const onHead = found.filter((m) => m[2].toLowerCase() === head);
-    const kinds = new Set(onHead.map((m) => m[1]));
-    if (kinds.size !== 1) return null;
-    return [...kinds][0] === "approved" ? "approved" : "changes";
   }
   return null;
 }
@@ -106,7 +90,7 @@ export function humanMaintainerVerdict(reviews, headSha, context = {}) {
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   const trusted = logins(context?.trustedApprovers);
-  if (!trusted.size) return null;
+  if (!trusted.size || !context?.authorLogin || !context?.ownerLogin) return null;
   const excluded = logins([context?.authorLogin, context?.ownerLogin, ...(Array.isArray(context?.delegateLogins) ? context.delegateLogins : [])]);
   const latest = new Map();
   for (const review of Array.isArray(reviews) ? reviews : []) {
@@ -138,8 +122,11 @@ export function humanMaintainerVerdict(reviews, headSha, context = {}) {
  * exact-head MCP verdict is authoritative.
  */
 export function shadowReviewVerdict(reviews, headSha, prAuthor = "", context = {}) {
-  const app = codeReviewVerdict(reviews, headSha, prAuthor);
-  const human = humanMaintainerVerdict(reviews, headSha, { ...context, authorLogin: context?.authorLogin ?? prAuthor });
+  const authorLogin = String(prAuthor || context?.authorLogin || "").trim().toLowerCase();
+  if (!authorLogin || (context?.authorLogin && context.authorLogin.trim().toLowerCase() !== authorLogin)) return null;
+  const excluded = logins([context?.ownerLogin, ...(Array.isArray(context?.delegateLogins) ? context.delegateLogins : [])]);
+  const app = excluded.has(REVIEW_APP_LOGIN) ? null : codeReviewVerdict(reviews, headSha, authorLogin);
+  const human = humanMaintainerVerdict(reviews, headSha, { ...context, authorLogin });
   if (app === "changes" || human === "changes") return "changes";
   if (app === "approved" || human === "approved") return "approved";
   return null;
