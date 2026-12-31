@@ -31,7 +31,6 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
     files: files.map((f) => typeof f === "string" ? { filename: f } : f),
     reviews,
     calls: [],
-    labelExists: true,
     permissionError: false,
   };
   const json = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
@@ -43,7 +42,7 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
     if (method === "GET" && path === "pulls/7") {
       return json({ ...state.pr, changed_files: state.changedFiles ?? state.files.length });
     }
-    if (method === "GET" && path === "pulls") return json([state.pr]);
+    if (method === "GET" && path === "pulls") return json(state.openPulls ?? [state.pr]);
     const page = Number(url.searchParams.get("page") || 1);
     const slice = (list) => list.slice((page - 1) * 100, page * 100);
     if (method === "GET" && path === "pulls/7/files") return json(slice(state.files));
@@ -55,15 +54,6 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
       if (who === "maintainer" || who === "contributor-maintainer") return json({ permission: "admin" });
       if (who === "outsider") return json({ permission: "write" });
       return json({ message: "Not Found" }, 404);
-    }
-    if (method === "GET" && path === "labels/" + LABEL) {
-      return state.labelExists ? json({ name: LABEL }) : json({ message: "Not Found" }, 404);
-    }
-    if (method === "POST" && path === "issues/7/labels") {
-      const body = JSON.parse(options.body);
-      state.pr.labels.push(...body.labels.map((name) => ({ name })));
-      if (state.afterWrite) { const fn = state.afterWrite; state.afterWrite = null; fn(); }
-      return json(state.pr.labels);
     }
     if (method === "DELETE" && path === "issues/7/labels/" + LABEL) {
       state.pr.labels = state.pr.labels.filter((l) => l.name !== LABEL);
@@ -104,17 +94,20 @@ test("other files and similarly named paths do not need the label", () => {
   assert.equal(needsMaintainerApproval({ files, incompleteFiles: true, headSha: OLD, author: "a" }), true);
 });
 
-test("label follows approval, a new push, and approval of the new head", async () => {
+test("an unlabeled PR is left alone without looking up files or approvals", async () => {
   const f = fixture({ labels: ["actor:grok-bot"] });
+  assert.equal((await f.sync()).action, "none");
+  assert.deepEqual(f.labelsNow(), ["actor:grok-bot"]);
+  assert.deepEqual(f.state.calls, ["GET pulls/7"]);
+});
+
+test("only approval of the current head clears an existing label", async () => {
+  const f = fixture({ labels: ["actor:grok-bot", LABEL] });
   await f.sync();
   assert.deepEqual(f.labelsNow(), ["actor:grok-bot", LABEL]);
-  await f.sync();
-  assert.equal(f.writes().length, 1, "an unchanged state writes nothing");
+  assert.deepEqual(f.writes(), []);
 
   f.state.reviews = [review()];
-  await f.sync();
-  assert.deepEqual(f.labelsNow(), ["actor:grok-bot"]);
-
   f.state.pr.head.sha = NEW;
   await f.sync();
   assert.deepEqual(f.labelsNow(), ["actor:grok-bot", LABEL]);
@@ -122,6 +115,11 @@ test("label follows approval, a new push, and approval of the new head", async (
   f.state.reviews.push(review("maintainer", { commit_id: NEW }));
   await f.sync();
   assert.deepEqual(f.labelsNow(), ["actor:grok-bot"]);
+
+  f.state.pr.head.sha = "d".repeat(40);
+  await f.sync();
+  assert.deepEqual(f.labelsNow(), ["actor:grok-bot"]);
+  assert.deepEqual(f.writes(), ["DELETE issues/7/labels/" + LABEL]);
 });
 
 test("agent, author and untrusted approvals do not remove the label", async () => {
@@ -139,29 +137,28 @@ test("agent, author and untrusted approvals do not remove the label", async () =
   }
 });
 
-test("a comment keeps approval; dismissal and requested changes restore the label", async () => {
+test("a comment keeps approval; dismissal and requested changes do not restore the label", async () => {
   const f = fixture({ reviews: [review(), review("maintainer", { state: "COMMENTED" })], labels: [LABEL] });
   await f.sync();
   assert.deepEqual(f.labelsNow(), []);
 
   f.state.reviews[0] = { ...f.state.reviews[0], state: "DISMISSED" };
   await f.sync();
-  assert.deepEqual(f.labelsNow(), [LABEL]);
-
-  f.state.reviews.push(review());
-  await f.sync();
   assert.deepEqual(f.labelsNow(), []);
+
   f.state.reviews.push(review("maintainer", { state: "CHANGES_REQUESTED" }));
   await f.sync();
-  assert.deepEqual(f.labelsNow(), [LABEL]);
+  assert.deepEqual(f.labelsNow(), []);
+  assert.deepEqual(f.writes(), ["DELETE issues/7/labels/" + LABEL]);
 });
 
 test("rule files and approvals on later API pages are considered", async () => {
   const files = Array.from({ length: 100 }, (_, i) => "docs/page-" + i + ".md");
   files.push("docs/ci.md");
-  const f = fixture({ files });
+  const f = fixture({ files, labels: [LABEL] });
   await f.sync();
   assert.deepEqual(f.labelsNow(), [LABEL]);
+  assert.deepEqual(f.writes(), []);
   f.state.reviews = Array.from({ length: 100 }, () => review("maintainer", { state: "COMMENTED" }));
   f.state.reviews.push(review());
   await f.sync();
@@ -177,8 +174,8 @@ test("a pull request that no longer touches rule files loses only the approval l
   assert.deepEqual(none.writes(), []);
 });
 
-test("fork runs report the decision without writing", async () => {
-  const f = fixture();
+test("fork runs report the cleanup decision without writing", async () => {
+  const f = fixture({ reviews: [review()], labels: [LABEL] });
   f.state.pr.head.repo = { id: 2, full_name: "someone/Game-Arena" };
   for (const eventName of ["pull_request", "pull_request_review"]) {
     assert.deepEqual(
@@ -187,9 +184,14 @@ test("fork runs report the decision without writing", async () => {
     );
   }
   const result = await f.sync(false);
-  assert.equal(result.action, "add");
+  assert.equal(result.action, "remove");
+  assert.deepEqual(f.labelsNow(), [LABEL]);
   assert.deepEqual(f.writes(), []);
+});
 
+test("push, scheduled and manual sweeps only select PRs with the existing label", async () => {
+  const f = fixture({ labels: [LABEL] });
+  f.state.openPulls = [f.state.pr, { ...f.state.pr, number: 8, labels: [] }];
   for (const eventName of ["push", "schedule", "workflow_dispatch"]) {
     assert.deepEqual(await selectPulls({ eventName, repo: REPO }, f.client), { numbers: [7], canWrite: true });
   }
@@ -203,28 +205,23 @@ test("same-repository pull requests can write; deleted forks and missing events 
   await assert.rejects(selectPulls({ eventName: "pull_request", event: {}, repo: REPO }, f.client), /no pull request/);
 });
 
-test("approval lookup failure adds the label and reports the error", async () => {
-  const f = fixture({ reviews: [review()] });
+test("approval lookup failure preserves an existing label and reports the error", async () => {
+  const f = fixture({ reviews: [review()], labels: [LABEL] });
   f.state.permissionError = true;
   await assert.rejects(f.sync(), /HTTP 500/);
   assert.deepEqual(f.labelsNow(), [LABEL]);
+  assert.deepEqual(f.writes(), []);
   f.state.permissionError = false;
   await f.sync();
   assert.deepEqual(f.labelsNow(), []);
 });
 
-test("a missing repository label is not recreated", async () => {
-  const f = fixture();
-  f.state.labelExists = false;
-  await assert.rejects(f.sync(), /HTTP 404/);
-  assert.deepEqual(f.writes(), []);
-});
-
-test("a push racing with label removal restores the label", async () => {
+test("a push racing with label removal does not restore the label", async () => {
   const f = fixture({ reviews: [review()], labels: [LABEL] });
   f.state.afterWrite = () => { f.state.pr.head.sha = NEW; };
   await f.sync();
-  assert.deepEqual(f.labelsNow(), [LABEL]);
+  assert.deepEqual(f.labelsNow(), []);
+  assert.deepEqual(f.writes(), ["DELETE issues/7/labels/" + LABEL]);
 });
 
 test("closed pull requests are left unchanged", async () => {
@@ -235,7 +232,7 @@ test("closed pull requests are left unchanged", async () => {
 });
 
 test("truncated file lists keep the label until the head is approved", async () => {
-  const f = fixture({ files: ["README.md"] });
+  const f = fixture({ files: ["README.md"], labels: [LABEL] });
   f.state.changedFiles = 4000;
   await f.sync();
   assert.deepEqual(f.labelsNow(), [LABEL]);
@@ -245,7 +242,7 @@ test("truncated file lists keep the label until the head is approved", async () 
 });
 
 test("label decisions are idempotent", () => {
-  assert.equal(labelAction({ labels: [] }, true), "add");
+  assert.equal(labelAction({ labels: [] }, true), "none");
   assert.equal(labelAction({ labels: [{ name: LABEL }] }, true), "none");
   assert.equal(labelAction({ labels: [LABEL] }, false), "remove");
   assert.equal(labelAction({ labels: [] }, false), "none");
@@ -272,9 +269,8 @@ test("all maintainer rule documents describe the label consistently", () => {
     const text = readFileSync(new URL("../" + doc, import.meta.url), "utf8");
     const line = text.split("\n").find((l) => l.includes("**Maintainer approval label.**"));
     assert.ok(line, doc);
-    assert.match(line, /needs-maintainer-approval/);
-    assert.match(line, /removes the label automatically/);
-    assert.match(line, /any new push puts the label back/);
+    assert.match(line, /Automation only removes an existing `needs-maintainer-approval` label/);
+    assert.match(line, /current head/);
     assert.match(line, /Agents never remove the label by hand/);
   }
 });

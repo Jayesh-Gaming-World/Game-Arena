@@ -1,6 +1,6 @@
 name: Maintainer approval label
 
-# Adds or removes the existing needs-maintainer-approval label (feedback #378).
+# Removes existing needs-maintainer-approval labels when approval is no longer pending.
 # Only the default branch is checked out; pull request data comes from the API.
 # GitHub blocks pull_request_target on this public repository. Fork runs are
 # read-only. Pushes to main, the schedule and manual runs use the default
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Synchronize the maintainer approval label
+      - name: Clean up existing maintainer approval labels
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |

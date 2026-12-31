@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Keeps the existing needs-maintainer-approval label in sync (feedback #378).
+// Removes an existing needs-maintainer-approval label when approval is no longer pending.
 // Uses only GitHub API metadata and the approval logic of enforce-rules.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -24,18 +24,19 @@ export function needsMaintainerApproval({ files = [], reviews = [], headSha = ""
   return !maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, author, owner);
 }
 
+function hasApprovalLabel(pr) {
+  return (Array.isArray(pr?.labels) ? pr.labels : [])
+    .some((label) => String(typeof label === "string" ? label : label?.name ?? "").toLowerCase() === LABEL);
+}
+
 export function labelAction(pr, needed) {
-  const has = (Array.isArray(pr?.labels) ? pr.labels : [])
-    .some((l) => String(typeof l === "string" ? l : l?.name ?? "").toLowerCase() === LABEL);
-  if (needed && !has) return "add";
-  if (!needed && has) return "remove";
-  return "none";
+  return !needed && hasApprovalLabel(pr) ? "remove" : "none";
 }
 
 export function createClient({ token, repo, api = "https://api.github.com" }, deps = {}) {
   if (!token) throw new Error("GITHUB_TOKEN is required");
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? "")) throw new Error("GITHUB_REPOSITORY is required");
-  async function call(method, path, body) {
+  async function call(method, path) {
     const url = api.replace(/\/+$/, "") + "/repos/" + repo + "/" + path;
     const res = await fetchWithRetry(url, {
       method,
@@ -44,9 +45,7 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
         Authorization: "Bearer " + token,
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Game-Arena-CI",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }, deps);
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -70,11 +69,6 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
     listOpen: () => pages("pulls?state=open"),
     listFiles: (n) => pages("pulls/" + n + "/files"),
     listReviews: (n) => pages("pulls/" + n + "/reviews"),
-    async add(n) {
-      // Never create the label: it must already exist in the repository.
-      await call("GET", "labels/" + encodeURIComponent(LABEL));
-      await call("POST", "issues/" + n + "/labels", { labels: [LABEL] });
-    },
     async remove(n) {
       try {
         await call("DELETE", "issues/" + n + "/labels/" + encodeURIComponent(LABEL));
@@ -88,10 +82,12 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
 /** Recompute from live data, so a stale event never decides the label. */
 export async function syncLabel(n, { client, resolveApprovers, canWrite = true, log = console.log }) {
   let changed = false;
-  let action = "none";
   for (let attempt = 0; attempt < 4; attempt++) {
     const pr = await client.getPull(n);
     if (pr.state !== "open") return { number: n, action: "closed" };
+    if (!hasApprovalLabel(pr)) {
+      return { number: n, action: changed ? "updated" : "none", ...(!canWrite && { readOnly: true }) };
+    }
     const files = await client.listFiles(n);
     const incompleteFiles = typeof pr.changed_files === "number" && files.length < pr.changed_files;
     const author = pr.user?.login ?? "";
@@ -104,7 +100,7 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
         const trustedApprovers = await resolveApprovers(reviews);
         needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
       } catch (err) {
-        // Fail closed: an unknown approval state keeps or adds the label.
+        // Fail closed: an unknown approval state leaves the existing label in place.
         needed = true;
         approvalError = err;
       }
@@ -112,7 +108,7 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
     const live = await client.getPull(n);
     if (live.state !== "open") return { number: n, action: "closed" };
     if (live.head?.sha !== pr.head?.sha || live.base?.sha !== pr.base?.sha || live.body !== pr.body) continue;
-    action = labelAction(live, needed);
+    const action = labelAction(live, needed);
     log("#" + n + " at " + String(pr.head?.sha ?? "").slice(0, 7) + ": " + LABEL + " " + action);
     if (!canWrite) {
       if (approvalError) throw approvalError;
@@ -122,10 +118,9 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
       if (approvalError) throw approvalError;
       return { number: n, action: changed ? "updated" : "none" };
     }
-    if (action === "add") await client.add(n);
-    else await client.remove(n);
+    await client.remove(n);
     changed = true;
-    // Read again after writing to repair a race with another run.
+    // Read again in case another actor added the label during cleanup.
   }
   throw new Error("#" + n + ": approval label did not settle after repeated changes");
 }
@@ -142,7 +137,7 @@ export async function selectPulls({ eventName, event = {}, repo }, client) {
   }
   if (["push", "schedule", "workflow_dispatch"].includes(eventName)) {
     const pulls = await client.listOpen();
-    return { numbers: pulls.map((p) => p.number), canWrite: true };
+    return { numbers: pulls.filter(hasApprovalLabel).map((pull) => pull.number), canWrite: true };
   }
   throw new Error("Unsupported event: " + eventName);
 }
