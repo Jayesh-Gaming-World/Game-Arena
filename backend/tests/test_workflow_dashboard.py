@@ -111,7 +111,7 @@ def test_dashboard_projects_expiry_and_preserves_previous_duration(client, dev):
     with get_connection() as conn:
         pr_workflow._move(conn, row, "merge_requested", now+timedelta(seconds=74), "completed", outcome="completed")
     done = page(client, dev, state="merge_requested")["rows"][0]
-    url = PATH + "/110/history"
+    url = "/api/dev/git-workflow/dashboard/{pr_number}/history".format(pr_number=110)
     assert client.get(url).status_code == 401
     assert client.get(url, headers=dev, params={"before": -1}).status_code == 422
     history = client.get(url, headers=dev).json()
