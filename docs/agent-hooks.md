@@ -129,7 +129,7 @@ until the real PR merges and feedback closes.
 ## Workflow queue reconciliation
 
 On each relevant event, refresh the affected PR with `sync_pr_workflow`.
-The three-minute Vercel cron calls `/api/internal/reconcile-pr-workflow`
+The daily Vercel cron (05:17 UTC) calls `/api/internal/reconcile-pr-workflow`
 using the existing `CRON_SECRET`. It reconciles up to eight PRs per run,
 including missed deliveries from the cached inventory. It never performs
 GitHub writes. Configure a read-only `GITHUB_TOKEN` for upstream metadata,
@@ -145,8 +145,8 @@ stage is still due. Stop on a denied claim. Follow docs/pr-lifecycle-claims.md.
 ```
 
 Schedule renewal independently of discovery. A worker holding a lease
-must renew every two minutes. The three-minute callback cannot keep a
-five-minute lease alive reliably. Observe the three-minute expiry cooldown
+must renew every two minutes. The daily fallback never renews a
+five-minute lease. Observe the three-minute expiry cooldown
 even when an event wakes the worker. The hook never grants a claim or
 authorizes a GitHub mutation.
 
