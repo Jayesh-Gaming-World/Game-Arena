@@ -32,7 +32,7 @@ def github_not_draft(monkeypatch):
 def claim_db(disposable_database):
     db.init_db()
     with db.get_connection() as connection:
-        connection.execute("TRUNCATE pr_lifecycle_jobs")
+        connection.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, pr_workflow_hints")
         connection.execute("TRUNCATE feedback, private_feedback RESTART IDENTITY CASCADE")
 
 
@@ -141,7 +141,7 @@ def test_local_claims_immediately_and_cloud_waits_five_minutes(claim_db):
 
 @pytest.mark.parametrize("job_type,status,seconds", [
     (READY, "in_progress", 300),
-    (POST_MERGE, "fixed", 900),
+    (POST_MERGE, "fixed", 300),
 ])
 def test_job_specific_lease_duration_on_claim_and_renewal(claim_db, job_type, status, seconds):
     params = args(1017, report(1017, status=status), job_type=job_type)
@@ -240,7 +240,7 @@ def test_expired_action_can_only_be_cleared_by_verified_original_invocation(clai
 
 @pytest.mark.parametrize("job_type,status,action,grace", [
     (READY, "in_progress", "mark_ready", 300),
-    (POST_MERGE, "fixed", "sync_fork", 900),
+    (POST_MERGE, "fixed", "sync_fork", 300),
 ])
 def test_stale_action_recovery_requires_both_expiry_and_elapsed_grace(
         claim_db, clock, job_type, status, action, grace):
@@ -478,9 +478,9 @@ def test_fork_sync_action_lock_is_shared_by_contributors_jobs(claim_db, clock):
     with pytest.raises(LifecycleError):
         dispatch("begin_pr_action", second | {"action": "sync_fork"}, LOGIN)
     # Let the fork lock go stale while the other job remains actively claimed.
-    clock[0] += timedelta(seconds=600)
+    clock[0] += timedelta(minutes=2)
     dispatch("renew_pr_claim", second, LOGIN)
-    clock[0] += timedelta(seconds=300)
+    clock[0] += timedelta(minutes=3)
     with pytest.raises(LifecycleError):
         dispatch("begin_pr_action", second | {"action": "sync_fork"}, LOGIN)
     takeover = p1 | {"worker_id": CLOUD, "invocation_id": "recover-fork"}
@@ -531,10 +531,13 @@ def test_actor_login_and_feedback_status_are_validated(claim_db):
         assert not result.get("job")
 
 
-def test_mcp_tools_enforce_auth_and_writer_scope(client, github):
+def test_mcp_tools_enforce_auth_and_writer_scope(client, github, monkeypatch):
     with db.get_connection() as connection:
-        connection.execute("TRUNCATE pr_lifecycle_jobs")
+        connection.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, pr_workflow_hints")
     feedback = report(1020)
+    monkeypatch.setattr("app.pr_workflow._observe", lambda *args: dict(
+        pr_number=1020, feedback_id=feedback, head_sha=HEAD, owner_login=LOGIN, owner_actor=ACTOR,
+        state="draft", mergeable=False, can_push=False))
     claim = args(1020, feedback)
     payload = {"name": "claim_pr_job", "arguments": claim}
     assert rpc(client, "invalid-token", "tools/call", payload).status_code == 401

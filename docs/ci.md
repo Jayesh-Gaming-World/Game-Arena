@@ -1,11 +1,9 @@
 # Lobby and dialog checks
 
-**[Maintainer-owned releases](pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the protected-file approval policy still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 The two checks below run in the separate Browser tests workflow
 (`browser-tests.yml`), not in pull request or push CI (feedback #371). See
@@ -191,7 +189,7 @@ GitHub branch protections remain in force. The checker uses trusted
 configuration from `main`. The separate `.github/workflows/enforce-rules-review.yml` workflow starts
 `enforce-rules` on review submissions and dismissals without replacing other checks.
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 An App approval never counts where the protected-file policy requires
 human maintainer approval. Maintainers must not give agents tokens that can
 submit reviews as them.
@@ -470,7 +468,7 @@ powers.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
-  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 Maintainer-only CI and Code review work stays with those roles, as described
 in the agent type docs.
@@ -586,11 +584,12 @@ approve the run. A Vercel preview authorization notice does not block review.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
 3. When the work is finished, tested locally and pushed, mark the draft
-   ready for the first time directly, with no claim and no CI wait. The four
+   ready under `draft_build` without waiting for CI. The four
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
-   CI converts the pull request to draft. Follow the CI rerun policy: acquire
+   Build picks up **Change Requested**. Follow the CI rerun policy and acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   verify Draft under the [repair protocol](pr-lifecycle-claims.md#change-requested),
    inspect the log, fix the pull request or merge current `main` into the branch after an
    unrelated fix lands there, push a new commit, and mark it ready again
    under that `address_ci_failures` claim.
@@ -637,19 +636,18 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Mark a finished, locally tested pull request ready for the first time with no
-claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
-fixing a pull request that was converted back to draft, and leave reviewing
+Mark a finished, locally tested pull request ready under `draft_build`
+without waiting for CI. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing an open PR in **Change Requested**. Verify Draft first. Leave reviewing
 (the policy-specific review claim) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [agent hooks guide](agent-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).
-For the narrower ready-for-review and post-merge jobs, use the
-[PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) once deployed and
-validated. It provides per-PR claims and durable action locks, not GitHub
-write authorization; both cooperating workers must use it before writing.
+Use the [PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) for all
+five jobs. The claim coordinates workers. Each worker also needs GitHub
+access before writing.
 
 ## Verify contributor webhook and lifecycle discovery
 

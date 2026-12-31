@@ -1,10 +1,14 @@
-"""Live GitHub Actions evidence for a maintainer reserving their own merge."""
+"""Live GitHub Actions evidence for reviews and merge reservations."""
 
 from app import distributed_review as review
 
 _FULL = review.REQUIRED | {"security-prepare", "security-node"}
 _SHARDS = ({"security-backend"}, {"security-backend (1)"}, {"security-backend (1)", "security-backend (2)"})
 _SKIP_ONLY = review.OPTIONAL_SKIPPED - {"notify-green"}
+
+
+class SelectedJobFailed(review.DistributedReviewError):
+    """A verified job failed. Pending, missing or ambiguous evidence is inconclusive."""
 
 
 def _page(path, key, **params):
@@ -62,6 +66,9 @@ def _lobby(binding, protected):
     # from multiple attempts or look past a failed or in-progress full run.
     for run in _runs(binding, "lobby-smoke")[:3]:
         jobs = _jobs(run)
+        if any(result in ("failure", "timed_out") for name, result in jobs.items()
+               if not (protected and name == "enforce-rules")):
+            raise SelectedJobFailed("A selected current-head Lobby startup job failed.")
         if not _FULL <= jobs.keys():
             raise review.DistributedReviewError("A mandatory Lobby startup job is missing.")
         if (protected and run.get("conclusion") == "failure" and jobs["enforce-rules"] == "failure"):
@@ -87,8 +94,11 @@ def _lobby(binding, protected):
     raise review.DistributedReviewError("No complete current-head Lobby startup run was found.")
 
 
-def _single_job(run, name):
-    if run.get("conclusion") != "success" or _jobs(run) != {name: "success"}:
+def _single_job(run, name, *, approval_may_be_pending=False):
+    jobs = _jobs(run)
+    if jobs.get(name) in ("failure", "timed_out") and not approval_may_be_pending:
+        raise SelectedJobFailed(f"Current-head {name} failed.")
+    if run.get("conclusion") != "success" or jobs != {name: "success"}:
         raise review.DistributedReviewError(f"Current-head {name} must pass.")
 
 
@@ -103,5 +113,5 @@ def verify(binding: dict, *, protected: bool) -> int:
     if waiting and (not rules or rules[0]["id"] <= waiting or not rules[0]["pull_requests"]):
         raise review.DistributedReviewError("A later rules check on this PR's approval is required.")
     if rules and rules[0]["id"] > lobby:
-        _single_job(rules[0], "enforce-rules")
+        _single_job(rules[0], "enforce-rules", approval_may_be_pending=protected)
     return lobby
