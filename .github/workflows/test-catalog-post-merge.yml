@@ -5,15 +5,8 @@ name: Test catalog post-merge
 # requests conflict. The GameArena Workflow on main calls this job to write it.
 # Pull requests never commit it; enforce-rules fails a pull request that does.
 #
-# Runs are serialized in one group and never cancel each other, so a queued run
-# always regenerates from the newest main. The script re-fetches main and
-# regenerates from scratch if main moves during its push, and never merges.
-#
-# Pushing to main: the default branch ruleset requires changes through a pull
-# request, so the push uses a token of the GitHub App game-arena-grok-bot, which
-# a maintainer must add as a bypass actor (Always) on that ruleset. The App
-# credentials come from the repository secrets CATALOG_APP_ID and
-# CATALOG_APP_PRIVATE_KEY. See docs/ci.md, "Post-merge test catalog".
+# The validated artifact is available even without a publishing App.
+# Only the tested main revision may be published. A newer push has its own run.
 on:
   workflow_call:
     secrets:
@@ -21,7 +14,6 @@ on:
         required: false
       CATALOG_APP_PRIVATE_KEY:
         required: false
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,6 +31,31 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check out the verified main revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate and validate the test catalog
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from "node:fs";
+          import { checkGeneratedCatalog } from "./tools/check-test-catalog.mjs";
+          const result = checkGeneratedCatalog();
+          if (!result.ok) throw new Error(result.problems.join("\n"));
+          writeFileSync(process.env.RUNNER_TEMP + "/test_suites_catalog.json", JSON.stringify(result.catalog, null, 2) + "\n");
+          console.log(result.stdout);
+          NODE
+      - name: Save the verified catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-catalog-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test_suites_catalog.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Check that the App credentials are configured
         id: creds
         env:
@@ -48,7 +65,7 @@ jobs:
           set -euo pipefail
           if [ -z "$CATALOG_APP_ID" ] || [ -z "$CATALOG_APP_PRIVATE_KEY" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Test catalog::CATALOG_APP_ID or CATALOG_APP_PRIVATE_KEY is not set, so the catalog was not regenerated. A maintainer must add both repository secrets and allow the App to bypass the default-branch ruleset."
+            echo "::warning title=Test catalog::The catalog artifact is ready. Publishing to main was skipped because the catalog App credentials are missing."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -60,21 +77,19 @@ jobs:
           app-id: ${{ secrets.CATALOG_APP_ID }}
           private-key: ${{ secrets.CATALOG_APP_PRIVATE_KEY }}
           permission-contents: write
-      - name: Check out the latest main
+      - name: Prepare authenticated checkout for publication
         if: steps.creds.outputs.configured == 'true'
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: true
-      - uses: actions/setup-node@v4
-        if: steps.creds.outputs.configured == 'true'
-        with:
-          node-version: 22
-      - name: Regenerate the test catalog and commit it if it changed
+      - name: Publish the verified catalog if main is unchanged
         if: steps.creds.outputs.configured == 'true'
         env:
+          VERIFIED_SHA: ${{ github.sha }}
+          VERIFIED_CATALOG: ${{ runner.temp }}/test_suites_catalog.json
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
         run: bash tools/regenerate-test-catalog-post-merge.sh

@@ -644,6 +644,8 @@ def _verified_ci(binding):
             by_name[job["name"]] = job.get("conclusion")
         if any(name not in by_name for name in REQUIRED):
             raise DistributedReviewError("A mandatory or admission check is missing.")
+        if any(by_name[name] != "skipped" for name in POST_MERGE_JOBS & by_name.keys()):
+            raise DistributedReviewError("Post-merge jobs must never run on pull requests.")
         # Non-full label/body-only runs do not replace a prior full run.
         if all(by_name[name] == "skipped" for name in REQUIRED - {"enforce-rules"}):
             if run.get("conclusion") != "success" or by_name["enforce-rules"] not in ("success", "skipped"):

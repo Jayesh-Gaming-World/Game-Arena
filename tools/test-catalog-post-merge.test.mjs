@@ -60,10 +60,10 @@ test("security checks the generator on every run, independent of the Node test s
   assert.doesNotMatch(step, /if:/);
 });
 
-test("main and manual catalog jobs share serialized regeneration with the App token", () => {
+test("main regenerates without secrets and only the publisher uses the App token", () => {
   const doc = yaml.load(read(".github/workflows/test-catalog-post-merge.yml"));
   const on = doc.on ?? doc[true];
-  assert.deepEqual(Object.keys(on).sort(), ["workflow_call", "workflow_dispatch"]);
+  assert.deepEqual(Object.keys(on).sort(), ["workflow_call"]);
   const caller = yaml.load(read(".github/workflows/lobby-smoke.yml")).jobs["post-merge-test-catalog"];
   assert.equal(caller.uses, "./.github/workflows/test-catalog-post-merge.yml");
   assert.deepEqual(Object.keys(on.workflow_call.secrets).sort(), ["CATALOG_APP_ID", "CATALOG_APP_PRIVATE_KEY"]);
@@ -80,8 +80,19 @@ test("main and manual catalog jobs share serialized regeneration with the App to
   assert.ok(token, "creates an App token");
   assert.equal(token.with["app-id"], "$" + "{{ secrets.CATALOG_APP_ID }}");
   assert.equal(token.with["private-key"], "$" + "{{ secrets.CATALOG_APP_PRIVATE_KEY }}");
-  const checkout = steps.find((s) => String(s.uses).startsWith("actions/checkout@"));
-  assert.equal(checkout.with.ref, "main");
+  const [source, checkout] = steps.filter((s) => String(s.uses).startsWith("actions/checkout@"));
+  assert.equal(source.with.ref, "$" + "{{ github.sha }}");
+  assert.equal(source.with["persist-credentials"], false);
+  const generate = steps.find((s) => s.run?.includes("checkGeneratedCatalog"));
+  const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
+  assert.ok(generate && upload && steps.indexOf(generate) < steps.indexOf(upload));
+  assert.ok(steps.indexOf(upload) < steps.indexOf(token));
+  for (const step of steps.slice(0, steps.indexOf(upload) + 1)) assert.equal(step.if, undefined);
+  assert.equal(checkout.with.ref, source.with.ref);
+  assert.equal(token.if, "steps.creds.outputs.configured == 'true'");
+  assert.equal(steps.at(-1).if, token.if);
+  assert.equal(steps.at(-1).env.VERIFIED_SHA, source.with.ref);
+  assert.equal(steps.at(-1).env.VERIFIED_CATALOG, upload.with.path);
   assert.match(checkout.with.token, /steps\.app-token\.outputs\.token/);
   assert.ok(steps.some((s) => s.run === "bash tools/regenerate-test-catalog-post-merge.sh"));
   assert.ok(existsSync(join(root, "tools/regenerate-test-catalog-post-merge.sh")));
@@ -234,6 +245,24 @@ test("a failing generator fails the job and pushes nothing", () => {
     const r = runJob(work);
     assert.notEqual(r.status, 0);
     assert.equal(git(remote, "rev-parse", "main"), head);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("publish only the validated artifact for the current main commit", () => {
+  const { dir, remote, seed, work } = makeRepo();
+  try {
+    const before = git(remote, "rev-parse", "main");
+    const path = join(dir, "verified.json");
+    writeFileSync(path, '{"verified":true}\n');
+    const current = mergeTest(seed, "another.test.mjs");
+    const stale = runJob(work, { VERIFIED_SHA: before, VERIFIED_CATALOG: path });
+    assert.equal(stale.status, 0, stale.stderr);
+    assert.equal(git(remote, "rev-parse", "main"), current);
+    const result = runJob(work, { VERIFIED_SHA: current, VERIFIED_CATALOG: path });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(git(remote, "show", "main:" + CATALOG)), { verified: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -145,8 +145,14 @@ test("main merges display one GameArena Workflow run with independent post-merge
   const catalog = lobby.jobs["post-merge-test-catalog"];
   assert.equal(lobby.name, "Lobby startup");
   assert.equal(evaluate(lobby["run-name"], main), "GameArena Workflow");
+  assert.equal(labeler.needs, undefined);
+  assert.deepEqual(catalog.needs, ["plan", "ci-admission", "security", "game-performance", "watchdog", "production-alias"]);
+  assert.equal(evaluate(catalog.if, main, [], { result: "failure" }), false);
+  for (const name of catalog.needs) {
+    if (name !== "ci-admission") assert.equal(evaluate(catalog.if, main, [name]), false);
+  }
+  assert.equal(evaluate(catalog.if, { ...main, repository: "other/fork" }), false);
   for (const job of [labeler, catalog]) {
-    assert.equal(job.needs, undefined);
     assert.equal(evaluate(job.if, main), true);
     for (const event of [
       prEvent(321, "synchronize"),
@@ -193,9 +199,9 @@ test("admission gate retries API errors and fails loudly without admitting when 
 
 test("security shards wait for cheap gates for the runner budget; browser suites stay outside admission", () => {
   const dependents = Object.entries(lobby.jobs).filter(([name, job]) => name !== "notify-green" && [job.needs ?? []].flat().includes("ci-admission"));
-  assert.deepEqual(dependents.map(([name]) => name), ["security-backend", "security-node", "production-alias", "check-pr-conflicts", "contributor-approval-label"]);
+  assert.deepEqual(dependents.map(([name]) => name), ["security-backend", "security-node", "production-alias", "check-pr-conflicts", "contributor-approval-label", "post-merge-test-catalog"]);
   for (const [name, job] of Object.entries(lobby.jobs)) {
-    if (["production-alias", "check-pr-conflicts", "contributor-approval-label"].includes(name)) {
+    if (["production-alias", "check-pr-conflicts", "contributor-approval-label", "post-merge-test-catalog"].includes(name)) {
       assert.match(String(job.if), /github\.event_name == 'push'/);
       continue;
     }

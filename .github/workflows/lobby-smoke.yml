@@ -731,7 +731,14 @@ jobs:
 
   post-merge-test-catalog:
     name: post-merge-test-catalog
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, ci-admission, security, game-performance, watchdog, production-alias]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      needs.plan.result == 'success' && needs.ci-admission.result == 'success' &&
+      needs.security.result == 'success' && needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' && needs.production-alias.result == 'success'
     permissions:
       contents: read
     uses: ./.github/workflows/test-catalog-post-merge.yml
