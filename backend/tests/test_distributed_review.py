@@ -582,3 +582,30 @@ def test_merge_reconciliation_never_attributes_uncertain_head(review_db, scenari
             assert "differs from reserved head" in result["note"]
         else:
             assert result["state"] == "merged" and result["merge_commit_sha"] == "c" * 40
+
+
+def test_agent_instruction_classifier_matches_shared_cases():
+    import json
+    from pathlib import Path
+
+    cases = json.loads((Path(__file__).resolve().parents[2] / "tools/fixtures/agent-instruction-edits.json").read_text())
+    for case in cases:
+        entry = {"filename": "AGENTS.md", "status": "modified"}
+        assert review._safe_instruction_edit(entry, case["beforeText"], case["afterText"]) is case["safe"], case["name"]
+        assert not review._safe_instruction_edit({**entry, "previous_filename": "old.md"},
+                                                 case["beforeText"], case["afterText"]), case["name"]
+
+
+def test_maintainer_protected_policy_requires_approval_for_safeguards(review_db, monkeypatch):
+    binding = review._pr_binding(make_pr(PR, 1), PR)
+    with db.get_connection() as connection:
+        ordinary = [{"filename": ".github/workflows/browser-tests.yml", "status": "modified"}]
+        assert review._verified_protected_files(connection, binding, files=ordinary, reviews=None)
+        for path in [".github/CODEOWNERS", "tools/maintainer-approvers.json",
+                     "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
+                     ".github/workflows/lobby-smoke.yml", "AGENTS.md"]:
+            with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+                review._verified_protected_files(connection, binding, files=[{"filename": path}], reviews=None)
+        with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+            review._verified_protected_files(connection, {**binding, "author_login": CONTRIBUTOR.login},
+                                             files=ordinary, reviews=None)

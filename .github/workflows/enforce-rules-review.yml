@@ -46,6 +46,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -56,7 +57,21 @@ jobs:
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));
-            const files = pages.flat().map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status }));
+            const { loadInstructionContents, decodeInstructionContent } = await import("./tools/check_pr_rules.mjs");
+            const listed = pages.flat().map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status }));
+            // The base checkout can still be on the previous policy during rollout.
+            const files = !loadInstructionContents ? listed : await loadInstructionContents(
+              listed, process.env.PR_BASE_SHA, process.env.PR_HEAD_SHA, async (path, ref) => {
+                const encoded = path.split("/").map(encodeURIComponent).join("/");
+                const response = await fetch("https://api.github.com/repos/" + process.env.REPO +
+                  "/contents/" + encoded + "?ref=" + ref, {
+                    headers: { Authorization: "Bearer " + process.env.GH_TOKEN,
+                      Accept: "application/vnd.github+json", "User-Agent": "game-arena-rules" },
+                  });
+                if (!response.ok) throw new Error("Instruction content unavailable");
+                return decodeInstructionContent(await response.json());
+              });
+
             const reviewPages = JSON.parse(readFileSync("pr-reviews-pages.json", "utf8"));
             const reviews = reviewPages.flat().map((r) => ({
               id: r.id,

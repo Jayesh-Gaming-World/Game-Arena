@@ -4,7 +4,7 @@
 A verified maintainer with CI and Merge roles may handle their own PR through
 production verification. In either review mode, `reserve_maintainer_merge`
 replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and independent human approval for protected files still apply.
+Tests and the protected-file approval policy still apply.
 The standard handoffs below remain mandatory for all contributor PRs.
 
 `https://game-arena-live.vercel.app/mcp` lets approved developers' assistants read and triage private

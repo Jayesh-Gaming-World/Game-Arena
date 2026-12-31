@@ -3,7 +3,7 @@
 // Uses only GitHub API metadata and the approval logic of enforce-rules.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { changedPaths, maintainerApprovedCurrentHead, PROTECTED_PATHS, PROTECTED_PREFIXES, parseLifecycleOwner } from "./check_pr_rules.mjs";
+import { changedPaths, maintainerApprovedCurrentHead, PROTECTED_PATHS, PROTECTED_PREFIXES, parseLifecycleOwner, requiresHumanApproval, loadInstructionContents, decodeInstructionContent } from "./check_pr_rules.mjs";
 import { loadApproverConfig, resolveTrustedApprovers } from "./maintainer_approvers.mjs";
 import { RULE_FILES } from "./rules-sha.mjs";
 import { cliRetryDeps, fetchWithRetry } from "./github-api-retry.mjs";
@@ -20,6 +20,8 @@ export function ruleFileChanges(files) {
 
 export function needsMaintainerApproval({ files = [], reviews = [], headSha = "", trustedApprovers = [], author = "", owner = "", incompleteFiles = false } = {}) {
   if (!incompleteFiles && ruleFileChanges(files).length === 0) return false;
+  if (!requiresHumanApproval(files, { author, owner, trustedApprovers }) && !incompleteFiles &&
+      !changedPaths(files).some(p => p.startsWith("docs/bots/"))) return false;
   if (!String(author ?? "").trim()) return true;
   return !maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, author, owner);
 }
@@ -67,6 +69,8 @@ export function createClient({ token, repo, api = "https://api.github.com" }, de
   }
   return {
     getPull: (n) => call("GET", "pulls/" + n),
+    readInstruction: async (path, ref) => decodeInstructionContent(await call("GET",
+      "contents/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=" + ref)),
     listOpen: () => pages("pulls?state=open"),
     listFiles: (n) => pages("pulls/" + n + "/files"),
     listReviews: (n) => pages("pulls/" + n + "/reviews"),
@@ -101,8 +105,11 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
     if (incompleteFiles || ruleFileChanges(files).length > 0) {
       try {
         const reviews = await client.listReviews(n);
-        const trustedApprovers = await resolveApprovers(reviews);
-        needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
+        const trustedApprovers = await resolveApprovers(reviews, owner.valid ? owner.login : "");
+        const enriched = client.readInstruction ? await loadInstructionContents(
+          files, pr.base?.sha, pr.head?.sha, client.readInstruction,
+        ) : files;
+        needed = needsMaintainerApproval({ files: enriched, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
       } catch (err) {
         // Fail closed: an unknown approval state keeps or adds the label.
         needed = true;
@@ -164,7 +171,7 @@ async function main() {
       await syncLabel(n, {
         client,
         canWrite,
-        resolveApprovers: (reviews) => resolveTrustedApprovers(reviews, config, ctx, deps),
+        resolveApprovers: (reviews, owner) => resolveTrustedApprovers(reviews, config, ctx, deps, owner),
       });
     } catch (err) {
       console.error("::error title=Maintainer approval label::#" + n + ": " + String(err?.message ?? err).replace(/\r?\n/g, " "));
