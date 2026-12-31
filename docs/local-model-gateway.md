@@ -30,6 +30,37 @@ The process serves streaming `POST /v1/chat/completions` and
 `stream: true` on chat requests. If you set `--port PORT`, open the
 loopback URL printed by the CLI.
 
+## WebSocket clients
+
+Connect to `ws://127.0.0.1:9000/ws` when you run the gateway with
+`--port 9000`. The default CLI port uses `ws://127.0.0.1:8765/ws`.
+Developer Chat and OpenClaw continue to use the HTTP routes above.
+
+Send the local gateway key in the WebSocket handshake as
+`Authorization: Bearer <gateway key>`. A browser client on the gateway's
+own origin can instead send this first JSON message after opening the socket:
+
+```json
+{"type":"auth","key":"YOUR_LOCAL_GATEWAY_KEY"}
+```
+
+After receiving `{"type":"ready"}`, send a Chat Completions request as one
+JSON message. Use a model or alias from the gateway's model list:
+
+```json
+{"model":"review","messages":[{"role":"user","content":"Summarize this change."}],"stream":true}
+```
+
+Each completion chunk arrives as its own JSON text message. A literal
+`[DONE]` marks the end of the turn. A failed turn sends an `error` JSON
+object before `[DONE]`. Send a new request on the same socket after
+`[DONE]`, or send `{"type":"cancel"}` during a turn to cancel it.
+Run one turn at a time per connection.
+
+The local gateway key authorizes access to the socket. Inference uses the
+ChatGPT account connected in Developer Chat. If you regenerate the gateway
+key, reconnect with the new key.
+
 ChatGPT credentials use a private file at
 `~/.config/game-arena/chatgpt.json`. The gateway tracks provider-reported
 input, cached input and output tokens for the process session. Use ChatGPT

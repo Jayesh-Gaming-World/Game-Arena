@@ -2,15 +2,17 @@
 import argparse
 import asyncio
 from collections import defaultdict
+from contextlib import aclosing
 import json
 from hmac import compare_digest
 from pathlib import Path
 import secrets
 import time
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.datastructures import Headers
 
 from app.gateway_auth import GatewayAuth, GatewayAuthError
 from app.gateway_inference import ChatRequest, GatewayInferenceError, list_models, stream_chat
@@ -19,6 +21,33 @@ ASSETS = Path(__file__).with_name("gateway_web")
 PORT = 8765
 COOKIE = "arena_gateway_session"
 MAX_BYTES = 2_000_000
+WS_AUTH_TIMEOUT = 10
+DONE = "[DONE]"
+
+
+class SocketProtocolError(Exception):
+    def __init__(self, code: int):
+        self.code = code
+
+
+async def socket_text(socket: WebSocket) -> str:
+    message = await socket.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message["code"])
+    payload = message.get("text")
+    if payload is None:
+        raise SocketProtocolError(1003)
+    if len(payload.encode()) > MAX_BYTES:
+        raise SocketProtocolError(1009)
+    return payload
+
+
+def socket_command(payload: str, command: str) -> dict | None:
+    try:
+        message = json.loads(payload)
+    except (ValueError, RecursionError):
+        return None
+    return message if isinstance(message, dict) and message.get("type") == command else None
 
 
 def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = None) -> FastAPI:
@@ -32,11 +61,17 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     slots = asyncio.Semaphore(4)
     app = FastAPI(title="Game Arena Model Gateway", docs_url=None, redoc_url=None, openapi_url=None)
 
+    def valid_host(headers: Headers) -> bool:
+        return headers.getlist("host") == [host]
+
+    def valid_origin(headers: Headers) -> bool:
+        return headers.getlist("origin") in ([], [origin])
+
     @app.middleware("http")
     async def loopback_only(request: Request, call_next):
-        if request.headers.getlist("host") != [host]:
+        if not valid_host(request.headers):
             return JSONResponse({"detail": "Use the gateway's 127.0.0.1 address."}, status_code=421)
-        if request.headers.get("origin") not in (None, origin):
+        if not valid_origin(request.headers):
             return JSONResponse({"detail": "Cross-origin requests are disabled."}, status_code=403)
         response = await call_next(request)
         response.headers.update({
@@ -64,9 +99,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
                 or not compare_digest(csrf.encode(), browser_key.encode())):
             raise HTTPException(403, "Open the Developer page on the local gateway.")
 
+    def valid_bearer(authorization: str) -> bool:
+        return authorization.isascii() and compare_digest(authorization, f"Bearer {cli_key}")
+
     def api_request(request: Request):
-        authorization = request.headers.get("authorization", "")
-        if not compare_digest(authorization.encode(), f"Bearer {cli_key}".encode()):
+        if not valid_bearer(request.headers.get("authorization", "")):
             raise HTTPException(401, "Use the OpenClaw key from the local Developer page.",
                                 headers={"WWW-Authenticate": "Bearer"})
 
@@ -153,16 +190,13 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             {"id": model, "object": "model", "created": 0, "owned_by": "game-arena"} for model in ids
         ]}
 
-    async def chat(request: Request):
-        raw = bytearray()
-        async for chunk in request.stream():
-            if len(raw) + len(chunk) > MAX_BYTES:
-                raise HTTPException(413, "Request body is too large.")
-            raw.extend(chunk)
+    def chat_body(raw: bytes | str) -> ChatRequest:
         try:
-            body = ChatRequest.model_validate_json(bytes(raw))
+            return ChatRequest.model_validate_json(raw)
         except ValidationError:
             raise HTTPException(422, "Invalid Chat Completions request.") from None
+
+    async def prepare_chat(body: ChatRequest):
         if not body.stream:
             raise HTTPException(400, "This gateway requires stream=true.")
         token = await auth.access_token()
@@ -178,11 +212,20 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             counters["cached_input_tokens"] += (received.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
 
         async def frames():
-            async with slots:
-                async for frame in stream_chat(token, target, body, on_usage=record):
+            async with slots, aclosing(stream_chat(token, target, body, on_usage=record)) as stream:
+                async for frame in stream:
                     yield frame
 
-        return StreamingResponse(frames(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+        return frames()
+
+    async def chat(request: Request):
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAX_BYTES:
+                raise HTTPException(413, "Request body is too large.")
+            raw.extend(chunk)
+        frames = await prepare_chat(chat_body(bytes(raw)))
+        return StreamingResponse(frames, media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @app.post("/local/chat")
     async def browser_chat(request: Request):
@@ -193,6 +236,77 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     async def openclaw_chat(request: Request):
         api_request(request)
         return await chat(request)
+
+    async def socket_reply(socket: WebSocket, payload: str):
+        try:
+            frames = await prepare_chat(chat_body(payload))
+            try:
+                async for frame in frames:
+                    # The inference adapter emits one complete SSE data frame at a time.
+                    data = frame.removeprefix("data: ").rstrip("\n")
+                    if data != DONE:
+                        await socket.send_text(data)
+            finally:
+                await frames.aclose()
+        except (HTTPException, GatewayAuthError, GatewayInferenceError) as error:
+            if isinstance(error, HTTPException):
+                message, code = error.detail, f"http_{error.status_code}"
+            elif isinstance(error, GatewayAuthError):
+                message, code = str(error), "chatgpt_sign_in_required"
+            else:
+                message, code = str(error), error.code
+            await socket.send_json({"error": {"message": message, "type": "gateway_error", "code": code}})
+
+    async def socket_turn(socket: WebSocket, payload: str):
+        reply = asyncio.create_task(socket_reply(socket, payload))
+        incoming = asyncio.create_task(socket_text(socket))
+        try:
+            finished, _ = await asyncio.wait((reply, incoming), return_when=asyncio.FIRST_COMPLETED)
+            if incoming in finished:
+                command = socket_command(incoming.result(), "cancel")
+                if command is None:
+                    raise SocketProtocolError(1008)
+            if reply in finished:
+                reply.result()
+        finally:
+            for task in (reply, incoming):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(reply, incoming, return_exceptions=True)
+        await socket.send_text(DONE)
+
+    @app.websocket("/ws")
+    async def websocket_chat(socket: WebSocket):
+        if not valid_host(socket.headers) or not valid_origin(socket.headers):
+            await socket.close(code=1008)
+            return
+        bearer = socket.headers.get("authorization")
+        if bearer is not None and not valid_bearer(bearer):
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        try:
+            if bearer is None:
+                raw = await asyncio.wait_for(socket_text(socket), timeout=WS_AUTH_TIMEOUT)
+                message = socket_command(raw, "auth")
+                supplied = message.get("key") if message else None
+                if not isinstance(supplied, str) or len(supplied) > 128:
+                    raise SocketProtocolError(1008)
+                bearer = f"Bearer {supplied}"
+                if not valid_bearer(bearer):
+                    raise SocketProtocolError(1008)
+            await socket.send_json({"type": "ready"})
+            while True:
+                payload = await socket_text(socket)
+                if not valid_bearer(bearer):
+                    raise SocketProtocolError(1008)
+                await socket_turn(socket, payload)
+        except WebSocketDisconnect:
+            return
+        except TimeoutError:
+            await socket.close(code=1008)
+        except SocketProtocolError as error:
+            await socket.close(code=error.code)
 
     return app
 
@@ -218,7 +332,8 @@ def main():
     state = Path.home() / ".config" / "game-arena" / "chatgpt.json"
     print(f"Game Arena Developer · http://127.0.0.1:{args.port}/", flush=True)
     uvicorn.run(create_gateway(args.port, state, routes), host="127.0.0.1", port=args.port,
-                access_log=False, proxy_headers=False)
+                access_log=False, proxy_headers=False, ws="websockets",
+                ws_max_size=MAX_BYTES, ws_max_queue=16)
 
 
 if __name__ == "__main__":
