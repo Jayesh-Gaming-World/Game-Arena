@@ -256,7 +256,9 @@ test("main reconciles owner labels through the combined workflow using a trusted
   const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
   assert.match(checkout.with.ref, /github\.event\.repository\.default_branch/);
   assert.equal(checkout.with["persist-credentials"], false);
-  assert.ok(job.steps.some((step) => /node tools\/pr-owner-labels\.mjs/.test(step.run ?? "")));
+  const reconcile = job.steps.find((step) => /node tools\/pr-owner-labels\.mjs/.test(step.run ?? ""));
+  assert.ok(reconcile);
+  assert.equal(reconcile.env?.EVENT_NAME, "${{ github.event_name }}");
 });
 
 test("ownership contract is published and linked from CONTRIBUTING.md", () => {
