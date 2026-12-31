@@ -5,7 +5,8 @@ import { checkGamerId, loadGamerIdSuggestions, saveGamerId, type PlayerProfile }
 import { changesLabel, gamerIdFormatProblem, limitFromError, GAMER_ID_MAX } from "./gamerId";
 import { PanelClose } from "./PanelHeader";
 
-type Status = { tone: "idle" | "checking" | "ok" | "bad" | "error"; message: string };
+// "retry" is a temporary save failure: the ID already passed its check, so it can be sent again.
+type Status = { tone: "idle" | "checking" | "ok" | "bad" | "error" | "retry"; message: string };
 
 const IDLE: Status = { tone: "idle", message: "3–20 letters or numbers. _ and - can go between them." };
 const AVAILABLE: Status = { tone: "ok", message: "✓ Available" };
@@ -100,7 +101,7 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
     }
   }
 
-  const canSave = status.tone === "ok" && !saving && !exhausted && !unchanged;
+  const canSave = (status.tone === "ok" || status.tone === "retry") && !saving && !exhausted && !unchanged;
 
   async function save() {
     if (!canSave) return;
@@ -116,8 +117,10 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
       } else if (isApiError(error) && error.status === 409) {
         setStatus({ tone: "bad", message: TAKEN });
         await refreshSuggestions();
+      } else if (isApiError(error) && error.status === 422) {
+        setStatus({ tone: "bad", message: error.detail });
       } else {
-        setStatus({ tone: "error", message: isApiError(error) && error.status === 422 ? error.detail : "Could not save. Try again." });
+        setStatus({ tone: "retry", message: "Could not save. Try again." });
       }
     } finally {
       setSaving(false);
@@ -175,7 +178,7 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
         style={[styles.input, status.tone === "ok" && styles.inputOk, status.tone === "bad" && styles.inputBad, locked && styles.disabled]}
       />
       <Text nativeID="arena-gamer-id-status" accessibilityLiveRegion="polite"
-        style={[styles.status, status.tone === "ok" && styles.statusOk, (status.tone === "bad" || status.tone === "error") && styles.statusBad]}>
+        style={[styles.status, status.tone === "ok" && styles.statusOk, (status.tone === "bad" || status.tone === "error" || status.tone === "retry") && styles.statusBad]}>
         {exhausted ? "Saving is paused until your next change unlocks." : status.message}
       </Text>
       <Pressable
