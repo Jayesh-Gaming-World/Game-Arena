@@ -199,6 +199,106 @@ def test_validation_failure_does_not_reopen_merged_pr(live, clock):
 
 
 
+def discover(stage, who=OWNER):
+    return flow.dispatch("list_pr_workflow", {"actor": "chatgpt", "stage": stage}, who)["jobs"]
+
+
+def test_discovery_retries_overdue_checks_without_delivery_or_cron(live, clock):
+    live.update(state="ready", ci="pending")
+    sync()
+    live.update(ci="failed")
+    clock[0] += timedelta(seconds=179)
+    assert not discover("review")
+    assert state()["reason"] == "prerequisites"
+    clock[0] += timedelta(seconds=1)
+    assert not discover("review")
+    assert state()["state"] == "change_requested"
+
+
+def test_discovery_scopes_event_reads_to_current_fixer(live, clock):
+    sync()
+    live.update(state="ready", ci="failed")
+    flow.hint("pull_request", {"repository": {"full_name": jobs.REPOSITORY}, "pull_request": {"number": PR}})
+    assert not discover("change", OTHER)
+    assert state()["state"] == "draft_requested"
+    assert [row["pr_number"] for row in discover("change", AUTHOR)] == [PR]
+
+
+def test_main_push_wakes_merge_without_waiting_for_retry(live, clock):
+    live.update(state="ready", verdict="approved")
+    finish(claim(live, jobs.REVIEW, OWNER), OWNER, outcome="approved")
+    live.update(main_green=False)
+    assert sync()["reason"] == "merge_prerequisites"
+    live.update(main_green=True)
+    clock[0] += timedelta(seconds=1)
+    assert not discover("merge")
+    flow.hint("push", {"repository": {"full_name": jobs.REPOSITORY}, "ref": "refs/heads/main"})
+    assert [row["pr_number"] for row in discover("merge")] == [PR]
+
+
+def test_failed_read_preserves_hint_until_retry(live, clock, monkeypatch):
+    live.update(state="ready", ci="pending")
+    sync()
+    clock[0] += timedelta(minutes=3)
+    reads = []
+
+    def observe(*args):
+        reads.append(args)
+        if len(reads) == 1:
+            raise jobs.LifecycleError("unavailable")
+        return dict(live, ci="green")
+
+    monkeypatch.setattr(flow, "_observe", observe)
+    assert not discover("review")
+    assert not discover("review")
+    assert len(reads) == 1
+    clock[0] += timedelta(minutes=3)
+    assert [row["pr_number"] for row in discover("review")] == [PR]
+    assert len(reads) == 2
+
+
+def test_daily_fallback_prefers_recent_missing_pr_in_large_inventory(live):
+    from app.dev_git_workflow import Pull, PullSnapshot
+
+    inventory = PullSnapshot("ok", None, True, tuple(
+        Pull(n, live["feedback_id"], True, "merged" if n != PR else "draft", AUTHOR.login, "chatgpt")
+        for n in range(PR - 6, PR + 7)))
+    assert flow.reconcile_due(inventory, limit=1)["checked"] == 1
+    with db.get_connection() as conn:
+        assert not conn.execute("SELECT 1 FROM pr_workflow_hints").fetchone()
+    assert state()["state"] == "draft_requested"
+
+
+def test_daily_fallback_recovers_missed_ready_transition(live, clock):
+    from app.dev_git_workflow import PullSnapshot
+
+    assert sync()["state"] == "draft_requested"
+    live.update(state="ready")
+    clock[0] += timedelta(days=1)
+    assert flow.reconcile_due(PullSnapshot("unavailable", None, False, ()))["checked"] == 1
+    assert state()["state"] == "review_requested"
+
+
+def test_new_event_during_discovery_survives_old_read(live, clock, monkeypatch):
+    live.update(state="ready", ci="pending")
+    sync()
+    clock[0] += timedelta(minutes=3)
+    reads = []
+
+    def observe(*args):
+        reads.append(args)
+        if len(reads) == 1:
+            clock[0] += timedelta(seconds=1)
+            flow.hint("pull_request", {"repository": {"full_name": jobs.REPOSITORY}, "pull_request": {"number": PR}})
+            return live.copy()
+        return dict(live, ci="green")
+
+    monkeypatch.setattr(flow, "_observe", observe)
+    assert not discover("review")
+    assert [row["pr_number"] for row in discover("review")] == [PR]
+    assert len(reads) == 2
+
+
 def test_cron_discovery_signature_and_webhook_recovery(live, monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
@@ -228,8 +328,9 @@ def test_cron_discovery_signature_and_webhook_recovery(live, monkeypatch):
         event["x-hub-signature-256"] = "sha256=" + hmac.digest(b"test-only", payload, "sha256").hex()
         assert client.post(endpoint, content=payload, headers=event).status_code == 204
         live.update(ci="green")
-        assert client.get(path, headers=headers).json()["checked"] == 1
+        assert [row["pr_number"] for row in discover("review")] == [PR]
         assert state()["reason"] is None
+        assert client.get(path, headers=headers).json()["checked"] == 0
 
 
 def test_in_progress_review_is_fenced_on_new_head(live):
