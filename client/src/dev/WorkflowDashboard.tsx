@@ -17,21 +17,24 @@ type Work = {
   feedback_id: number; message: string; pr_number: number | null; state: string;
   github_login: string | null; actor: string | null; performer_role: string | null;
   started_at: string | null; lease_expires_at: string | null; next_check_at: string | null;
-  reason: string | null; updated_at: string; duration_seconds: number | null; dropped_count: number;
+  reason: string | null; blocker?: string | null; updated_at: string; duration_seconds: number | null; dropped_count: number;
 };
 type Snapshot = { server_time: string; counts: Record<string, number>; rows: Work[]; total: number };
 const limit = 50;
+const refreshSeconds = 15;
 const stages = ["draft", "review", "change", "merge", "validation"];
 const states = ["open", ...stages.flatMap(stage => [stage + "_requested", stage + "_in_progress"]), "closed"];
 const words = (key: string) => key.replace(/^validation_/, "post-validation_").replaceAll("_", " ");
 const labels: Record<string, string> = {
+  unlinked: "Unlinked feedback", prerequisites: "Waiting for verified PR checks",
+  merge_prerequisites: "Waiting for merge checks", cooldown: "Lease expired · Cooldown",
   change_requested: "Change Requested", convert_to_draft: "Ready on GitHub · Move to Draft before editing",
   backfill_v1: "Imported into workflow", backfill_github_opened_draft: "Opened as Draft",
   backfill_github_opened_ready: "Opened as Ready", backfill_github_ready_for_review: "Marked ready for review",
   backfill_github_convert_to_draft: "Moved to Draft", feedback_unassigned: "Feedback needs a fixer",
   feedback_fixed: "Feedback already marked fixed",
 };
-const label = (key: string) => labels[key] ?? words(key).replace(/^./, c => c.toUpperCase());
+const label = (key: string) => labels[key] ?? (key.includes(" ") ? key : words(key).replace(/^./, c => c.toUpperCase()));
 const time = (value: string) => new Date(value).toLocaleString(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
 });
@@ -99,7 +102,7 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
           <strong>Round {round}</strong>
           <ol>{events.map(event => <li key={event.cursor}>
             <time dateTime={event.at}>{time(event.at)}</time>
-            <span>{label(event.action)}{event.detail && " · " + words(event.detail)}
+            <span>{label(event.action)}{event.detail && " · " + label(event.detail)}
               <small>{label(event.state)}{event.outcome && " · " + words(event.outcome)}</small></span>
             <span>{event.action.startsWith("backfill_github_") ? "GitHub · @" + event.login : identity(event.login, event.actor, event.role)}</span>
             <span>{event.duration !== null ? durationLabel(event.duration) : "—"}
@@ -119,8 +122,12 @@ function Item({ row, now, apiBase, token }: Access & { row: Work; now: string })
   const [expanded, setExpanded] = useState(false);
   const waiting = row.next_check_at && Date.parse(row.next_check_at) > Date.parse(now);
   const finished = ["closed", "cancelled"].includes(row.state);
-  const agent = finished ? "All Finished" : row.state.endsWith("_in_progress") ? "Agent Working" : "Awaiting Agent";
-  const blocked = row.reason && ["feedback_unassigned", "feedback_fixed", "convert_to_draft"].includes(row.reason);
+  const agent = row.state === "unlinked" ? "No linked PR job" : finished ? "All Finished" : row.state.endsWith("_in_progress") ? "Agent Working" : "Awaiting Agent";
+  const blocker = row.state === "validation_requested" && row.blocker === "prerequisites"
+    ? "Validation agent requested a retry" : row.blocker || row.reason;
+  const next = row.state === "unlinked" ? "Link a verified PR" :
+    blocker && !["approved", "changes_requested"].includes(blocker) && (blocker !== "cooldown" || waiting)
+      ? label(blocker) : actions[row.state];
   return <article>
     <button className="prdash-item" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <span>
@@ -132,7 +139,7 @@ function Item({ row, now, apiBase, token }: Access & { row: Work; now: string })
         <small>{time(row.updated_at)}</small>
       </span>
       <span>
-        <strong>{blocked && row.reason ? label(row.reason) : actions[row.state]}</strong>
+        <strong>{next}</strong>
         {row.lease_expires_at ? <small>Lease ends {time(row.lease_expires_at)}</small> :
           waiting && row.next_check_at ? <small>Next check {time(row.next_check_at)}</small> : null}
       </span>
@@ -186,7 +193,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
       }
     };
     void load();
-    const timer = window.setInterval(load, 5000);
+    const timer = window.setInterval(load, refreshSeconds * 1000);
     document.addEventListener("visibilitychange", load);
     return () => {
       controller.abort();
@@ -196,7 +203,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
   }, [apiBase, token, state, offset, revision, key]);
 
   const select = (next: string) => { setState(next === state ? "" : next); setOffset(0); };
-  const extras = ["follow_up_required", "cancelled"].filter(s => counts?.[s] || s === state);
+  const extras = ["unlinked", "follow_up_required", "cancelled"].filter(s => counts?.[s] || s === state);
   return <div className="devfb prdash" id="dev-pr-dashboard">
     <header className="devfb-bar">
       <PanelHeader label="Close PR Dashboard" onClose={onClose}>
@@ -210,7 +217,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
     <main>
       <div className="prdash-line">
         <strong>Workflow overview</strong>
-        <small role="status">{error ? "Updates paused" : result ? "Live · 5s · " + time(result.data.server_time) : "Loading…"}</small>
+        <small role="status">{error ? "Updates paused" : result ? "Live · " + refreshSeconds + "s · " + time(result.data.server_time) : "Loading…"}</small>
       </div>
       {error && <div role="alert" className="devfb-banner" data-tone="error">{error}{data && " Showing the last successful update."}</div>}
       <section aria-label="Filter by workflow state" className="prdash-counts">

@@ -179,9 +179,8 @@ def _ready(raw, binding, result, *, check_main):
     except maintainer_ci.SelectedJobFailed:
         result["ci"] = "failed"
         return
-    except review.DistributedReviewError:
-        # Incomplete evidence and missing approvals are not confirmed test failures.
-        pass
+    except review.DistributedReviewError as error:
+        result["ci_blocker"] = str(error)
     reviews = review._fetch_pr_reviews(number)
     with get_connection() as conn:
         owner = review._verify_pr_ownership(conn, binding)
@@ -192,14 +191,18 @@ def _ready(raw, binding, result, *, check_main):
         try:
             review._verified_protected_files(conn, binding, files=files, reviews=eligible)
             result["approvals"] = True
-        except review.DistributedReviewError:
-            pass
-    if check_main and not policy["paused"]:
+        except review.DistributedReviewError as error:
+            result["approval_blocker"] = str(error)
+    if check_main and policy["paused"]:
+        result["main_blocker"] = "Maintainers paused merges."
+    elif check_main:
         try:
             result["main_run_id"] = review._verified_main_green()
             result["main_green"] = raw["base"]["sha"] == review._live_main_sha()
-        except review.DistributedReviewError:
-            pass
+            if not result["main_green"]:
+                result["main_blocker"] = "Main advanced during verification."
+        except review.DistributedReviewError as error:
+            result["main_blocker"] = str(error)
 
 
 def observe(pr_number, *, stage=None, login=None):
@@ -236,8 +239,13 @@ def observe(pr_number, *, stage=None, login=None):
                 or again["base"].get("sha") != raw["base"].get("sha")):
             raise LifecycleError("PR changed during verification. Refresh before acting.")
         return result
-    except (review.DistributedReviewError, KeyError, ValueError, TypeError, AttributeError) as error:
-        raise LifecycleError("Live PR or ownership verification unavailable. Refresh before acting.") from error
+    except review.DistributedReviewError as error:
+        # These domain errors are sanitized. Never surface raw HTTP or database exceptions.
+        if isinstance(error.__cause__, LifecycleError):
+            raise LifecycleError(str(error.__cause__)) from error
+        raise LifecycleError(str(error)) from error
+    except (KeyError, ValueError, TypeError, AttributeError) as error:
+        raise LifecycleError("GitHub supplied incomplete PR verification data.") from error
 
 
 def import_binding(number):

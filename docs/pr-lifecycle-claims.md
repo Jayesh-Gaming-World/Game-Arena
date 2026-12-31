@@ -84,7 +84,7 @@ rules](#build-ownership-and-history) before taking over.
 
 In **Developer → PR Dashboard**, select a state count to filter the list.
 Counts cover the entire queue. The dashboard opens on Draft in progress
-and refreshes every five seconds while visible. Each row shows status,
+and refreshes every 15 seconds while visible. Each row shows status,
 next action and whether an agent is working, awaited or finished. Expand a
 row for the full log with timestamps, roles, durations and dropped attempts.
 Repeated visits to a stage and retries after a dropped or released claim
@@ -92,7 +92,17 @@ start new rounds. Checkpoints and renewals stay in the same round.
 The list shows 50 items per page. The history shows 100 events per page. The dashboard shows Open, Requested and In Progress for each of
 Draft, Review, Change, Merge and Validation, then Closed. **Change Requested**
 means `change_requested`. Follow Up Required and Cancelled appear when
-applicable. Reading the dashboard does not claim work.
+applicable. Unlinked feedback lists in-progress, fixed and deployed reports
+without a workflow record. These reports have no claimable PR job.
+Deferred checks show the verified blocker and next check time. Dashboard
+refreshes read stored data only. Queue discovery rechecks stale requested
+work in bounded batches after three minutes, including missed head updates.
+After the lease and cooldown expire, a verified merge of the exact PR head
+supersedes an interrupted Ready handoff and queues post-merge validation.
+It does not replay the GitHub action or close the feedback. If a validation
+worker verified closure but lost its lease before completion, the queue can
+finish its bookkeeping only after confirming the matching merge commit,
+verified closure action and already-closed feedback.
 
 On first discovery, the one-time import checks open PRs #422, #423, #424,
 #426, #427, #429, #431 and #437 against their exact saved head, verified

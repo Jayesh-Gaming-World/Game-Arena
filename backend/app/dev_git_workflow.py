@@ -924,13 +924,13 @@ _DASHBOARD_CTE = _FEEDBACK_CTE + """
     SELECT r.id AS feedback_id, r.message, w.pr_number,
            CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
                 WHEN w.state IS NOT NULL THEN w.state
-                WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
+                WHEN r.status IN ('fixed','deployed','in_progress') THEN 'unlinked'
                 WHEN r.status = 'closed' THEN 'closed' ELSE 'open' END AS state,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.github_login END,
                     w.fixer_login, substring(lower(r.fixer) FROM '^([a-z0-9-]+) [(]github[)]$')) AS github_login,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.actor END, w.fixer_actor, r.fixer_actor) AS actor,
            CASE WHEN w.lease_expires_at > now() THEN w.performer_role END AS performer_role,
-           w.started_at, w.lease_expires_at, w.next_check_at, w.reason,
+           w.started_at, w.lease_expires_at, w.next_check_at, w.reason, w.head_sha,
            COALESCE(w.updated_at,r.updated_at,r.in_progress_at,r.created_at) AS updated_at
     FROM reports r LEFT JOIN pr_workflow w ON w.feedback_id = r.id
 )
@@ -941,7 +941,7 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
     """Return global state counts and one page of developer-visible work, with no external reads."""
     from app.pr_workflow import RETRY, STAGES, TERMINAL
 
-    counts = dict.fromkeys(("open", *(f"{stage}_{suffix}" for stage in STAGES.values()
+    counts = dict.fromkeys(("open", "unlinked", *(f"{stage}_{suffix}" for stage in STAGES.values()
                                       for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
     if state is not None and state not in counts:
         raise HTTPException(422, "Unknown workflow state.")
@@ -964,6 +964,12 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                    CASE WHEN p.lease_expires_at <= now() THEN p.lease_expires_at + %s
                         ELSE p.next_check_at END AS next_check_at,
                    CASE WHEN p.lease_expires_at <= now() THEN 'cooldown' ELSE p.reason END AS reason,
+                   CASE WHEN p.reason IN ('prerequisites','merge_prerequisites') THEN (
+                       SELECT details FROM dev_lifecycle_log
+                       WHERE pr_number=p.pr_number AND feedback_id=p.feedback_id
+                         AND head_sha=p.head_sha AND action='deferred' AND to_state=p.state
+                       ORDER BY id DESC LIMIT 1
+                   ) END AS blocker,
                    p.updated_at,
                    CASE WHEN p.started_at IS NOT NULL
                         THEN EXTRACT(EPOCH FROM least(now(),p.lease_expires_at) - p.started_at)::float

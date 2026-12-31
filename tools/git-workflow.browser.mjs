@@ -392,8 +392,12 @@ async function exercise(browser, mobile) {
             github_login: "dev", actor: "astra", performer_role: "contributor", started_at: time(-60),
             lease_expires_at: time(240), duration_seconds: 60, updated_at: time(-10), timeline: [] },
         ];
+        rows.push({ state: "review_requested", feedback_id: 420, pr_number: 428, message: "Pending checks",
+          updated_at: time(-10), reason: "prerequisites", blocker: "Missing current-head PR owner labels check.",
+          next_check_at: time(150) });
+        rows.push({ state: "unlinked", feedback_id: 999, pr_number: null, message: "Needs a PR link", updated_at: time(-10) });
         const filtered = rows.filter(row => !selected || row.state === selected);
-        return route.fulfill({json:{server_time: time(0), counts: {change_requested:1,draft_in_progress:1},
+        return route.fulfill({json:{server_time: time(0), counts: {change_requested:1,draft_in_progress:1,unlinked:1,review_requested:1},
           total: filtered.length, rows: filtered}});
       }
       if (path === "/api/dev/git-workflow") {
@@ -479,13 +483,14 @@ async function exercise(browser, mobile) {
     await press(page.locator("#developer-tool-pr-dashboard"));
     const dash = page.locator("#dev-pr-dashboard");
     await dash.locator("article").first().waitFor();
-    assert.equal(await dash.locator("section button").count(),12);
+    assert.equal(await dash.locator("section button").count(),13);
+    await dash.getByText(/Live · 15s/).waitFor();
     await dash.getByText(/@dev · astra · contributor/).waitFor();
     await dash.getByText("Draft in progress · 1").waitFor();
     await dash.getByText("Agent Working", {exact:true}).waitFor();
     if (!mobile) {
       await page.waitForResponse(r => new URL(r.url()).pathname === "/api/dev/git-workflow/dashboard",
-        {timeout: 7500});
+        {timeout: 21000});
       assert.equal(await dash.locator('[data-state="draft_in_progress"][aria-pressed=true]').count(), 1);
     }
     await press(dash.getByRole("button", {name:/Change Requested/}));
@@ -506,7 +511,10 @@ async function exercise(browser, mobile) {
     await press(dash.locator('[data-state="validation_requested"]'));
     await dash.getByText("No items in this state.").waitFor();
     await press(dash.getByRole("button",{name:"Show all"}));
-    await dash.getByText("All work · 2").waitFor();
+    await dash.getByText("All work · 4").waitFor();
+    await dash.getByText("Missing current-head PR owner labels check.").waitFor();
+    await press(dash.locator('button[data-state="unlinked"]'));
+    await dash.getByText("No linked PR job").waitFor();
     await press(dash.getByRole("button",{name:"Back to Developer"}));
     await nav.waitFor();
     await press(page.locator("#developer-tool-contributors"));

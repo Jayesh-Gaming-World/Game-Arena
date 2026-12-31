@@ -38,7 +38,7 @@ def test_dashboard_is_developer_only(client, dev, monkeypatch):
     empty = page(client, dev)
     assert empty["total"] == 0 and empty["rows"] == [] and not any(empty["counts"].values())
     assert set(empty["counts"]) == {
-        "open", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
+        "open", "unlinked", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
         "review_requested", "review_in_progress", "merge_requested", "merge_in_progress",
         "validation_requested", "validation_in_progress", "closed", "cancelled", "follow_up_required",
     }
@@ -65,14 +65,15 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
         """, (prequeue,))
         pr_workflow._create(conn, dict(pr_number=104, feedback_id=item, owner_login=LOGIN, owner_actor=ACTOR,
                                        head_sha=HEAD), "review_requested", conn.execute("SELECT now() AS n").fetchone()["n"])
-    result = page(client, dev, limit=1, state="open")
-    assert result["total"] == 2 and sum(result["counts"].values()) == 6
+    result = page(client, dev, limit=1, state="unlinked")
+    assert result["total"] == 3 and sum(result["counts"].values()) == 6
     assert result["counts"]["closed"] == result["counts"]["review_requested"] == 1
-    assert result["counts"]["validation_requested"] == 2
-    second = page(client, dev, limit=1, state="open", offset=1)
+    assert result["counts"]["validation_requested"] == 0
+    assert result["counts"]["open"] == 1
+    second = page(client, dev, limit=2, state="unlinked", offset=1)
     assert second["counts"] == result["counts"]
     rows = result["rows"] + second["rows"]
-    assert len({row["feedback_id"] for row in rows}) == 2
+    assert len({row["feedback_id"] for row in rows}) == 3
     assert all(row["pr_number"] is None and row["message"] != "duplicate" for row in rows)
     assert next(row for row in rows if row["github_login"] == "dashboard-test-builder")["performer_role"] == "maintainer"
     beyond = page(client, dev, state="review_requested", offset=1)
