@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { COLOR, LABEL, createClient, labelAction, reconcile } from "./check-pr-conflicts.mjs";
+
+const pr = (number, mergeable, labeled = false, extra = {}) => ({
+  number, state: "OPEN", baseRefName: "main", headRefOid: "head",
+  mergeable, labels: { nodes: labeled ? [{ name: LABEL }] : [] }, ...extra,
+});
+
+function fixture(pages, overrides = {}) {
+  const calls = [];
+  const all = pages.flat();
+  const client = {
+    async mainSha() { return "main-sha"; },
+    async listPage(cursor) {
+      const i = cursor === null ? 0 : Number(cursor);
+      return { nodes: pages[i], pageInfo: { hasNextPage: i + 1 < pages.length, endCursor: String(i + 1) } };
+    },
+    async getPr(n) { return all.find(p => p.number === n); },
+    async ensureLabel() { calls.push("ensure"); },
+    async add(n) { calls.push(["add", n]); },
+    async remove(n) { calls.push(["remove", n]); },
+    ...overrides,
+  };
+  return { client, calls };
+}
+const run = client => reconcile({ client, expectedSha: "main-sha", delays: [0, 0], wait: async () => {}, log: () => {} });
+
+test("only open main PRs receive labels based on confirmed mergeability", () => {
+  assert.equal(labelAction(pr(1, "CONFLICTING")), "add");
+  assert.equal(labelAction(pr(1, "CONFLICTING", true)), "none");
+  assert.equal(labelAction(pr(1, "MERGEABLE", true)), "remove");
+  assert.equal(labelAction(pr(1, "MERGEABLE")), "none");
+  assert.equal(labelAction(pr(1, "UNKNOWN", true)), "unknown");
+  assert.equal(labelAction(pr(1, "CONFLICTING", false, { baseRefName: "other" })), "skip");
+  assert.equal(labelAction(pr(1, "MERGEABLE", true, { state: "CLOSED" })), "skip");
+});
+
+test("paginates, adds once, removes stale labels and preserves unknowns", async () => {
+  const { client, calls } = fixture([[pr(1, "CONFLICTING"), pr(2, "MERGEABLE", true)],
+    [pr(3, "CONFLICTING"), pr(4, "UNKNOWN", true), pr(5, "MERGEABLE")]]);
+  const result = await run(client);
+  assert.deepEqual(calls, ["ensure", ["add", 1], ["remove", 2], ["add", 3]]);
+  assert.deepEqual(result, { sha: "main-sha", added: 2, removed: 1, unchanged: 1, unknown: 1, stale: false });
+});
+
+test("retries unknown and rechecks before mutation", async () => {
+  let reads = 0;
+  const { client, calls } = fixture([[pr(1, "UNKNOWN")]], {
+    async getPr() { return pr(1, ++reads === 1 ? "CONFLICTING" : "MERGEABLE"); },
+  });
+  const result = await run(client);
+  assert.equal(reads, 2);
+  assert.deepEqual(calls, []);
+  assert.equal(result.unchanged, 1);
+});
+
+test("stops when main advances, including during label creation", async () => {
+  let sha = "main-sha";
+  const { client, calls } = fixture([[pr(1, "CONFLICTING")]], {
+    async mainSha() { return sha; },
+    async ensureLabel() { calls.push("ensure"); sha = "new-sha"; },
+  });
+  assert.equal((await run(client)).stale, true);
+  assert.deepEqual(calls, ["ensure"]);
+});
+
+test("does not write when the scan starts stale", async () => {
+  const { client, calls } = fixture([[pr(1, "CONFLICTING")]], { async mainSha() { return "new-sha"; } });
+  assert.equal((await run(client)).stale, true);
+  assert.deepEqual(calls, []);
+});
+
+test("does not remove a label if the PR changed base before the write", async () => {
+  const { client, calls } = fixture([[pr(1, "MERGEABLE", true)]], {
+    async getPr() { return pr(1, "MERGEABLE", true, { baseRefName: "release" }); },
+  });
+  await run(client);
+  assert.deepEqual(calls, []);
+});
+
+test("requires explicit SHA and propagates API failures", async () => {
+  await assert.rejects(reconcile({ client: {}, expectedSha: "" }), /SHA/);
+  const { client } = fixture([[pr(1, "CONFLICTING")]], {
+    async add() { throw new Error("denied"); },
+  });
+  await assert.rejects(run(client), /denied/);
+});
+
+test("creates the red label and updates an existing color", async () => {
+  for (const exists of [false, true]) {
+    const calls = [];
+    const client = createClient({ repository: "owner/repo", token: "test", fetchImpl: async (url, options) => {
+      calls.push([options.method, JSON.parse(options.body ?? "null")]);
+      if (options.method === "GET" && !exists) return { ok: false, status: 404 };
+      return { ok: true, text: async () => JSON.stringify({ color: "ffffff" }) };
+    }});
+    await client.ensureLabel();
+    assert.equal(calls[1][0], exists ? "PATCH" : "POST");
+    assert.equal(calls[1][1].color, COLOR);
+  }
+});
+
+test("workflow scans only canonical main after its required checks succeed", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { createRequire } = await import("node:module");
+  const yaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml");
+  const workflow = yaml.load(await readFile(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8"));
+  const job = workflow.jobs["check-pr-conflicts"];
+  assert.deepEqual(job.needs, ["plan", "ci-admission", "security", "game-performance", "watchdog"]);
+  assert.match(job.if, /github\.event_name == 'push'/);
+  assert.match(job.if, /github\.ref == 'refs\/heads\/main'/);
+  for (const need of job.needs) assert.ok(job.if.includes(`needs.${need}.result == 'success'`));
+  assert.equal(job.permissions.issues, "write");
+  assert.ok(workflow.jobs["notify-green"].needs.includes("check-pr-conflicts"));
+});
