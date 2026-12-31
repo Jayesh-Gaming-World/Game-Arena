@@ -76,6 +76,10 @@ choose their own actor names freely.
   human maintainer must approve the current head, and the authoritative
   review and merge gates still apply. Build Agents open ordinary PRs under
   their authenticated GitHub login, never as the App.
+- Registers the current worker and checks the effective **Build & Test**
+  role (`build`) before claiming or renewing `draft_build`. Follow the
+  [draft claim requirements](../pr-lifecycle-claims.md#draft-claim-requirements)
+  for preflight and presence. Fix retains its own claim.
 - Opens every pull request as a draft. Keeps it a draft while the work is
   unfinished. Once the work is finished, tested locally and pushed, marks it
   ready for review under `draft_build` without waiting for CI.

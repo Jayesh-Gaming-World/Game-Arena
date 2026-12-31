@@ -5,7 +5,7 @@ from threading import Barrier
 
 import pytest
 
-from app import db, pr_lifecycle as jobs, pr_workflow as flow
+from app import agent_management, agent_work, db, pr_lifecycle as jobs, pr_workflow as flow
 from app.mcp_oauth import Identity, READ, WRITE
 from tools.feedback import FeedbackClose, apply_close
 from test_pr_lifecycle import args, proof, report, clock, claim_db, HEAD, OTHER_HEAD, LOGIN  # noqa: F401
@@ -16,8 +16,30 @@ OWNER = Identity(LOGIN, "101", AUTHOR.scopes)
 PR = 43202
 
 
+def register_builder(identity=AUTHOR, actor="chatgpt", environment="local", docker=True):
+    return agent_work.dispatch("register_agent", dict(actor=actor, environment=environment,
+                               repo_access=True, workspace_write=True, docker_access=docker), identity)["agent"]
+
+
 @pytest.fixture
-def live(claim_db, clock, monkeypatch):
+def builders(claim_db):
+    with db.get_connection() as conn:
+        conn.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents, agent_management_config")
+        for person, role in [(AUTHOR, "contributor"), (OWNER, "owner")]:
+            conn.execute("""INSERT INTO approved_contributors
+                (github_login,github_login_lower,role,status,added_by) VALUES (%s,%s,%s,'active','workflow433')
+                ON CONFLICT (github_login_lower) DO NOTHING""", (person.login, person.login, role))
+    register_builder()
+    register_builder(OWNER, "astra")
+    register_builder(OWNER)
+    yield
+    with db.get_connection() as conn:
+        conn.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents, agent_management_config")
+        conn.execute("DELETE FROM approved_contributors WHERE added_by='workflow433'")
+
+
+@pytest.fixture
+def live(builders, clock, monkeypatch):
     with db.get_connection() as conn:
         conn.execute("TRUNCATE pr_workflow, dev_lifecycle_log, pr_workflow_hints")
         conn.execute("UPDATE agent_management_ci SET review_policy='shadow_only', paused=false")
@@ -300,3 +322,47 @@ def test_ready_change_claim_converts_before_fix_and_requests_review(live, new_he
     assert state()["state"] == "review_requested"
     assert state()["head_sha"] == live["head_sha"]
     assert sync()["state"] == "review_requested"
+
+
+def test_draft_checks_docker_in_exact_worker_environment(live):
+    register_builder(docker=False)
+    register_builder(environment="cloud")
+    with pytest.raises(jobs.LifecycleError, match="Docker"):
+        claim(live, jobs.DRAFT)
+    assert state() is None
+    current = claim(live, jobs.DRAFT, worker_id="cloud-standby")
+    assert state()["worker_id"] == "cloud-standby"
+    register_builder(environment="cloud", docker=False)
+    with pytest.raises(jobs.LifecycleError, match="Docker"):
+        flow.dispatch("renew_pr_claim", current, AUTHOR)
+    with pytest.raises(jobs.LifecycleError, match="Docker"):
+        action(current, "mark_ready")
+    flow.dispatch("release_pr_claim", current, AUTHOR)
+    register_builder()
+    assert claim(live, jobs.DRAFT, run="restored")["generation"] > current["generation"]
+
+
+def test_draft_revalidates_registration_after_live_lookup(live, monkeypatch):
+    def lose_docker(*args):
+        register_builder(docker=False)
+        return live.copy()
+
+    monkeypatch.setattr(flow, "_observe", lose_docker)
+    with pytest.raises(jobs.LifecycleError, match="Docker"):
+        claim(live, jobs.DRAFT)
+    assert state() is None
+
+
+def test_draft_rejects_inactive_or_disabled_build_role(live):
+    with db.get_connection() as conn:
+        conn.execute("UPDATE agent_work_agents SET last_active_at=now()-interval '4 minutes'")
+    with pytest.raises(jobs.LifecycleError, match="presence"):
+        claim(live, jobs.DRAFT)
+    agent = register_builder()
+    agent_management.update_agent(agent["agent_id"], roles=["fix"], enabled=True, concurrency_limit=1,
+                                  revision=0, admin_user_id="123")
+    with pytest.raises(jobs.LifecycleError, match="qualified build"):
+        claim(live, jobs.DRAFT)
+    with pytest.raises(jobs.LifecycleError, match="authenticated PR workflow"):
+        jobs.dispatch("claim_pr_job", args(PR, live["feedback_id"], job_type=jobs.DRAFT), AUTHOR.login, identity=AUTHOR)
+    assert state() is None

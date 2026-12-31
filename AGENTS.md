@@ -102,6 +102,11 @@ step or works around it without the MCP. See
    whether the branch lives in a personal fork or in the upstream repository.
 
    - Always create the pull request as a **draft** (`draft: true`).
+   - To claim or renew `draft_build`, register the matching worker and
+     verify the [Build & Test requirements](docs/pr-lifecycle-claims.md#draft-claim-requirements).
+     The effective `build` role requires repository access, isolated
+     workspace write access and a reachable Docker daemon. A preview
+     outside Docker cannot satisfy this check. Fix stays separate.
    - Claim `draft_build` with `claim_pr_job` on the live draft head. Once
      finished, locally tested and pushed, mark the pull request **ready for
      review** under that claim without waiting for CI. Reserve `mark_ready`

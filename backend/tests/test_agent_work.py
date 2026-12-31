@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
 from threading import Barrier
 
 import pytest
@@ -54,7 +56,7 @@ def register(identity=ALICE, agent=LOCAL, **changes):
 
 
 def request(identity=ALICE, agent=LOCAL, **changes):
-    settings = dict(capability="test", title="Independent Docker validation", instructions="Validate an isolated build.",
+    settings = dict(capability="build", title="Independent Docker validation", instructions="Validate an isolated build.",
                     idempotency_key="work1", feedback_id=395, head_sha="a" * 40)
     return call(identity, "create_agent_request", agent, **{**settings, **changes})["request"]
 
@@ -79,9 +81,9 @@ def expire(row):
 def test_capability_contract_and_registration(work_db):
     assert work.capabilities_for({}) == []
     assert work.capabilities_for(dict(repo_access=True, workspace_write=False, docker_access=True)) == []
-    assert work.capabilities_for(dict(repo_access=True, workspace_write=True, docker_access=False)) == ["build"]
+    assert work.capabilities_for(dict(repo_access=True, workspace_write=True, docker_access=False)) == []
     first = register(docker_access=False)
-    assert first["capabilities"] == ["build"]
+    assert first["capabilities"] == []
     assert first["availability"] == "available"
     assert first["login"] == ALICE.login and first["label"] == f"{ALICE.login}(chatgpt)"
     assert "github_user_id" not in first
@@ -90,9 +92,15 @@ def test_capability_contract_and_registration(work_db):
     cloud = register(agent={**LOCAL, "environment": "cloud"}, docker_access=False)
     assert cloud["agent_id"] != first["agent_id"]
     second = register(BOB, GROK)
-    assert second["capabilities"] == ["build", "test", "fix"]
+    assert second["capabilities"] == ["build", "fix"]
     agents = call(ALICE, "list_agents")
-    assert agents["capability_contract"]["version"] == 1
+    contract = agents["capability_contract"]
+    assert contract["version"] == 2
+    assert contract["requirements"] == {"build": list(FULL), "fix": list(FULL)}
+    assert contract["labels"] == {"build": "Build & Test", "fix": "Fix"}
+    assert work._BY_NAME["create_agent_request"]["properties"]["capability"]["enum"] == ["build", "fix"]
+    with pytest.raises(work.AgentWorkError, match="one of build, fix"):
+        request(capability="test")
     assert len(agents["agents"]) == 3
     with pytest.raises(work.AgentWorkError, match="Unexpected"):
         call(ALICE, "register_agent", LOCAL, **FULL, capabilities=["fix"])
@@ -114,7 +122,7 @@ def test_presence_expiry_and_heartbeat(work_db):
     assert heartbeat["availability"] == "available"
     assert request()["status"] == "pending"
     update = call(ALICE, "agent_heartbeat", LOCAL, **{**FULL, "docker_access": False})["agent"]
-    assert update["capabilities"] == ["build"]
+    assert update["capabilities"] == []
     with get_connection() as connection:
         events = connection.execute("SELECT event FROM agent_work_events ORDER BY event_id").fetchall()
     assert [e["event"] for e in events] == ["registered", "created", "preflight_updated"]
@@ -203,6 +211,57 @@ def test_request_visibility_routing_and_idempotency(work_db):
     assert not listed(CAROL, LOCAL)
     with pytest.raises(work.AgentWorkError):
         request(head_sha="0000000000000000000000000000000000000000", idempotency_key="bad-sha")
+
+
+@pytest.mark.parametrize("status", ["pending", "in_progress", "expired", "result_submitted", "closed"])
+def test_legacy_request_upgrade_preserves_history_and_claim_proofs(work_db, status):
+    register()
+    target = register(BOB, GROK)["agent_id"]
+    row = request(target_agent_id=target)
+    if status != "pending":
+        proof = claim(row)
+        if status == "expired":
+            expire(row)
+        if status in ("result_submitted", "closed"):
+            call(BOB, "submit_agent_result", GROK, **proof, outcome="passed", result="Suite passed")
+        if status == "closed":
+            call(ALICE, "close_agent_request", LOCAL, request_id=row["request_id"])
+
+    # Recreate the v1 capability constraint and original wire payload hash.
+    payload = {key: row[key] for key in ("title", "instructions", "target_agent_id",
+                                          "pr_number", "feedback_id", "head_sha")}
+    old_hash = hashlib.sha256(json.dumps({**payload, "capability": "test"}, sort_keys=True).encode()).hexdigest()
+    with get_connection() as connection:
+        connection.execute("""
+            ALTER TABLE agent_work_requests DROP CONSTRAINT agent_work_requests_capability_v2_check,
+            ADD CONSTRAINT agent_work_requests_capability_check CHECK (capability IN ('build', 'test', 'fix'))
+        """)
+        old = connection.execute("""
+            UPDATE agent_work_requests SET capability='test', payload_hash=%s RETURNING *
+        """, (old_hash,)).fetchone()
+    work.init_agent_work()
+    work.init_agent_work()
+    historical = status in ("result_submitted", "closed")
+    expected = "test" if historical else "build"
+    with get_connection() as connection:
+        assert connection.execute("SELECT * FROM agent_work_requests").fetchall() == [{**old, "capability": expected}]
+    replay = request(capability="test", target_agent_id=target)
+    assert replay["request_id"] == row["request_id"] and replay["capability"] == expected
+    assert replay["capability_label"] == ("Test (retired)" if historical else "Build & Test")
+    if not historical:
+        assert request(target_agent_id=target) == replay
+    for capability in ("build", "test", "fix"):
+        with pytest.raises(work.AgentWorkError, match="different work"):
+            request(capability=capability, target_agent_id=target, title="Changed")
+    if status == "in_progress":
+        renewed = call(BOB, "renew_agent_claim", GROK, **proof)["request"]
+        assert renewed["generation"] == proof["generation"]
+    elif status == "expired":
+        assert replay["lease_expired"] and claim(row, invocation="takeover")["generation"] == proof["generation"] + 1
+    elif status == "pending":
+        assert claim(row)["generation"] == 1
+    elif status == "result_submitted":
+        assert call(ALICE, "close_agent_request", LOCAL, request_id=row["request_id"])["request"]["outcome"] == "passed"
 
 
 def test_fenced_claim_lifecycle_and_result(work_db):
@@ -348,26 +407,26 @@ def test_effective_permissions_heartbeat_persistence_and_blocked_reasons(work_db
     assigned = request(target_agent_id=bob["agent_id"], idempotency_key="assigned-bob")
     generic = request(idempotency_key="generic-pool")
 
-    # Deny Test for BOB in Agent Management (preflight still passed for build/test/fix).
-    management.update_agent(bob["agent_id"], roles=["build", "fix"], enabled=True, concurrency_limit=1,
+    # Deny Build & Test while allowing Fix.
+    management.update_agent(bob["agent_id"], roles=["fix"], enabled=True, concurrency_limit=1,
                             revision=0, admin_user_id="123")
     # Re-registration and heartbeat must never overwrite persisted permissions.
     re_reg = register(BOB, GROK)
-    assert re_reg["detected_capabilities"] == ["build", "test", "fix"]
-    assert re_reg["allowed_capabilities"] == ["build", "fix"]
-    assert re_reg["effective_capabilities"] == ["build", "fix"]
-    assert re_reg["capabilities"] == ["build", "fix"]
+    assert re_reg["detected_capabilities"] == ["build", "fix"]
+    assert re_reg["allowed_capabilities"] == ["fix"]
+    assert re_reg["effective_capabilities"] == ["fix"]
+    assert re_reg["capabilities"] == ["fix"]
     assert re_reg["config_revision"] == 1
     hb = call(BOB, "agent_heartbeat", GROK, **FULL)["agent"]
-    assert hb["allowed_capabilities"] == ["build", "fix"]
-    assert hb["effective_capabilities"] == ["build", "fix"]
+    assert hb["allowed_capabilities"] == ["fix"]
+    assert hb["effective_capabilities"] == ["fix"]
 
     # list_agents presents effective capabilities only.
     listed_agents = {a["agent_id"]: a for a in call(ALICE, "list_agents")["agents"]}
-    assert listed_agents[bob["agent_id"]]["capabilities"] == ["build", "fix"]
-    assert listed_agents[bob["agent_id"]]["detected_capabilities"] == ["build", "test", "fix"]
+    assert listed_agents[bob["agent_id"]]["capabilities"] == ["fix"]
+    assert listed_agents[bob["agent_id"]]["detected_capabilities"] == ["build", "fix"]
 
-    # Untargeted Test request is not presented as claimable to BOB; assigned request stays visible with blocked_reason.
+    # Untargeted Build & Test request is not presented as claimable to BOB; assigned request stays visible with blocked_reason.
     bob_requests = {r["request_id"]: r for r in listed(BOB, GROK)}
     assert generic["request_id"] not in bob_requests
     assert assigned["request_id"] in bob_requests
@@ -375,7 +434,7 @@ def test_effective_permissions_heartbeat_persistence_and_blocked_reasons(work_db
     assert generic["request_id"] in {r["request_id"] for r in listed(CAROL, LOCAL)}
 
     # Targeting BOB for denied capability fails server-side.
-    with pytest.raises(work.AgentWorkError, match="effective Test capability"):
+    with pytest.raises(work.AgentWorkError, match="effective Build & Test capability"):
         request(target_agent_id=bob["agent_id"], idempotency_key="target-denied-bob")
 
     # Developer snapshot preserves assigned request with accurate blocked reasons across disable/preflight/revocation.
@@ -386,17 +445,17 @@ def test_effective_permissions_heartbeat_persistence_and_blocked_reasons(work_db
     assert snap_reqs[generic["request_id"]]["blocked_reason"] is None
 
     # Disabling BOB overrides per-role reason.
-    management.update_agent(bob["agent_id"], roles=["build", "test", "fix"], enabled=False, concurrency_limit=1,
+    management.update_agent(bob["agent_id"], roles=["build", "fix"], enabled=False, concurrency_limit=1,
                             revision=1, admin_user_id="123")
     snap_disabled = {r["request_id"]: r for r in work.developer_snapshot()["requests"]}
     assert "disabled in Agent Management" in snap_disabled[assigned["request_id"]]["blocked_reason"]
 
     # Re-enabling with failing preflight keeps effective unavailable and reports preflight reason.
-    management.update_agent(bob["agent_id"], roles=["build", "test", "fix"], enabled=True, concurrency_limit=1,
+    management.update_agent(bob["agent_id"], roles=["build", "fix"], enabled=True, concurrency_limit=1,
                             revision=2, admin_user_id="123")
     call(BOB, "agent_heartbeat", GROK, **{**FULL, "docker_access": False})
     snap_preflight = {r["request_id"]: r for r in work.developer_snapshot()["requests"]}
-    assert "failed preflight checks for Test" in snap_preflight[assigned["request_id"]]["blocked_reason"]
+    assert "failed preflight checks for Build & Test" in snap_preflight[assigned["request_id"]]["blocked_reason"]
     with pytest.raises(work.AgentWorkError, match="not claimable"):
         claim(assigned, BOB, GROK)
 
@@ -412,19 +471,19 @@ def test_failing_preflight_remains_unavailable_even_when_allowed_in_management(w
     from app import agent_management as management
     register(ALICE, LOCAL)
     bob = register(BOB, GROK, docker_access=True)
-    # Persist an explicit Agent Management row (build + test) while preflight passes, then fail Docker preflight.
-    management.update_agent(bob["agent_id"], roles=["build", "test"], enabled=True, concurrency_limit=1,
+    # Persist an explicit Agent Management row (build) while preflight passes, then fail Docker preflight.
+    management.update_agent(bob["agent_id"], roles=["build"], enabled=True, concurrency_limit=1,
                             revision=0, admin_user_id="123")
     call(BOB, "agent_heartbeat", GROK, **{**FULL, "docker_access": False})
     agents = {a["agent_id"]: a for a in call(ALICE, "list_agents")["agents"]}
-    assert agents[bob["agent_id"]]["detected_capabilities"] == ["build"]
-    assert agents[bob["agent_id"]]["allowed_capabilities"] == ["build", "test"]
-    assert agents[bob["agent_id"]]["effective_capabilities"] == ["build"]
-    assert agents[bob["agent_id"]]["capabilities"] == ["build"]
-    # Generic test request is not claimable by BOB; targeting BOB for test fails.
+    assert agents[bob["agent_id"]]["detected_capabilities"] == []
+    assert agents[bob["agent_id"]]["allowed_capabilities"] == ["build"]
+    assert agents[bob["agent_id"]]["effective_capabilities"] == []
+    assert agents[bob["agent_id"]]["capabilities"] == []
+    # Neither an untargeted request nor a direct assignment can bypass Docker.
     generic = request(idempotency_key="preflight-pool")
     assert generic["request_id"] not in {r["request_id"] for r in listed(BOB, GROK)}
-    with pytest.raises(work.AgentWorkError, match="effective Test capability"):
+    with pytest.raises(work.AgentWorkError, match="effective Build & Test capability"):
         request(target_agent_id=bob["agent_id"], idempotency_key="preflight-target")
     with pytest.raises(work.AgentWorkError, match="not visible|not claimable"):
         claim(generic, BOB, GROK)
@@ -465,13 +524,13 @@ def test_revoked_capability_blocks_renewal_but_allows_release_and_result(work_db
     bob = register(BOB, GROK)
     assigned = request(target_agent_id=bob["agent_id"], idempotency_key="live-revoke")
     proof = claim(assigned, BOB, GROK)
-    management.update_agent(bob["agent_id"], roles=["build"], enabled=True, concurrency_limit=1,
+    management.update_agent(bob["agent_id"], roles=["fix"], enabled=True, concurrency_limit=1,
                             revision=0, admin_user_id="123")
     with pytest.raises(work.AgentWorkError, match="management policy"):
         call(BOB, "renew_agent_claim", GROK, **proof)
     released = call(BOB, "release_agent_request", GROK, **proof, reason="Permission revoked")["request"]
     assert released["status"] == "pending"
-    # Once released, BOB cannot reclaim while Test is denied, and sees blocked_reason.
+    # Once released, BOB cannot reclaim while Build & Test is denied, and sees blocked_reason.
     assert "denied in Agent Management" in call(BOB, "get_agent_request", GROK, request_id=assigned["request_id"])["request"]["blocked_reason"]
     with pytest.raises(work.AgentWorkError, match="management policy"):
         claim(assigned, BOB, GROK, invocation="run2")

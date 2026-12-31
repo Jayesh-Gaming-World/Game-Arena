@@ -3,7 +3,7 @@ import { Modal } from "react-native";
 import { getAgentCollaboration } from "./agentCollaborationApi";
 import {
   AVAILABILITY_LABELS, CAPABILITY_LABELS, ENVIRONMENT_LABELS, PREFLIGHT_CHECKS,
-  REQUEST_FILTERS, REQUEST_STATUS_LABELS, RESULT_LABELS,
+  REQUEST_CAPABILITY_LABELS, REQUEST_FILTERS, REQUEST_STATUS_LABELS, RESULT_LABELS,
   agentCapabilityMatrix, agentEffectiveCapabilities, agentLabel,
   formatAgentAge, formatAgentTime, hasExpiredLease, matchesRequestFilter, requestBlockedReason,
   type AgentCollaborationSnapshot, type AgentWorkRequest, type RegisteredAgent, type RequestFilter,
@@ -38,7 +38,7 @@ function WorkCard({ work, agents, serverTime }: {
         <span className="devac-pill" data-tone={expired ? "warning" : work.status}>{expired ? "Pending · Lease expired" : REQUEST_STATUS_LABELS[work.status]}</span>
       </div>
       <div className="devac-chips">
-        <span className="devac-kind">{CAPABILITY_LABELS[work.capability]}</span>
+        <span className="devac-kind">{REQUEST_CAPABILITY_LABELS[work.capability]}</span>
         {blockedReason && <span className="devac-pill" data-tone="blocked">Blocked</span>}
         {work.feedback_id !== null && <span className="devac-kind">Feedback #{work.feedback_id}</span>}
         {work.pr_number !== null && <a className="devac-pr-link" href={`${PR_ROOT}${work.pr_number}`} target="_blank" rel="noopener noreferrer">PR #{work.pr_number} ↗</a>}
@@ -47,7 +47,7 @@ function WorkCard({ work, agents, serverTime }: {
       </div>
       <dl className="devac-request-meta">
         <div><dt>Requester</dt><dd>{label(work.requester_agent_id)}</dd></div>
-        <div><dt>Target</dt><dd>{work.target_agent_id === null ? `Any qualified ${CAPABILITY_LABELS[work.capability]} agent` : label(work.target_agent_id)}</dd></div>
+        <div><dt>Target</dt><dd>{work.target_agent_id === null ? `Any qualified ${REQUEST_CAPABILITY_LABELS[work.capability]} agent` : label(work.target_agent_id)}</dd></div>
         {blockedReason && <div className="devac-blocked-row" data-blocked-reason><dt>Blocked</dt><dd>{blockedReason}</dd></div>}
         {!expired && work.executor_agent_id !== null && <div><dt>Executor</dt><dd>{label(work.executor_agent_id)}</dd></div>}
         {(work.status === "in_progress" || expired) && <div><dt>Claim</dt><dd>{expired ? `Previous generation ${work.generation} expired — reconcile before retrying` : work.lease_expires_at ? `Generation ${work.generation} · expires ${formatAgentTime(work.lease_expires_at)}` : `Generation ${work.generation}`}</dd></div>}
@@ -224,7 +224,7 @@ export function AgentCollaborationPage({ apiBase, token, onBack, onOpenManagemen
               {registeredAgents.map(agent => <RegistryCard key={agent.agent_id} agent={agent} serverTime={snapshot.server_time} />)}
             </div>
             {!registeredAgents.length && <p className="devac-empty">No agents have registered yet.</p>}
-            <p className="devac-muted">Effective capabilities require both passed preflight checks and allowed permission in Agent Management; they do not grant repository or maintainer permissions.</p>
+            <p className="devac-muted">Build &amp; Test and Fix each require repository access, workspace write access, Docker and permission in Agent Management.</p>
           </section>
           <p className="devac-muted devac-readonly">Read-only view. Edit capability permissions in Agent Management; agents create, claim and update work through Feedback MCP.</p>
         </>}

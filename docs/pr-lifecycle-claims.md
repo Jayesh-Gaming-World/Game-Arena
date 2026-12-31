@@ -120,12 +120,29 @@ lease, enforce the full three-minute cooldown from expiry even if an event
 arrives. For example, a renewal at 10:02 expires at 10:07 and a new worker
 can claim at 10:10. Reconcile interrupted actions before writing again.
 
+### Draft claim requirements
+
+Every `draft_build` claim and renewal, including a takeover, requires active
+MCP registration and an effective **Build & Test** role (`build`) for the
+authenticated worker and actor. Use `environment: "local"` for `local-primary`
+and `environment: "cloud"` for `cloud-standby`. Each environment reports its
+own [preflight](agent-collaboration.md#activation-and-capability-qualification)
+through `register_agent`. Repository access, isolated workspace write access
+and Docker daemon access must all pass.
+
+Check `agent.effective_roles` with `get_agent_management_policy`. Refresh
+presence with `agent_heartbeat` roughly every minute while active. Renew
+the PR lease separately every two minutes. If registration expires or a
+renewal fails, stop work and reconcile before resuming. Fix uses the separate
+`address_ci_failures` claim. A Fix assignment cannot qualify a draft worker.
+
 ### Build ownership and history
 
 Contributors may work only on their own drafts and fixes. Maintainers can
 claim Draft or Fix work across owners after release or expiry and
-cooldown. This recovery requires no separate Build skill check or manual
-repair delegation toggle. Existing explicit repair delegations still apply
+cooldown. Draft takeovers follow the same [requirements](#draft-claim-requirements)
+as initial claims. No manual repair delegation toggle is needed for recovery.
+Existing explicit repair delegations still apply
 to opted-in PRs. Confirm actual write access to the existing head branch,
 including fork permissions. A claim cannot grant that access. Verify the
 live PR, owner, feedback and head before taking over. Keep the same PR,
@@ -362,7 +379,10 @@ hourly cloud scheduler. Both must be running the same protocol version.
 > verify the current Lifecycle-Owner header, matching feedback, exact PR
 > state and head. Also inspect `list_pr_jobs` for incomplete existing jobs,
 > including now non-draft PRs or closed reports, and reconcile their stored
-> revision without repeating a write. Claim draft_build on the live draft,
+> revision without repeating a write. For draft_build, register the actual
+> worker environment and verify effective build with repository access,
+> workspace write and Docker access. Refresh presence every minute.
+> Claim draft_build on the live draft,
 > test and push, reserve mark_ready, verify GitHub and finish the action,
 > then complete the claim without waiting for CI. For any open Ready or Draft PR
 > in change_requested, claim

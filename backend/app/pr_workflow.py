@@ -5,7 +5,7 @@ before that lock. The claim tables remain authoritative for worker proofs.
 """
 from datetime import timedelta
 
-from app import pr_lifecycle as jobs
+from app import agent_management, agent_work, pr_lifecycle as jobs
 from app.contributors import is_mcp_owner
 from app.db import get_connection
 from app.pr_lifecycle import LifecycleError
@@ -620,6 +620,14 @@ def dispatch(name, args, identity):
         if name == "claim_pr_job" and not prior and live["mergeable"] is not False:
             live["repair_comments"] = jobs._fetch_repair_comments(number)
     with get_connection() as conn:
+        # Lock registration before lifecycle, in the same order as distributed review.
+        # Reconcile completed external actions and release idle leases even after Docker loss.
+        needs_build = kind == jobs.DRAFT and name in (
+            "claim_pr_job", "renew_pr_claim", "begin_pr_action", "retry_pr_action",
+        )
+        if needs_build:
+            agent_work._lock(conn)
+            agent_management._lock(conn)
         now = jobs._lock(conn)
         row = _expire(conn, _get(conn, number), now)
         if (row["updated_at"] if row else None) != revision:
@@ -630,6 +638,13 @@ def dispatch(name, args, identity):
             feedback_status(conn, number, live["feedback_id"], live["owner_login"], live["owner_actor"])
         if performer[2] == "maintainer" and not is_mcp_owner(identity, connection=conn):
             raise LifecycleError("Maintainer authorization changed.")
+        if needs_build:
+            worker = jobs._choice(args["worker_id"], "worker_id", jobs.WORKER_IDS)
+            environment = {"local-primary": "local", "cloud-standby": "cloud"}[worker]
+            try:
+                agent_management.require_role(conn, identity, actor, environment, "build")
+            except agent_management.AgentManagementError as error:
+                raise LifecycleError(f"Build & Test requires current {environment} registration with Docker access. {error}") from error
         if stage in ("review", "merge") and name != "release_pr_claim":
             policy = conn.execute("SELECT * FROM agent_management_ci WHERE singleton FOR SHARE").fetchone()
             if (not policy or policy["review_policy"] != "shadow_only"

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Modal } from "react-native";
 import { isApiError } from "../api";
 import type { AgentManagementPageProps } from "./AgentManagementPage";
-import { AVAILABILITY_LABELS, CAPABILITY_LABELS, ENVIRONMENT_LABELS, formatAgentAge, formatAgentTime } from "./agentCollaborationModel";
+import { AVAILABILITY_LABELS, CAPABILITY_LABELS, ENVIRONMENT_LABELS, agentDetectedCapabilities, formatAgentAge, formatAgentTime } from "./agentCollaborationModel";
 import { getAgentManagement, saveAgentSettings, saveCiSettings } from "./agentManagementApi";
 import {
   CI_MAX, CONCURRENCY_MAX, ROLE_NAMES, ROLE_LABELS, agentChanged, agentDraft, buildAgentSettings, buildCiSettings,
@@ -82,6 +82,8 @@ function AgentCard({ agent, draft, serverTime, disabled, onChange, onReset, onSa
   const stale = draft.revision !== agent.config_revision;
   const invalid = parseLimit(draft.concurrency, CONCURRENCY_MAX) === null;
   const changed = agentChanged(draft, agent);
+  const detected = agentDetectedCapabilities(agent);
+  const effective = ROLE_NAMES.filter(role => agent.enabled && agent.effective_roles.includes(role) && roleAssignable(agent, role));
   function submit(event: FormEvent) { event.preventDefault(); onSave(); }
   return <form className="devam-card devam-agent" data-agent-id={agent.agent_id} aria-labelledby={`devam-agent-${agent.agent_id}`} onSubmit={submit}>
     <div className="devam-card-head">
@@ -92,8 +94,8 @@ function AgentCard({ agent, draft, serverTime, disabled, onChange, onReset, onSa
       <span className="devam-badge" data-tone={agent.availability}>{AVAILABILITY_LABELS[agent.availability]}</span>
     </div>
     <dl className="devam-agent-meta">
-      <div><dt>Detected capabilities</dt><dd>{agent.capabilities.length ? agent.capabilities.map(capability => <span className="devam-chip" key={capability}>{CAPABILITY_LABELS[capability]}</span>) : "None"}</dd></div>
-      <div><dt>Effective roles</dt><dd>{agent.effective_roles.length ? agent.effective_roles.map(role => <span className="devam-chip" key={role}>{ROLE_LABELS[role]}</span>) : "None"}</dd></div>
+      <div><dt>Detected capabilities</dt><dd>{detected.length ? detected.map(capability => <span className="devam-chip" key={capability}>{CAPABILITY_LABELS[capability]}</span>) : "None"}</dd></div>
+      <div><dt>Effective roles</dt><dd>{effective.length ? effective.map(role => <span className="devam-chip" key={role}>{ROLE_LABELS[role]}</span>) : "None"}</dd></div>
       <div><dt>Last active</dt><dd><time dateTime={agent.last_active_at} title={formatAgentTime(agent.last_active_at)}>{formatAgentAge(agent.last_active_at, serverTime)}</time></dd></div>
     </dl>
     <div className="devam-agent-settings">
@@ -249,6 +251,7 @@ export function AgentManagementPage({ apiBase, token, onBack, onClose }: AgentMa
           onChange={setGlobalDraft} onReset={() => setGlobalDraft(null)} onSave={() => void saveCi()} />
         <section className="devam-section" aria-labelledby="devam-agents-heading">
           <div className="devam-section-head"><h2 id="devam-agents-heading">Registered agents</h2><span className="devam-muted">{snapshot.agents.length} total</span></div>
+          <p className="devam-muted">Build &amp; Test and Fix each require repository access, workspace write access and Docker.</p>
           <div className="devam-agent-grid">{snapshot.agents.map(agent => <AgentCard key={agent.agent_id} agent={agent}
             draft={drafts[agent.agent_id] ?? agentDraft(agent)} serverTime={snapshot.server_time} disabled={working || !snapshot.can_edit || !agent.approved}
             roleNames={snapshot.roles} onChange={draft => setDrafts(previous => ({ ...previous, [agent.agent_id]: draft }))}
