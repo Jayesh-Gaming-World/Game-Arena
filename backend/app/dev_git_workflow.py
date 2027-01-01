@@ -13,7 +13,6 @@ import hashlib
 import hmac
 import logging
 import json
-import os
 import re
 from threading import Lock
 from contextvars import ContextVar
@@ -1495,7 +1494,7 @@ def reconcile_pr_workflow(request: Request):
     from app.pr_workflow import reconcile_due
     from fastapi.responses import JSONResponse
 
-    secret = os.environ.get("CRON_SECRET", "").strip()
+    secret = getenv("CRON_SECRET", "").strip()
     if not secret:
         raise HTTPException(503, "Scheduled workflow reconciliation disabled.")
     if not cron_secret_matches(request.headers.get("authorization"), secret):

@@ -3,10 +3,15 @@ import os
 import re
 
 
-# Only these integrations accept live overrides of existing application settings.
+# Explicit application allowlist. Never import arbitrary process or hosting credentials.
 DYNAMIC = frozenset({
     "GITHUB_TOKEN", "CODE_REVIEW_GITHUB_TOKEN", "GIT_WORKFLOW_WEBHOOK_SECRET",
-    "CI_TEST_METRICS_SECRET",
+    "CI_TEST_METRICS_SECRET", "GOOGLE_CLIENT_ID", "FACEBOOK_APP_ID", "APPLE_CLIENT_ID",
+    "GITHUB_MCP_CLIENT_ID", "RETENTION_CLOSED_REPORT_DAYS", "DEV_AC_RELOAD_EMAILS",
+    "CI_QUEUE_TEAM_LOGINS",
+    "FEEDBACK_MCP_READERS", "FEEDBACK_MCP_WRITERS", "FEEDBACK_MCP_PUBLIC_ORIGIN",
+    "FACEBOOK_APP_SECRET", "FEEDBACK_MCP_TOKEN_SECRET", "GITHUB_MCP_CLIENT_SECRET",
+    "FEEDBACK_READ_TOKEN", "FEEDBACK_REVIEW_TOKEN", "MAINTAINER_APPS_CI_TOKEN", "CRON_SECRET",
 })
 
 # This is also the complete allowlist of names whose contents may reach the UI.
@@ -15,16 +20,11 @@ _PUBLIC = frozenset({
     "RETENTION_CLOSED_REPORT_DAYS", "PORT", "VERCEL_ENV", "VERCEL_GIT_COMMIT_SHA",
 })
 
-# Identity, authorization, deployment, storage, and the vault's own bootstrap
-# settings remain external, even when absent from the current deployment.
+# Bootstrap and platform metadata remain external.
 NAMES = DYNAMIC | _PUBLIC | frozenset({
-    "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV", "DEV_SECRETS_MAINTAINER_IDS",
-    "DEV_MODE_EMAILS", "DEV_AC_RELOAD_EMAILS", "ARENA_LOCAL_DEV",
-    "BOT_COLLAB_MAINTAINER_GITHUB_ID", "CI_QUEUE_TEAM_LOGINS",
-    "FEEDBACK_MCP_READERS", "FEEDBACK_MCP_WRITERS", "FEEDBACK_MCP_PUBLIC_ORIGIN",
-    "FACEBOOK_APP_SECRET", "FEEDBACK_MCP_TOKEN_SECRET", "GITHUB_MCP_CLIENT_SECRET", "FEEDBACK_READ_TOKEN",
-    "FEEDBACK_REVIEW_TOKEN", "MAINTAINER_APPS_CI_TOKEN", "CRON_SECRET",
-    "HOST", "VERCEL", "VERCEL_DEPLOYMENT_ID", "DATABASE_URL", "DATABASE_URL_UNPOOLED",
+    "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV",
+    "DEV_MODE_EMAILS", "ARENA_LOCAL_DEV",
+    "BOT_COLLAB_MAINTAINER_GITHUB_ID", "HOST", "VERCEL", "VERCEL_DEPLOYMENT_ID", "DATABASE_URL", "DATABASE_URL_UNPOOLED",
     "TEST_DATABASE_URL", "PGHOST", "PGHOST_UNPOOLED", "PGDATABASE", "PGUSER", "PGPASSWORD",
     "PGPORT", "PGHOSTADDR", "PGOPTIONS", "PGSERVICE", "POSTGRES_URL", "POSTGRES_HOST",
     "POSTGRES_DATABASE", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB",
@@ -49,6 +49,8 @@ def is_sensitive(name: str) -> bool:
 
 def is_editable(name: str) -> bool:
     """New names stay in the application store, never in subprocess environments."""
+    if name == "CRON_SECRET" and (os.getenv("VERCEL") or os.getenv("VERCEL_ENV")):
+        return False  # Vercel uses its own value to sign scheduled requests.
     return name in DYNAMIC or bool(
         _NAME.fullmatch(name) and name not in NAMES and name not in _PROCESS
         and not name.startswith(_RESERVED_PREFIXES)

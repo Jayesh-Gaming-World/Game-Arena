@@ -12,7 +12,7 @@ type Entry = {
   configured: boolean;
   sensitive: boolean;
   value: string | null;
-  source: "environment" | "override" | "unset";
+  source: "environment" | "imported" | "override" | "unset";
   editable: boolean;
   version: number;
 };
@@ -22,7 +22,7 @@ type Settings = {
   entries: Entry[];
   history: { name: string; action: string; actor: string; at: string }[];
 };
-const sources = { environment: "Environment", override: "Override", unset: "Unset" };
+const sources = { environment: "Environment", imported: "Imported", override: "Override", unset: "Unset" };
 const path = "/api/dev/secrets";
 
 function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecretsProps, "apiBase" | "token"> & {
@@ -88,8 +88,9 @@ function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecre
           }
         }} />
     </label>
-    <small>{masked ? "Secret values stay hidden after saving." : "Maintainers can see this value."}
+    <small>{masked ? "Secret values stay hidden after saving." : "Developers can see this value."}
       {" "}Changes apply to {data.environment} only.</small>
+    <small>Game Arena uses saved settings on the next request. If another service sends this credential, update it there too.</small>
     {error && <div role="alert">{error}</div>}
     <div className="devsec-row">
       <button className="devfb-btn" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
@@ -116,7 +117,7 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
       if (!controller.signal.aborted) setData(settings);
     }).catch(err => {
       if (!controller.signal.aborted) setError(isApiError(err) && [401, 403].includes(err.status)
-        ? "Maintainer access required." : "Unable to load variables.");
+        ? "Developer access required." : "Unable to load variables.");
     });
     return () => controller.abort();
   }, [apiBase, token, revision]);
@@ -152,6 +153,8 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
               <h2>Variables · {data.entries.length}</h2>
               {data.writable && <button className="devfb-btn devfb-primary" onClick={() => setEditing(null)}>+ Add</button>}
             </div>
+            <small>Imported values are encrypted in the database. Saving a change creates an override.
+              Refresh reads the latest settings.</small>
             {!data.writable && <p role="status">Read only. Check the server encryption key and environment setup to enable editing.</p>}
             {message && <strong role="status">{message}</strong>}
             <div className="devsec-row">
@@ -166,7 +169,7 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
                   item.sensitive ? "••••••••" : item.value}</small>
               </div>
               {data.writable && item.editable ? <button className="devfb-btn" aria-label={"Edit " + item.name}
-                onClick={() => setEditing(item)}>Edit</button> : <small>Read only</small>}
+                onClick={() => setEditing(item)}>Edit</button> : <small>{item.editable ? "Read only" : "View only"}</small>}
             </li>)}</ul>
             {!visible.length && <p>{query ? "No matching variables." : "No variables yet."}</p>}
           </section>
@@ -175,7 +178,7 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
             {!data.history.length && <small>No changes yet.</small>}
             <ul>{data.history.map((event, index) => <li key={index}>
               <code>{event.name}</code>
-              <small>{event.action} · {event.actor}</small>
+              <small>{event.action === "import" ? "Imported" : event.action} · {event.actor}</small>
               <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
             </li>)}</ul>
           </section>

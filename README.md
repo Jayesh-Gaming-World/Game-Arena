@@ -355,9 +355,9 @@ Configured credentials show a mask. **Edit** accepts a replacement without retri
 **Add** creates an encrypted custom setting. History shows the last 100 changes by name, actor and time.
 Coordinate changes to webhook and CI credentials with their senders.
 
-- Set `DEV_SECRETS_MAINTAINER_IDS` on the server to a JSON object such as
-  `{"maintainer@example.org":"12345"}`. Use a verified Google email in `DEV_MODE_EMAILS`
-  and the corresponding active maintainer's pinned GitHub numeric ID. Without a match the tool stays hidden.
+- Every verified Google account in `DEV_MODE_EMAILS` can view Dev Secrets and add or replace
+  editable settings when encryption is configured. Grant Developer access only to trusted users.
+  New audit records identify the signed-in Game Arena user as `developer:<user ID>`.
 - Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
   32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
   requires re-encrypting stored overrides. With no key the editor is read-only and the app uses
@@ -367,7 +367,16 @@ Coordinate changes to webhook and CI credentials with their senders.
   separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
   `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
 
-The server reads saved overrides before environment defaults for `GITHUB_TOKEN`, `CODE_REVIEW_GITHUB_TOKEN`,
-`GIT_WORKFLOW_WEBHOOK_SECRET` and `CI_TEST_METRICS_SECRET`. Other listed settings remain externally managed.
-Application code can use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. New values take effect
-on the next lookup. They stay out of the browser bundle, child processes and deployment settings.
+At startup, the server encrypts each missing, nonempty application setting listed in
+`app.runtime_config.DYNAMIC` and records a system import. This includes sign-in, GitHub,
+MCP, feedback, CI and retention settings. Existing imports and edits survive restarts.
+Verify **Imported** or **Override** for each setting before retiring its environment copy.
+Keep a recovery path for sign-in settings. A wrong Google client ID can lock out developers.
+
+**View only** covers database connections, the master key, `DEV_MODE_EMAILS`, environment
+selection, host settings and platform metadata. On Vercel, keep `CRON_SECRET` external so the
+scheduler and server use the same value. Changing external settings requires a redeploy.
+
+Saved values take effect on the next request. Refresh reloads the list. No server restart is
+needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does
+not update deployment settings, browser builds or third-party services.
