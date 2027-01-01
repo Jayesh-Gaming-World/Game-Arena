@@ -12,9 +12,10 @@ PATH = "/api/dev/git-workflow/dashboard"
 
 
 def reset_queue():
-    # Feedback IDs restart in every test, so a job left by another file can match a new report.
+    # Clear every table the closure guard reads. Feedback IDs restart in every test,
+    # so a job left by another file can match a new report.
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log")
+        conn.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, distributed_merge_reservations")
 
 
 @pytest.fixture(autouse=True)
