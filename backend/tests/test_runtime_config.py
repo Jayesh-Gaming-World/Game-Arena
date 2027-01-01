@@ -20,7 +20,7 @@ def test_catalog_masking_and_reserved_names(monkeypatch):
         assert config.is_sensitive(name) and config.is_editable(name)
     for name in ("", "a", "A" * 97, "PATH", "PYTHONPATH", "LD_PRELOAD", "DATABASE_URL",
                  "PGHOST", "POSTGRES_URL", "AWS_SECRET_ACCESS_KEY", "VERCEL_ENV",
-                 "DEV_SECRETS_MASTER_KEY", "DEV_MASTER_EMAILS",
+                 "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_NEXT_KEY", "DEV_MASTER_EMAILS",
                  "ARENA_LOCAL_DEV", "DEV_SECRETS_ENV"):
         assert not config.is_editable(name)
     monkeypatch.setattr(dev_secrets, "read_override", lambda name: pytest.fail("unexpected secret read"))

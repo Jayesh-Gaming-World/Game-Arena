@@ -396,3 +396,9 @@ Verify sign-in and retain a recovery path before removing a provider setting fro
 Saved values take effect on the next request. Refresh reloads the list. No server restart is
 needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does
 not update deployment settings, browser builds or third-party services.
+
+#### Rotate the Dev Secrets master key
+
+Only verified Google accounts in the external `DEV_MASTER_EMAILS` list can perform
+[master key rotation](docs/PROJECT_SETUP_PLAYBOOK.md#rotate-the-dev-secrets-master-key).
+Stage the new key externally alongside the current key. Never paste either key into Game Arena.

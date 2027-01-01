@@ -22,6 +22,7 @@ type Entry = {
 type Settings = {
   environment: "local" | "production" | "preview";
   writable: boolean;
+  rotation?: { status: "needs_key" | "ready" | "complete" | "blocked" | "empty"; token: string | null };
   master: boolean;
   entries: Entry[];
   history: { name: string; action: string; actor: string; at: string }[];
@@ -167,9 +168,60 @@ function Editor({ apiBase, token, entry, data, removing, onDone, onCancel }: Pic
   </form>;
 }
 
+function Rotation({ apiBase, token, data, onDone }: Pick<DevSecretsProps, "apiBase" | "token"> & {
+  data: Settings;
+  onDone: (message?: string, failed?: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const rotation = data.rotation;
+  if (!rotation) return null;
+  const ready = rotation.status === "ready" && data.writable && rotation.token;
+
+  async function rotate() {
+    if (!ready || busy) return;
+    setBusy(true);
+    try {
+      const result = await apiRequest<{ count: number }>(apiBase, path + "/rotate", {
+        method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" },
+        body: JSON.stringify({ token: ready }), cache: "no-store", redirect: "error",
+      });
+      if (!Number.isInteger(result.count) || result.count < 1) throw new Error();
+      onDone("Master key rotated. Verified " + result.count + (result.count === 1 ? " setting." : " settings."));
+    } catch (err) {
+      onDone(isApiError(err) && err.status === 409
+        ? "Rotation settings changed. Review the current status before trying again."
+        : "Could not confirm rotation. Keep both keys and check the latest status before retrying.", true);
+    }
+  }
+
+  return <section className="devsec-panel devsec-editor" aria-label="Master key rotation">
+    <h2>Rotate Master Key</h2>
+    <strong>{data.environment}</strong>
+    {rotation.status === "complete" ? <p>Rotation complete. In one deployment, replace DEV_SECRETS_MASTER_KEY
+      with the staged key and remove DEV_SECRETS_NEXT_KEY. Redeploy all instances and verify access
+      before retiring the old key.</p>
+      : rotation.status === "blocked" ? <p role="alert">Rotation blocked. Keep both keys and verify the server configuration.</p>
+      : rotation.status === "empty" ? <p>No encrypted settings to rotate.</p>
+      : <>
+        <p>Keep DEV_SECRETS_MASTER_KEY in place. Back up both keys securely and set DEV_SECRETS_NEXT_KEY
+          to a new Base64-encoded 32-byte key in Vercel or your server environment.</p>
+        <p>Redeploy all instances with both keys before rotating. Never enter key values here.</p>
+        {ready && <strong>Confirm that every instance has both keys. This will re-encrypt all stored protected settings
+          in {data.environment} and verify each value.</strong>}
+      </>}
+    <div className="devsec-row">
+      <button className="devfb-btn" disabled={busy} onClick={() => onDone()}>{ready ? "Cancel" : "Back"}</button>
+      {ready && <button className="devfb-btn devfb-primary" disabled={busy} onClick={rotate}>
+        {busy ? "Rotating…" : "Confirm rotation"}
+      </button>}
+    </div>
+  </section>;
+}
+
 export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsProps) {
   const [data, setData] = useState<Settings | null>(null);
   const [editing, setEditing] = useState<Entry | null | undefined>(undefined);
+  const [rotating, setRotating] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
@@ -189,7 +241,11 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
     return () => controller.abort();
   }, [apiBase, token, revision]);
 
-  function reload(notice = "") {
+  const [noticeFailed, setNoticeFailed] = useState(false);
+
+  function reload(notice = "", failed = false) {
+    setNoticeFailed(failed);
+    setRotating(false);
     setEditing(undefined);
     setRemoving(false);
     setQuery("");
@@ -213,6 +269,7 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
       </PanelHeader>
       {error ? <div role="alert">{error} <button className="devfb-btn" onClick={() => reload()}>Retry</button></div>
         : !data ? <p role="status">Loading variables…</p>
+        : rotating && data.master && data.rotation ? <Rotation apiBase={apiBase} token={token} data={data} onDone={reload} />
         : editing !== undefined ? <Editor apiBase={apiBase} token={token} key={editing?.name ?? "add"} entry={editing} data={data} removing={removing}
             onCancel={() => { setEditing(undefined); setRemoving(false); }} onDone={reload} />
         : <div className="devsec-grid">
@@ -224,7 +281,13 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
             <small>Add a name to request a setting. Only master developers can set protected values or remove names.
               Refresh reads the latest settings.</small>
             {!data.writable && <p role="status">Read only. Check the server encryption key and environment setup to enable editing.</p>}
-            {message && <strong role="status">{message}</strong>}
+            {message && (noticeFailed
+              ? <div role="alert">{message}</div>
+              : <strong role="status">{message}</strong>)}
+            {data.master && data.rotation && <>
+              {data.rotation.status === "complete" && <small>Rotation complete. Promote the staged key before retiring the old key.</small>}
+              <button className="devfb-btn" onClick={() => setRotating(true)}>Rotate Master Key</button>
+            </>}
             <div className="devsec-row">
               <input type="search" aria-label="Search variables" placeholder="Search by name" value={query}
                 onChange={e => setQuery(e.target.value)} />
@@ -251,7 +314,7 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
             {!data.history.length && <small>No changes yet.</small>}
             <ul>{data.history.map((event, index) => <li key={index}>
               <code>{event.name}</code>
-              <small>{event.action === "import" ? "Imported" : event.action} · {event.actor}</small>
+              <small>{event.action === "import" ? "Imported" : event.action === "rotate" ? "Rotated" : event.action} · {event.actor}</small>
               <time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
             </li>)}</ul>
           </section>
