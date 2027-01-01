@@ -205,7 +205,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             await router.providers.online({m.partition("/")[0] for m in allowed if router.providers.reserved(m)})
             profiles = router.models()
         ids = []
-        if allowed is None or set(allowed) - profiles.keys():
+        if allowed is None or any(not router.providers.reserved(m) for m in allowed):
             try:
                 ids = list(await available(await auth.access_token()))
             except (GatewayAuthError, GatewayInferenceError):

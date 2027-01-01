@@ -206,11 +206,13 @@ def test_named_ollama_connections_are_isolated(store, monkeypatch):
     other = dict(id="ollama-new", ip="192.168.1.8", port=11435, name="Home GPU")
     store.save(first)
     calls = []
+    probes = []
     offline = set()
 
     def handler(req):
         assert "authorization" not in req.headers
         port = req.url.port
+        probes.append(port)
         assert (req.url.host, port) in [(p["ip"], p["port"]) for p in (first, other)]
         if port in offline:
             return httpx.Response(503)
@@ -250,6 +252,19 @@ def test_named_ollama_connections_are_isolated(store, monkeypatch):
         assert state["usage_names"][key] == "Lab"
         assert state["usage"]["ollama"]["session"]["input_tokens"] == 11434
         assert state["usage"][key]["session"]["input_tokens"] == 22870
+        assert post("providers", id=key, enabled="false").status_code == 422
+        assert post("providers", id=key, enabled=False).is_success
+        probes.clear()
+        reloaded = providers.Providers(path.with_suffix(".providers.json"))
+        assert reloaded.disabled(remote) and not reloaded.disabled(local)
+        assert [p["id"] for p in asyncio.run(reloaded.online())] == ["ollama"]
+        assert post("ollama/test", **dict(other, id=key)).status_code == 409
+        assert post("chat", model=remote, **chat).status_code == 403
+        assert post("router").json()["usage"][key] == state["usage"][key]
+        assert 11435 not in probes
+        assert post("providers", id=key, enabled=True).is_success
+        assert post("chat", model=remote, **chat).is_success
+        assert calls[-1] == 11435
         offline.add(11435)
         assert post("ollama/test", **dict(other, id=key)).status_code == 502
         assert post("chat", model=remote, **chat).status_code == 403
@@ -263,5 +278,5 @@ def test_named_ollama_connections_are_isolated(store, monkeypatch):
         headers = {"Origin": ORIGIN, "X-Gateway-CSRF": client.get("/local/session").json()["csrf"]}
         state = client.post("/local/router", headers=headers, json={}).json()
         assert len(state["providers"]) == 2
-        assert state["usage"][key]["lifetime"]["input_tokens"] == 22870
+        assert state["usage"][key]["lifetime"]["input_tokens"] == 3 * 11435
         assert state["usage_names"][key] == "Lab (removed)"

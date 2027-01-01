@@ -92,6 +92,8 @@ class Router:
         return self.providers.routes()
 
     async def scheduled(self, job, prepare):
+        if self.providers.disabled(job["model"]):
+            raise HTTPException(403, "Ollama connection is disabled.")
         body = ChatRequest(model=job["model"], messages=[{"role": "user", "content": job["prompt"]}])
         ids = job["tool_ids"]
         if job.get("agent"):

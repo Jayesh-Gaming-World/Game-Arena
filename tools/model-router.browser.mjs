@@ -44,7 +44,8 @@ try {
       if (url.pathname === "/local/agents/providers") {
         probes++;
         const providers = [{id:"web",models:["Luna"]},{id:"gemini",models:["demo"]}];
-        for (const {id,name} of state.providers) {
+        for (const {id,name,enabled} of state.providers) {
+          if (enabled === false) continue;
           if (id === "ollama" || id === remoteId && remoteOnline) {
             providers.push({id,name,models:id === "ollama" ? installed : remoteModels});
           }
@@ -70,6 +71,10 @@ try {
           state.providers = state.providers.filter(p => p.id !== id);
           state.usage_names[id] += " (removed)";
           return route.fulfill({json:{}});
+        }
+        if ("enabled" in input) {
+          state.providers.find(p => p.id === id).enabled = input.enabled;
+          return route.fulfill({json:{id}});
         }
         assert.deepEqual(Object.keys(input).sort(),["id","ip","name","port"]);
         const saved = state.providers.find(p => p.id === id);
@@ -331,6 +336,16 @@ try {
     assert.equal(await get('#model option[value="ollama/local:v1"]').textContent(),"Ollama · local:v1");
     assert.equal(await get('#model option[value="'+remoteRoute+'"]').textContent(),"Office GPU · local:v1");
     assert.equal(await get('#apps input[value="'+remoteRoute+'"]').count(),1);
+    const active = get("#"+remoteId+"-enabled");
+    assert.ok(await active.isChecked());
+    await active.click();
+    await get('#model option[value="'+remoteRoute+'"]').waitFor({state:"detached"});
+    assert.ok(!await active.isChecked());
+    assert.ok(await get("#ollama-enabled").isChecked());
+    assert.equal(await get('#model option[value="ollama/local:v1"]').count(),1);
+    await active.click();
+    await get('#model option[value="'+remoteRoute+'"]').waitFor({state:"attached"});
+    assert.ok(await active.isChecked());
     assert.equal(await get("#ollama-ip").inputValue(),"192.168.1.8");
     assert.equal(await get("#ollama-port").inputValue(),"12000");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

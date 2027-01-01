@@ -550,6 +550,25 @@ function ollamaForm(profile, initial) {
   const id = profile?.id || "ollama-new";
   const panel = box("connection-" + id, profile?.name || "＋ Add connection");
   panel.id = "connection-" + id;
+  const enabled = profile?.enabled !== false;
+  if (profile) {
+    const toggle = element("input");
+    toggle.type = "checkbox";
+    toggle.id = id + "-enabled";
+    toggle.checked = enabled;
+    toggle.setAttribute("aria-label","Activate " + profile.name);
+    toggle.title = "Activate or deactivate this Ollama connection";
+    toggle.onclick = event => event.stopPropagation();
+    toggle.onchange = () => {
+      const checked = toggle.checked;
+      toggle.checked = enabled;
+      runSettings(async () => {
+        await save("providers",{id,enabled:checked});
+        byId(id + "-enabled")?.focus({preventScroll:true});
+      });
+    };
+    panel.querySelector("summary").prepend(toggle);
+  }
   if (!profile) {
     panel.className = "add";
     panel.open = initial;
@@ -568,7 +587,8 @@ function ollamaForm(profile, initial) {
   status.setAttribute("role","status");
   const count = n => n ? n + (n === 1 ? " model" : " models") + " available." : "Connected. Install a model in Ollama first.";
   const current = online.find(p => p.id === id);
-  if (profile) status.textContent = current ? count(current.models.length) : "No models available. Check the connection.";
+  if (!enabled) status.textContent = "Inactive. Check the connection to activate it.";
+  else if (profile) status.textContent = current ? count(current.models.length) : "No models available. Check the connection.";
   const probe = async refresh => {
     ++version;
     status.className = "";
@@ -593,10 +613,11 @@ function ollamaForm(profile, initial) {
   const actions = element("div","","row");
   actions.append(test);
   const refresh = button("Refresh models", () => runSettings(() => probe(true)));
+  test.disabled = refresh.disabled = !enabled;
   if (profile) actions.append(refresh);
   form.oninput = () => {
     name.setCustomValidity("");
-    if (profile) refresh.disabled = ip.value.trim() !== profile.ip || port.valueAsNumber !== profile.port;
+    if (profile) refresh.disabled = !enabled || ip.value.trim() !== profile.ip || port.valueAsNumber !== profile.port;
     status.textContent = "";
   };
   form.append(actions, status, element("button", profile ? "Save changes" : "Save connection"));
@@ -896,7 +917,7 @@ async function loadRouter() {
     try { last = localStorage.getItem(lastProfileKey); } catch { /* No browser storage. */ }
     selectProfile(last);
   } else refreshProfiles();
-  online = online.filter(p => p.id === "web" || router.providers.some(saved => saved.id === p.id));
+  online = online.filter(p => p.id === "web" || router.providers.some(saved => saved.id === p.id && saved.enabled !== false));
   renderActivity();
   models();
   renderProviders();

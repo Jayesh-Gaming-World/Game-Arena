@@ -47,6 +47,9 @@ def _ollama(data):
         raise HTTPException(422, "Invalid Ollama connection.")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 48 or not name.isprintable():
         raise HTTPException(422, "Enter a connection name of 1 to 48 characters.")
+    enabled = data.get("enabled", True)
+    if type(enabled) is not bool:
+        raise HTTPException(422, "Choose whether this connection is active.")
     ip, port = data.get("ip"), data.get("port")
     try:
         if not isinstance(ip, str) or "%" in ip:
@@ -60,14 +63,15 @@ def _ollama(data):
         raise HTTPException(422, "Enter an Ollama port from 1 to 65535.")
     host = f"[{address}]" if address.version == 6 else str(address)
     # Derive the URL on every load. No caller-supplied path, credentials or pinned model.
-    return dict(id=identity, name=name.strip(), ip=str(address), port=port,
+    return dict(id=identity, name=name.strip(), enabled=enabled, ip=str(address), port=port,
                 base_url=f"http://{host}:{port}/v1", model="", api_key="")
 
 
 def _profile(data: dict, previous: dict) -> dict:
     provider = data.get("id")
     if is_ollama(provider):
-        return _ollama({"name": previous.get("name", "Ollama"), **data})
+        return _ollama({"name": previous.get("name", "Ollama"),
+                        "enabled": previous.get("enabled", True), **data})
     model = data.get("model")
     key = data.get("api_key") or ""
     if not isinstance(provider, str) or provider not in _ENDPOINTS:
@@ -170,6 +174,8 @@ class Providers:
         identity = data.get("id", "ollama")
         # Testing unsaved settings must not replace another connection's model list.
         saved = self._read().get(identity) if is_ollama(identity) else None
+        if saved and not saved["enabled"]:
+            raise HTTPException(409, "Activate this Ollama connection first.")
         profile = _ollama({**data, "id": "ollama" if identity == "ollama-new" else identity,
                            "name": saved["name"] if saved else "Ollama"})
         async with self._check_lock:
@@ -199,13 +205,19 @@ class Providers:
                 return dict(id=profile["id"], name=profile["name"], models=ids)
             profiles = self._read()
             rows = await asyncio.gather(*(lookup(p) for p in profiles.values()
-                                          if only is None or p["id"] in only))
+                                          if p.get("enabled", True) and (only is None or p["id"] in only)))
             current = self._read()
             return [row for row in rows if row["models"] and current.get(row["id"]) == profiles[row["id"]]]
+
+    def disabled(self, model):
+        key = model.partition("/")[0]
+        return is_ollama(key) and not self._read().get(key, {}).get("enabled", True)
 
     def routes(self):
         result = {}
         for p in self._read().values():
+            if not p.get("enabled", True):
+                continue
             for model in [p["model"], *(self.known(p) or [])]:
                 if model:
                     result[p["id"] + "/" + model] = p["id"]
@@ -256,7 +268,7 @@ class Providers:
             raise HTTPException(500, "Unable to save private API profiles. Retry shortly.") from None
 
     def public(self) -> list[dict]:
-        return [{k: row[k] for k in ("id", "name", "base_url", "model", "ip", "port") if k in row}
+        return [{k: row[k] for k in ("id", "name", "base_url", "model", "ip", "port", "enabled") if k in row}
                 for row in self._read().values()]
 
     def save(self, data: dict):
@@ -272,6 +284,10 @@ class Providers:
                     raise HTTPException(409, "Retry creating this connection.")
             elif is_ollama(identity) and identity != "ollama" and identity not in records:
                 raise HTTPException(404, "Ollama connection no longer exists.")
+            if is_ollama(identity) and set(data) == {"id", "enabled"}:
+                if identity not in records:
+                    raise HTTPException(404, "Ollama connection no longer exists.")
+                data = {**records[identity], **data}
             profile = _profile({**data, "id": identity}, records.get(identity, {}))
             if is_ollama(identity):
                 other = [p for key, p in records.items() if key != identity]

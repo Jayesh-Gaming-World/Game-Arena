@@ -90,7 +90,9 @@ Instances using the same home share settings even if their ports differ.
   The router checks `/v1/models` without sending a prompt or API key. Choose
   a discovered model in the prompt picker. **Refresh models** reloads the
   list after installing or removing a model. Compatible models can use
-  selected tools. Each connection has its own model list, status and token totals.
+  selected tools. Uncheck a saved connection to stop discovery and new requests, including scheduled prompts.
+  Check it again to resume. Settings and usage history are retained. Existing connections start active.
+  Each connection has its own model list, status and token totals.
   Identical model names on different servers remain separate. Renaming
   preserves the route, permissions, schedules and usage history. Updating
   an address redirects that connection's existing jobs and clients. Add a
