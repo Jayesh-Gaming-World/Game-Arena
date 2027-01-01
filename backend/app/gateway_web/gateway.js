@@ -772,20 +772,38 @@ function renderSchedules() {
   }));
 }
 
+function expandUsage(open) {
+  byId("usage-toggle").setAttribute("aria-expanded",String(open));
+  byId("usage-table").hidden = byId("breakdown").hidden = filter.hidden = !open;
+  byId("usage-summary").hidden = open;
+}
+expandUsage(isOpen("token-usage",true));
+byId("usage-toggle").onclick = () => {
+  const open = byId("usage-table").hidden;
+  expandUsage(open);
+  remember("token-usage",open);
+};
+
 function showUsage() {
   const accounts = Object.entries(router.usage).filter(([id]) => !filter.value || id === filter.value);
-  const periods = {session:"Session",today:"Today",week:"This week",lifetime:"Lifetime"};
+  const sessionTotal = accounts.reduce((total,[,u]) =>
+    total + (u.session?.input_tokens || 0) + (u.session?.output_tokens || 0),0);
+  byId("usage-summary").textContent = (filter.value ? names[filter.value] + " · " : "") +
+    sessionTotal.toLocaleString() + " this session";
   const breakdown = byId("breakdown").getAttribute("aria-expanded") === "true";
   const rows = accounts.map(([id,usage]) => [names[id] || id, [usage]]);
   if (!accounts.length || accounts.length > 1) rows.push([filter.value ? names[filter.value] : "All providers",accounts.map(([,usage]) => usage)]);
   byId("meter").replaceChildren(...rows.map(([provider,records]) => {
-    const row = element("section","","usage-row");
-    row.append(element("strong",provider));
-    for (const [period,label] of Object.entries(periods)) {
+    const row = element("tr");
+    const heading = element("th");
+    heading.scope = "row";
+    heading.append(element("strong",provider));
+    row.append(heading);
+    for (const period of ["session","today","week","lifetime"]) {
       const sum = key => records.reduce((n,u) => n + (u[period]?.[key] || 0),0);
       const input = sum("input_tokens"), output = sum("output_tokens");
-      const item = element("div");
-      item.append(element("small",label),element("b",(input + output).toLocaleString()));
+      const item = element("td");
+      item.append(element("b",(input + output).toLocaleString()));
       if (breakdown) item.append(element("span",input.toLocaleString() + " input"),
         element("span",sum("cached_input_tokens").toLocaleString() + " of input cached"),
         element("span",output.toLocaleString() + " output"));

@@ -136,6 +136,17 @@ try {
     assert.ok(await get("#sidebar").isHidden());
     if (width > 768) await get("#sidebar-toggle").click();
     assert.deepEqual(await get("#meter strong").allTextContents(), ["ChatGPT Web","Gemini","All providers"]);
+    const sizes = () => page.evaluate(() => ["#transcript",".usage"].map(id => Math.round(document.querySelector(id).getBoundingClientRect().height)));
+    const [chatHeight,usageHeight] = await sizes();
+    console.log("Transcript and usage heights",width,chatHeight,usageHeight);
+    if (process.argv.includes("--screenshots")) await page.screenshot({path:"usage-"+width+".png",fullPage:true});
+    assert.ok(usageHeight < 155);
+    if (width !== 844) assert.ok(chatHeight > 300);
+    await get("#usage-toggle").click();
+    assert.ok(await get("#usage-table").isHidden());
+    assert.match(await get("#usage-summary").innerText(), /4,100 this session/);
+    assert.ok((await sizes())[1] < 50);
+    await get("#usage-toggle").click();
     await get("#usage-filter").selectOption("web");
     assert.deepEqual(await get("#meter strong").allTextContents(), ["ChatGPT Web"]);
     assert.equal((await get("#meter b").first().innerText()).replace(/\D/g,""),"2050");
