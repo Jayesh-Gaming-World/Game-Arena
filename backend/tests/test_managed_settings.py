@@ -26,6 +26,12 @@ def imported(disposable_database, monkeypatch):
         monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", base64.b64encode(os.urandom(32)).decode())
         for name, value in values.items():
             monkeypatch.setenv(name, value)
+        # Opt in to additional supported providers beyond the production defaults.
+        with get_connection() as conn:
+            conn.execute("""
+                INSERT INTO dev_secret_values(environment,name,version,listed)
+                SELECT 'local', unnest(%s::text[]), 0, TRUE
+            """, (list(values),))
         dev_secrets.init_dev_secrets()
         for name in values:
             monkeypatch.delenv(name)
@@ -84,8 +90,9 @@ def test_rest_roles_and_credential_separation(imported, monkeypatch):
     assert ci_queue.queue_role(identity) == "team_member"
 
 
-def test_cron_consumers_share_imported_secret_without_performing_cleanup(imported, monkeypatch):
-    imported(CRON_SECRET="c" * 40, RETENTION_CLOSED_REPORT_DAYS="61")
+def test_cron_consumers_share_external_secret_without_performing_cleanup(imported, monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "c" * 40)
+    imported(RETENTION_CLOSED_REPORT_DAYS="61")
     assert retention.closed_report_days() == 61
     assert retention.closed_report_days(12) == 12
     monkeypatch.setattr(retention_cron, "run_retention_cleanup",

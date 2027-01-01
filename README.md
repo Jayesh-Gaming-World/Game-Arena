@@ -351,16 +351,32 @@ Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect
 
 ### Developer → Dev Secrets
 
-On the web, open **Developer → Dev Secrets** to see the current server's application settings.
-Configured credentials show a mask. **Edit** accepts a replacement without retrieving the old value.
-**Add** creates an encrypted custom setting. History shows the last 100 changes by name, actor and time.
-Coordinate changes to webhook and CI credentials with their senders.
+Open **Developer → Dev Secrets** on the web. The initial list contains 13 application
+settings plus three view-only names (`DEV_SECRETS_MASTER_KEY`, `CRON_SECRET` and
+`BOT_COLLAB_MAINTAINER_GITHUB_ID`). Generated database and hosting variables stay outside
+the list. Set a verified recovery email in `DEV_MASTER_EMAILS` before deployment.
 
-- Verified Google accounts in either list can use Dev Secrets and edit ordinary settings when
-  encryption is configured. Only members of `DEV_MASTER_EMAILS` can see and edit the managed
-  addresses. Set at least one recovery address externally. No master is inferred from existing
-  developers. Clearing the managed list leaves all masters in place. Grant Developer access only to trusted users.
-  New audit records identify the signed-in Game Arena user as `developer:<user ID>`.
+| Identity | Permitted actions |
+| --- | --- |
+| Verified Google user in `DEV_MODE_EMAILS` | Register names and edit unprotected settings |
+| Verified Google user in external `DEV_MASTER_EMAILS` | Also set protected values, change eligible protection levels, manage developer access and confirm removal |
+| Active GitHub maintainer with MCP write access | Register names, check status and update unprotected settings |
+
+Use **Add** to register a name. Protection defaults to on. Use **Edit** for the value.
+Protected values use authenticated encryption. Unprotected values are readable by developers
+and stored as plain text. Credentials and permission lists must stay protected. Changing
+protection requires a replacement value. **Remove** clears the stored value, enables
+environment fallback and stops imports until a master registers the name again.
+Review the environment copy before removing a setting, especially `DEV_MODE_EMAILS`.
+History records actions without values.
+
+For an implementing agent with maintainer authorization, call `register_setting` with
+`key`, `actor` and `is_protected`. For a protected key, ask a master developer to enter
+the value in Dev Secrets. Never send secrets in MCP arguments. For non-secret settings,
+use `get_setting_status` with `key` to obtain the current version, then
+`set_unprotected_setting` with `key`, `actor`, `version` and `value`.
+MCP responses contain no setting values.
+
 - Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
   32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
   requires re-encrypting stored overrides. With no key the editor is read-only and the app uses
@@ -370,15 +386,11 @@ Coordinate changes to webhook and CI credentials with their senders.
   separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
   `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
 
-At startup, the server encrypts each missing, nonempty application setting listed in
-`app.runtime_config.DYNAMIC` and records a system import. This includes sign-in, GitHub,
-MCP, feedback, CI and retention settings. Existing imports and edits survive restarts.
-Verify **Imported** or **Override** for each setting before retiring its environment copy.
-Keep a recovery path for sign-in settings. A wrong Google client ID can lock out developers.
-
-**View only** covers database connections, the master key, `DEV_MASTER_EMAILS`, environment
-selection, host settings and platform metadata. On Vercel, keep `CRON_SECRET` external so the
-scheduler and server use the same value. Changing external settings requires a redeploy.
+Startup imports only listed, eligible application settings from `app.runtime_config.DYNAMIC`
+that have no stored value. Existing ciphertext survives the upgrade. Custom names require
+manual values. Keep database connections, master emails, the encryption key and the Vercel
+cron secret external. Coordinate changes to webhook credentials with their senders.
+Verify sign-in and retain a recovery path before removing a provider setting from Vercel.
 
 Saved values take effect on the next request. Refresh reloads the list. No server restart is
 needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does

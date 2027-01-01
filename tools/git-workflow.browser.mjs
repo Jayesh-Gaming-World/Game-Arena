@@ -292,15 +292,23 @@ async function exercise(browser, mobile) {
   let secretAccess = true;
   let secretConflict = true;
   const secretWrites = [];
-  const inventory = { environment: "local", writable: true, entries: [
-    { name: "DEV_MASTER_EMAILS", sensitive: true, configured: true, editable: false, source: "environment", value: null, version: 0 },
+  const external = ["DEV_SECRETS_MASTER_KEY", "CRON_SECRET", "BOT_COLLAB_MAINTAINER_GITHUB_ID"];
+  const inventory = { environment: "local", writable: true, master: false, entries: [
+    ...external.map(name => ({ name, configured: true, sensitive: true, editable: false,
+      removable: false, source: "environment", value: null, version: 0 })),
+    ...["DEV_AC_RELOAD_EMAILS", "FACEBOOK_APP_ID", "MAINTAINER_APPS_CI_TOKEN",
+      "GIT_WORKFLOW_WEBHOOK_SECRET", "FEEDBACK_MCP_PUBLIC_ORIGIN", "FEEDBACK_MCP_TOKEN_SECRET",
+      "FEEDBACK_MCP_WRITERS", "FEEDBACK_READ_TOKEN", "FEEDBACK_REVIEW_TOKEN", "GITHUB_MCP_CLIENT_ID",
+      "GITHUB_MCP_CLIENT_SECRET"].map(name => ({name, sensitive: true, configured: true, editable: true,
+        source: "imported", value: null, version: 1 })),
     { name: "DEV_MODE_EMAILS", sensitive: true, configured: true, editable: false, source: "imported", value: null, version: 1 },
-    { name: "GITHUB_TOKEN", sensitive: true, configured: true, editable: true, source: "imported", value: null, version: 1 },
     { name: "GOOGLE_CLIENT_ID", sensitive: false, configured: true, editable: true, source: "imported", value: "fixture.apps.googleusercontent.com", version: 1 },
-    { name: "DATABASE_URL", sensitive: true, configured: true, editable: false, source: "environment", value: null, version: 0 },
-    { name: "PORT", sensitive: false, configured: true, editable: false, source: "environment", value: "8000", version: 0 },
-    { name: "INTEGRATION_" + "X".repeat(80), sensitive: true, configured: false, editable: true, source: "unset", value: null, version: 0 },
   ], history: [{ name: "GOOGLE_CLIENT_ID", action: "import", actor: "system", at: time(-80) }] };
+  for (const row of inventory.entries) {
+    row.is_protected = true;
+    row.editable = false;
+  }
+  let removals = 0;
   let denied = false;
   let workflowError = false;
   let workflowDelay = 0;
@@ -321,8 +329,24 @@ async function exercise(browser, mobile) {
       if (path.endsWith("/access")) return route.fulfill({ json: { allowed: secretAccess } });
       assert.ok(secretAccess);
       if (request.method() === "GET") return route.fulfill({ json: inventory });
-      assert.equal(request.method(), "PUT");
       const name = path.split("/").at(-1);
+      if (request.method() === "POST") {
+        assert.deepEqual(request.postDataJSON(), {is_protected: true});
+        assert.equal(name, "EXAMPLE_KEY");
+        inventory.entries.unshift({ name, is_protected: true, sensitive: true, configured: false, editable: inventory.master,
+          removable: true, source: "unset", value: null, version: 0 });
+        return route.fulfill({ json: { name } });
+      }
+      if (request.method() === "DELETE") {
+        assert.ok(inventory.master);
+        assert.equal(name, "EXAMPLE_KEY");
+        assert.deepEqual(request.postDataJSON(), {version: 2, confirm: true});
+        removals++;
+        inventory.entries = inventory.entries.filter(e => e.name !== name);
+        inventory.history = inventory.history.filter(e => e.name !== name);
+        return route.fulfill({ json: { name } });
+      }
+      assert.equal(request.method(), "PUT");
       const { version, value } = request.postDataJSON();
       secretWrites.push({ name, version });
       const publicId = name === "GOOGLE_CLIENT_ID";
@@ -334,9 +358,9 @@ async function exercise(browser, mobile) {
         return route.fulfill({ status: 409, json: { detail: "dummy-value" } });
       }
       inventory.entries = inventory.entries.filter(e => e.name !== name);
-      if (publicId || emails) inventory.entries.unshift({ name, sensitive: false, configured: true, editable: true,
+      if (publicId || emails) inventory.entries.unshift({ name, is_protected: true, sensitive: false, configured: true, editable: true,
         source: "override", value, version: version + 1 });
-      else inventory.entries.unshift({ name, sensitive: true, configured: true, editable: true,
+      else inventory.entries.unshift({ name, is_protected: true, removable: true, sensitive: true, configured: true, editable: true,
         source: "override", value: null, version: version + 1 });
       inventory.history.unshift({ name, actor: "developer:42", action: "edit", at: time(0) });
       return route.fulfill({ json: { name, version: version + 1 } });
@@ -520,30 +544,48 @@ async function exercise(browser, mobile) {
     const add = secrets.getByRole("button", { name: "+ Add" });
     const save = secrets.getByRole("button", { name: "Save variable" });
     const value = secrets.locator('input[type="password"]');
-    await secrets.getByText("Environment · 8000").waitFor();
-    await secrets.locator("li").filter({hasText: "DATABASE_URL"}).getByText("View only").waitFor();
-    for (const name of ["DEV_MASTER_EMAILS", "DEV_MODE_EMAILS", "DATABASE_URL", "GITHUB_TOKEN"]) {
+    await secrets.getByText("Variables · 16").waitFor();
+    await press(add);
+    const protection = secrets.getByLabel("Value protection");
+    await protection.selectOption("public");
+    await secrets.getByText(/Never enter credentials/).waitFor();
+    await press(secrets.getByRole("button", {name: "Cancel"}));
+    assert.equal(await secrets.getByRole("button", {name: /^Edit /}).count(), 0);
+    assert.equal(await secrets.getByRole("button", {name: /^Remove /}).count(), 0);
+    for (const name of [...external, "DEV_MODE_EMAILS"]) {
       const row = secrets.locator("li").filter({hasText: name});
       await row.getByText(/••••••••/).waitFor();
-      if (name.startsWith("DEV_")) {
-        await row.getByText("View only").waitFor();
-        assert.equal(await row.getByRole("button").count(), 0);
-      }
+      await row.getByText("View only").waitFor();
+      assert.equal(await row.getByRole("button").count(), 0);
     }
     await secrets.getByText("Imported · fixture.apps.googleusercontent.com").waitFor();
     await secrets.getByText("Imported · system").waitFor();
     assert.equal(await secrets.getByRole("button", { name: "Edit PORT" }).count(), 0);
     assert.equal(await secrets.getByRole("button", { name: "Edit DATABASE_URL" }).count(), 0);
-    await press(secrets.getByRole("button", { name: "Edit GITHUB_TOKEN" }));
+    await assertLayout(page, secrets, label + " runtime variables");
+    inventory.master = true;
+    for (const row of inventory.entries) {
+      row.removable = !external.includes(row.name);
+      row.editable = row.removable && row.name !== "DEV_MODE_EMAILS";
+    }
+    await press(secrets.getByRole("button", {name: "Refresh"}));
+    await add.waitFor();
+    await press(secrets.getByRole("button", { name: "Edit GITHUB_MCP_CLIENT_SECRET" }));
     assert.equal(await value.inputValue(), "");
     await secrets.getByText(/next request/).waitFor();
     await press(secrets.getByRole("button", { name: "Cancel" }));
-    await assertLayout(page, secrets, label + " runtime variables");
+    for (const name of external) assert.equal(await secrets.getByRole("button", { name: "Remove " + name }).count(), 0);
+    await assertLayout(page, secrets, label + " master controls");
     await page.screenshot({path: "dev-secrets-" + label + ".png", animations: "disabled"});
     await press(add);
-    await secrets.getByLabel("Variable name").fill("GITHUB_TOKEN");
-    assert.ok(await save.isDisabled());
+    const register = secrets.getByRole("button", {name: "Add variable"});
+    await secrets.getByLabel("Variable name").fill("GOOGLE_CLIENT_ID");
+    assert.ok(await register.isDisabled());
     await secrets.getByLabel("Variable name").fill("EXAMPLE_KEY");
+    assert.equal(await value.count(), 0);
+    await press(register);
+    await secrets.getByText("EXAMPLE_KEY added.").waitFor();
+    await press(secrets.getByRole("button", { name: "Edit EXAMPLE_KEY" }));
     await value.fill("dummy-value");
     await press(save);
     await secrets.getByRole("alert").waitFor();
@@ -551,8 +593,7 @@ async function exercise(browser, mobile) {
     assert.ok(!(await secrets.innerText()).includes("dummy-value"));
     await press(secrets.getByRole("button", { name: "Cancel" }));
     await press(secrets.getByRole("button", { name: "Refresh" }));
-    await press(add);
-    await secrets.getByLabel("Variable name").fill("EXAMPLE_KEY");
+    await press(secrets.getByRole("button", {name: "Edit EXAMPLE_KEY"}));
     await value.fill("dummy-value");
     await press(save);
     await secrets.getByText("EXAMPLE_KEY saved.").waitFor();
@@ -569,6 +610,17 @@ async function exercise(browser, mobile) {
     assert.ok(secretWrites.every(w => w.name === "EXAMPLE_KEY"));
     assert.ok(!(await secrets.innerText()).includes("dummy-value"));
     if (mobile) await page.setViewportSize(size);
+    const remove = secrets.getByRole("button", { name: "Remove EXAMPLE_KEY" });
+    await press(remove);
+    await secrets.getByText(/deletes the saved value/).waitFor();
+    await assertLayout(page, secrets, label + " remove confirmation");
+    await press(secrets.getByRole("button", {name: "Cancel"}));
+    assert.equal(removals, 0);
+    await press(remove);
+    await press(secrets.getByRole("button", {name: "Confirm removal"}));
+    await secrets.getByText("EXAMPLE_KEY removed.").waitFor();
+    assert.equal(removals, 1);
+    assert.equal(await remove.count(), 0);
     await press(secrets.getByRole("button", { name: "Edit GOOGLE_CLIENT_ID" }));
     const clientId = secrets.locator('input[name="value"][type="text"]');
     assert.equal(await clientId.inputValue(), "fixture.apps.googleusercontent.com");

@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
@@ -38,6 +38,19 @@ router = APIRouter(prefix="/api/dev/secrets", route_class=SecretRoute)
 NAME = r"^[A-Z][A-Z0-9_]{0,95}$"
 
 
+EXTERNAL = frozenset({"DEV_SECRETS_MASTER_KEY", "CRON_SECRET", "BOT_COLLAB_MAINTAINER_GITHUB_ID"})
+DEFAULT_NAMES = EXTERNAL | {
+    "DEV_MODE_EMAILS", "DEV_AC_RELOAD_EMAILS", "GOOGLE_CLIENT_ID", "FACEBOOK_APP_ID",
+    "MAINTAINER_APPS_CI_TOKEN", "GIT_WORKFLOW_WEBHOOK_SECRET", "FEEDBACK_MCP_PUBLIC_ORIGIN",
+    "FEEDBACK_MCP_TOKEN_SECRET", "FEEDBACK_MCP_WRITERS", "FEEDBACK_READ_TOKEN",
+    "FEEDBACK_REVIEW_TOKEN", "GITHUB_MCP_CLIENT_ID", "GITHUB_MCP_CLIENT_SECRET",
+}
+
+
+def _managed(name):
+    return name not in EXTERNAL and config.is_editable(name)
+
+
 def init_dev_secrets():
     with get_connection() as conn:
         conn.execute("""
@@ -55,6 +68,36 @@ def init_dev_secrets():
             )
         """)
 
+        # All existing encrypted rows stay protected. "sealed" is the protected
+        # value column. Disabled defaults must not be re-enabled on a cold start.
+        if not conn.execute("""
+            SELECT 1 FROM pg_attribute WHERE attrelid='dev_secret_values'::regclass
+            AND attname='is_protected' AND NOT attisdropped
+        """).fetchone():
+            conn.execute("LOCK TABLE dev_secret_values IN ACCESS EXCLUSIVE MODE")
+            if not conn.execute("""
+                SELECT 1 FROM pg_attribute WHERE attrelid='dev_secret_values'::regclass
+                AND attname='is_protected' AND NOT attisdropped
+            """).fetchone():
+                conn.execute("""
+                    ALTER TABLE dev_secret_values
+                    ADD COLUMN IF NOT EXISTS listed BOOLEAN NOT NULL DEFAULT FALSE,
+                    ADD COLUMN is_protected BOOLEAN NOT NULL DEFAULT TRUE,
+                    ADD COLUMN unprotected_value TEXT,
+                    ALTER COLUMN sealed DROP NOT NULL, ALTER COLUMN key_id DROP NOT NULL,
+                    ADD CONSTRAINT dev_secret_storage CHECK (
+                        (sealed IS NULL) = (key_id IS NULL) AND
+                        CASE WHEN is_protected THEN unprotected_value IS NULL ELSE sealed IS NULL END
+                    )
+                """)
+                conn.execute("UPDATE dev_secret_values SET listed=TRUE WHERE name=ANY(%s)",
+                             (sorted(DEFAULT_NAMES),))
+        # Serialize seeding, imports and edits. A removed name must stay disabled.
+        conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
+        conn.execute("""
+            INSERT INTO dev_secret_values(environment, name, version, listed)
+            SELECT %s, unnest(%s::text[]), 0, TRUE ON CONFLICT DO NOTHING
+        """, (_environment(), sorted(DEFAULT_NAMES)))
         _import_environment(conn)
 
 
@@ -80,35 +123,48 @@ def _aad(env, name, version):
     return f"game-arena:v1:{env}:{name}:{version}".encode()
 
 
-def _write(conn, env, key, name, data, version, actor, action):
-    nonce = secrets.token_bytes(12)
-    sealed = nonce + AESGCM(key).encrypt(nonce, data, _aad(env, name, version))
+def _write(conn, env, key, name, data, version, actor, action, protected=True):
+    sealed = key_id = plain = None
+    if protected:
+        nonce = secrets.token_bytes(12)
+        sealed = nonce + AESGCM(key).encrypt(nonce, data, _aad(env, name, version))
+        key_id = hashlib.sha256(key).digest()
+    else:
+        plain = data.decode()
     conn.execute("""
-        INSERT INTO dev_secret_values(environment,name,version,sealed,key_id) VALUES (%s,%s,%s,%s,%s)
-        ON CONFLICT (environment,name) DO UPDATE SET version=EXCLUDED.version,sealed=EXCLUDED.sealed
-    """, (env, name, version, sealed, hashlib.sha256(key).digest()))
+        UPDATE dev_secret_values SET version=%s, is_protected=%s, sealed=%s, key_id=%s, unprotected_value=%s
+        WHERE environment=%s AND name=%s AND listed
+    """, (version, protected, sealed, key_id, plain, env, name))
     conn.execute("""
         INSERT INTO dev_secret_history(environment,name,version,actor,action) VALUES (%s,%s,%s,%s,%s)
     """, (env, name, version, actor, action))
 
 
-def _import_environment(conn):
-    """Seed missing application settings only. Never replace a prior import or edit."""
+def _import_environment(conn, only=None):
+    """Import listed application settings only. Custom names are manual only."""
     key = _key()
     if not key:
         return
     env = _environment()
-    conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
-    rows = conn.execute("SELECT name,key_id FROM dev_secret_values WHERE environment=%s", (env,)).fetchall()
-    if any(row["key_id"] != hashlib.sha256(key).digest() for row in rows):
-        return  # The existing key must be restored before any write.
-    for name in sorted(config.DYNAMIC - {row["name"] for row in rows}):
+    rows = conn.execute("""
+        SELECT name, version, listed, key_id, is_protected, unprotected_value IS NOT NULL AS has_plain FROM dev_secret_values WHERE environment=%s
+    """, (env,)).fetchall()
+    if any(r["key_id"] is not None and r["key_id"] != hashlib.sha256(key).digest() for r in rows):
+        return
+    for row in rows:
+        name = row["name"]
+        if not row["listed"] or row["has_plain"] or row["key_id"] is not None or (only and only != name):
+            continue
+        if name not in config.DYNAMIC or not _managed(name):
+            continue
         value = os.getenv(name)
-        if value and value.strip() and config.is_editable(name):
-            _write(conn, env, key, name, value.encode(), 1, "system", "import")
+        if value and value.strip():
+            _write(conn, env, key, name, value.encode(), row["version"] + 1, "system", "import", row["is_protected"])
 
 
-def _decrypt(row, env, name, key):
+def _read_value(row, env, name, key):
+    if not row["is_protected"]:
+        return row["unprotected_value"]
     if key:
         blob = bytes(row["sealed"])
         try:
@@ -124,8 +180,8 @@ _request_rows = ContextVar("runtime_setting_rows", default=None)
 def _load_rows(env):
     with get_connection() as conn:
         rows = conn.execute("""
-            SELECT name,sealed,version FROM dev_secret_values
-            WHERE environment=%s AND name=ANY(%s)
+            SELECT name,sealed,version,is_protected,unprotected_value FROM dev_secret_values
+            WHERE environment=%s AND (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AND name=ANY(%s)
         """, (env, sorted(config.DYNAMIC))).fetchall()
     return {r["name"]: r for r in rows}
 
@@ -157,7 +213,7 @@ def read_override(name):
         if name == "DEV_MODE_EMAILS" and os.getenv(name):
             # The legacy environment list is a bootstrap source only until the first import.
             with get_connection() as conn:
-                if conn.execute("SELECT 1 FROM dev_secret_values WHERE environment=%s AND name=%s",
+                if conn.execute("SELECT 1 FROM dev_secret_values WHERE environment=%s AND (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AND name=%s",
                                 (_environment(), name)).fetchone():
                     return ""
         return None
@@ -165,12 +221,12 @@ def read_override(name):
     snapshot = _request_rows.get()
     if snapshot is not None and name in config.DYNAMIC:
         row = snapshot.get(name)
-        return _decrypt(row, env, name, _key()) if row else None
+        return _read_value(row, env, name, _key()) if row else None
     with get_connection() as conn:
         row = conn.execute("""
-            SELECT sealed,version FROM dev_secret_values WHERE environment=%s AND name=%s
+            SELECT sealed,version,is_protected,unprotected_value FROM dev_secret_values WHERE environment=%s AND (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AND name=%s
         """, (env, name)).fetchone()
-    return _decrypt(row, env, name, _key()) if row else None
+    return _read_value(row, env, name, _key()) if row else None
 
 
 def _validate(name, value):
@@ -219,73 +275,179 @@ def inventory(authorization: str | None = Header(default=None)):
         master = auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True)
         env, key = _environment(), _key()
         rows = conn.execute("""
-            SELECT v.name,v.version,v.key_id,v.sealed,h.action FROM dev_secret_values v
+            SELECT v.name,v.version,v.key_id,v.sealed,v.listed,v.is_protected,v.unprotected_value,h.action FROM dev_secret_values v
             LEFT JOIN dev_secret_history h USING (environment,name,version)
             WHERE v.environment=%s
         """, (env,)).fetchall()
+        listed = {r["name"]: r for r in rows if r["listed"] and (r["name"] in EXTERNAL or _managed(r["name"]))}
         history = conn.execute("""
             SELECT name,action,actor,at FROM dev_secret_history
-            WHERE environment=%s ORDER BY at DESC LIMIT 100
-        """, (env,)).fetchall()
-    stored = {r["name"]: r for r in rows if config.is_editable(r["name"])}
-    writable = bool(key and all(row["key_id"] == hashlib.sha256(key).digest() for row in rows))
+            WHERE environment=%s AND name=ANY(%s) ORDER BY at DESC LIMIT 100
+        """, (env, sorted(listed))).fetchall()
+    writable = bool(key and all(r["key_id"] is None or r["key_id"] == hashlib.sha256(key).digest() for r in rows))
     entries = []
-    for name in sorted(config.NAMES | stored.keys()):
+    for name, row in sorted(listed.items()):
         managed_list = name == "DEV_MODE_EMAILS"
-        sensitive = config.is_sensitive(name) and not (managed_list and master and writable)
-        row = stored.get(name)
-        present = bool(os.getenv(name))
+        protected = row["is_protected"]
+        sensitive = protected and config.is_sensitive(name) and not (managed_list and master and writable)
+        present = name in config.NAMES and bool(os.getenv(name))
         source = "environment" if present else "unset"
         value = None if sensitive else os.getenv(name)
-        if row:
+        if (row["sealed"] is not None or row["unprotected_value"] is not None) and _managed(name):
+            present = True
             source = "imported" if row["action"] == "import" else "override"
             if not sensitive:
-                value = _decrypt(row, env, name, key) if writable else None
-        entries.append(dict(name=name, sensitive=sensitive, configured=bool(row or present),
-                            editable=config.is_editable(name) and (not managed_list or master),
-                            version=row["version"] if row else 0,
+                value = _read_value(row, env, name, key) if writable else None
+        entries.append(dict(name=name, sensitive=sensitive, configured=present,
+                            is_protected=protected, editable=_managed(name) and (not protected or master),
+                            can_change_protection=master and _managed(name) and not _must_protect(name),
+                            removable=master and _managed(name), version=row["version"],
                             source=source, value=value))
-    return dict(environment=env, writable=writable, entries=entries, history=history)
+    return dict(environment=env, writable=writable, can_manage=True, master=master, entries=entries, history=history)
+
+
+def _lock_settings(conn, env, key):
+    if not key:
+        raise HTTPException(503, "Configure the external encryption key before editing.")
+    conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
+    if conn.execute("SELECT 1 FROM dev_secret_values WHERE environment=%s AND key_id<>%s LIMIT 1",
+                    (env, hashlib.sha256(key).digest())).fetchone():
+        raise HTTPException(503, "The configured encryption key does not match this environment.")
+
+
+def _must_protect(name):
+    # Credential and permission settings cannot be reclassified as public.
+    if name in config.NAMES:
+        return config.is_sensitive(name)
+    return bool(re.search(r"(SECRET|PASSWORD|PASSWD|TOKEN|CREDENTIAL|PRIVATE|KEY|AUTH|EMAIL)", name))
+
+
+def _manage(conn, name):
+    if not _managed(name):
+        raise HTTPException(422, "This setting is managed outside Dev Secrets.")
+    env = _environment()
+    _lock_settings(conn, env, _key())
+    return env
+
+
+class Registration(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    is_protected: bool = True
+
+
+def register_name(conn, name, protected, master, actor):
+    env = _manage(conn, name)
+    if not protected and _must_protect(name):
+        raise HTTPException(422, "This name requires protection.")
+    existing = conn.execute("""
+        SELECT listed, is_protected, version, sealed IS NOT NULL AS has_value
+        FROM dev_secret_values WHERE environment=%s AND name=%s
+    """, (env, name)).fetchone()
+    if existing and existing["listed"]:
+        raise HTTPException(409, "Variable already listed.")
+    if existing and not master:
+        raise HTTPException(403, "Only a master developer can restore a removed name.")
+    if existing and existing["is_protected"] != protected:
+        raise HTTPException(409, "Restore with the original protection level.")
+    if existing and existing["has_value"]:
+        # Re-list a pre-migration value without changing its authenticated version.
+        conn.execute("UPDATE dev_secret_values SET listed=TRUE WHERE environment=%s AND name=%s", (env, name))
+    else:
+        version = existing["version"] + 1 if existing else 0
+        conn.execute("""
+            INSERT INTO dev_secret_values(environment,name,version,listed,is_protected) VALUES (%s,%s,%s,TRUE,%s)
+            ON CONFLICT (environment,name) DO UPDATE SET listed=TRUE,version=EXCLUDED.version
+        """, (env, name, version, protected))
+        conn.execute("""
+            INSERT INTO dev_secret_history(environment,name,version,actor,action)
+            VALUES (%s,%s,%s,%s,'register')
+        """, (env, name, version, actor))
+    _import_environment(conn, only=name)
+    return setting_status(conn, name)
+
+
+def setting_status(conn, name):
+    row = conn.execute("""
+        SELECT name, version, is_protected, (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AS configured
+        FROM dev_secret_values WHERE environment=%s AND name=%s AND listed
+    """, (_environment(), name)).fetchone()
+    if not row or not _managed(name):
+        raise HTTPException(404, "Managed setting not found.")
+    return row
+
+
+@router.post("/{name}")
+def add_name(name: Annotated[str, Path(pattern=NAME)], registration: Registration,
+             authorization: str | None = Header(default=None)):
+    developer = auth.require_developer(authorization)
+    with get_connection() as conn:
+        master = auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True)
+        return register_name(conn, name, registration.is_protected, master, f"developer:{developer['id']}")
+
+
+class Removal(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: int = Field(ge=0, lt=2**63-1)
+    confirm: Literal[True]
+
+
+@router.delete("/{name}")
+def remove_name(name: Annotated[str, Path(pattern=NAME)], removal: Removal,
+                authorization: str | None = Header(default=None)):
+    developer = auth.require_developer(authorization)
+    with get_connection() as conn:
+        if not auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True):
+            raise HTTPException(403, "Master developer access required.")
+        env = _manage(conn, name)
+        removed = conn.execute("""
+            UPDATE dev_secret_values SET listed=FALSE, unprotected_value=NULL, sealed=NULL, key_id=NULL, version=version+1
+            WHERE environment=%s AND name=%s AND listed AND version=%s RETURNING name
+        """, (env, name, removal.version)).fetchone()
+        if not removed:
+            raise HTTPException(409, "Setting changed. Refresh and try again.")
+        conn.execute("""
+            INSERT INTO dev_secret_history(environment,name,version,actor,action)
+            VALUES (%s,%s,%s,%s,'remove')
+        """, (env, name, removal.version + 1, f"developer:{developer['id']}"))
+    return {"name": name}
 
 
 class Edit(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: int = Field(ge=0, lt=2**63-1)
     value: SecretStr = Field(max_length=8192)
+    is_protected: bool | None = None
+
+
+def edit_setting(conn, name, edit, master, actor):
+    env = _manage(conn, name)
+    row = setting_status(conn, name)
+    protected = row["is_protected"] if edit.is_protected is None else edit.is_protected
+    if not master and (row["is_protected"] or protected or _must_protect(name)):
+        raise HTTPException(403, "Master developer access required.")
+    if not protected and _must_protect(name):
+        raise HTTPException(422, "This setting requires protection.")
+    if edit.version != row["version"]:
+        raise HTTPException(409, "Setting changed. Refresh and try again.")
+    value = edit.value.get_secret_value()
+    _validate(name, value)
+    if name == "DEV_MODE_EMAILS":
+        value = ",".join(sorted(auth.parse_emails(value)))
+    try:
+        data = value.encode()
+    except UnicodeError:
+        raise HTTPException(422, "Invalid setting value.") from None
+    version = edit.version + 1
+    action = "edit" if row["configured"] or os.getenv(name) else "add"
+    if protected != row["is_protected"]:
+        action = "protect" if protected else "unprotect"
+    _write(conn, env, _key(), name, data, version, actor, action, protected)
+    return {"name": name, "version": version}
 
 
 @router.put("/{name}")
 def save(name: Annotated[str, Path(pattern=NAME)], edit: Edit, authorization: str | None = Header(default=None)):
     developer = auth.require_developer(authorization)
-    actor = f"developer:{developer['id']}"
     with get_connection() as conn:
-        env, key = _environment(), _key()
-        if name == "DEV_MODE_EMAILS" and not auth.is_dev_user(
-                conn, developer["id"], developer["provider"], master_only=True):
-            raise HTTPException(403, "Master developer access required.")
-        if not key:
-            raise HTTPException(503, "Configure the external encryption key before editing.")
-        if not config.is_editable(name):
-            raise HTTPException(422, "This setting is managed outside Dev Secrets.")
-        value = edit.value.get_secret_value()
-        _validate(name, value)
-        if name == "DEV_MODE_EMAILS":
-            value = ",".join(sorted(auth.parse_emails(value)))
-        try:
-            data = value.encode()
-        except UnicodeError:
-            raise HTTPException(422, "Invalid setting value.") from None
-
-        # Serialize first writes too. No mixed master keys or lost edits.
-        conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
-        key_id = hashlib.sha256(key).digest()
-        if conn.execute("SELECT 1 FROM dev_secret_values WHERE environment=%s AND key_id<>%s LIMIT 1",
-                        (env, key_id)).fetchone():
-            raise HTTPException(503, "The configured encryption key does not match this environment.")
-        row = conn.execute("SELECT version FROM dev_secret_values WHERE environment=%s AND name=%s",
-                           (env, name)).fetchone()
-        if edit.version != (row["version"] if row else 0):
-            raise HTTPException(409, "Setting changed. Refresh and try again.")
-        version = edit.version + 1
-        _write(conn, env, key, name, data, version, actor, "edit" if row or os.getenv(name) else "add")
-    return {"name": name, "version": version}
+        master = auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True)
+        return edit_setting(conn, name, edit, master, f"developer:{developer['id']}")
