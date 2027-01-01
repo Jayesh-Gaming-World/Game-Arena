@@ -347,3 +347,27 @@ remove the GitHub secret and delete outstanding artifacts.
 ## Developer model gateway
 
 Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.
+
+### Developer → Dev Secrets
+
+On the web, open **Developer → Dev Secrets** to see the current server's application settings.
+Configured credentials show a mask. **Edit** accepts a replacement without retrieving the old value.
+**Add** creates an encrypted custom setting. History shows the last 100 changes by name, actor and time.
+Coordinate changes to webhook and CI credentials with their senders.
+
+- Set `DEV_SECRETS_MAINTAINER_IDS` on the server to a JSON object such as
+  `{"maintainer@example.org":"12345"}`. Use a verified Google email in `DEV_MODE_EMAILS`
+  and the corresponding active maintainer's pinned GitHub numeric ID. Without a match the tool stays hidden.
+- Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
+  32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
+  requires re-encrypting stored overrides. With no key the editor is read-only and the app uses
+  the original environment. A mismatched key blocks access to encrypted overrides.
+- For local Docker Compose, supply local-only settings in the ignored `.env.dev-secrets.local` file
+  with owner-only permissions, then recreate the app container. Keep deployment keys and databases
+  separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
+  `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
+
+The server reads saved overrides before environment defaults for `GITHUB_TOKEN`, `CODE_REVIEW_GITHUB_TOKEN`,
+`GIT_WORKFLOW_WEBHOOK_SECRET` and `CI_TEST_METRICS_SECRET`. Other listed settings remain externally managed.
+Application code can use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. New values take effect
+on the next lookup. They stay out of the browser bundle, child processes and deployment settings.

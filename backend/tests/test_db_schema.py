@@ -9,6 +9,7 @@ from app import (
 )
 import tools
 from app import dev_agent_skillset
+from app import dev_secrets
 from app import bot_actions
 from app.schema_registry import initialize_core_schema
 
@@ -64,6 +65,7 @@ _FEATURE_INITIALIZERS = [
     (presence, "init_presence"),
     (game_metrics, "init_game_metrics"),
     (contributors, "init_contributors"),
+    (dev_secrets, "init_dev_secrets"),
     (pr_lifecycle, "init_pr_lifecycle"),
     (bot_collaboration, "init_bot_collaboration"),
     (bot_actions, "init_bot_actions"),

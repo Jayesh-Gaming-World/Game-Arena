@@ -14,7 +14,6 @@ from datetime import datetime, timedelta
 import base64
 import hashlib
 import json
-import os
 import re
 from typing import Any
 from urllib.parse import quote
@@ -24,6 +23,7 @@ import httpx
 from app import agent_management, agent_work, bot_collaboration, pr_lifecycle
 from app.contributors import is_mcp_owner
 from app.db import get_connection
+from app.runtime_config import getenv
 
 REPOSITORY = pr_lifecycle.REPOSITORY
 API = f"https://api.github.com/repos/{REPOSITORY}"
@@ -524,7 +524,7 @@ def _github_get(path: str, params: dict | None = None) -> Any:
     """Fixed internal endpoint only: bounded HTTPS reads, no redirects or caller credentials."""
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "game-arena-distributed-review"}
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    token = getenv("GITHUB_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
@@ -544,7 +544,7 @@ def _github_get(path: str, params: dict | None = None) -> Any:
 def _fetch_pr(pr_number):
     if type(pr_number) is not int or not 0 < pr_number <= agent_work.MAX_ID:
         raise DistributedReviewError("Invalid pull request number.")
-    if os.environ.get("GITHUB_TOKEN", "").strip():
+    if getenv("GITHUB_TOKEN", "").strip():
         raw = _github_get(f"/pulls/{pr_number}")
         if not isinstance(raw, dict):
             raise DistributedReviewError("Invalid GitHub pull request data.")

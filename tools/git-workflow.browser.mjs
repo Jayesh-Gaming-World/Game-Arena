@@ -289,6 +289,14 @@ async function exercise(browser, mobile) {
       feedback_id:null,priority:null,review_state:"merged",pr_state:"merged",latest_review:approved,converted_to_draft:null,
       checks:{expected:null,completed:3,active:null,observed_at:null},rounds:[approved],rules_applied:[],ready_events:[],merged_at:time(-100)}]});
 
+  let secretAccess = true;
+  let secretConflict = true;
+  const secretWrites = [];
+  const inventory = { environment: "local", writable: true, entries: [
+    { name: "GITHUB_TOKEN", sensitive: true, configured: true, editable: true, source: "environment", value: null, version: 0 },
+    { name: "PORT", sensitive: false, configured: true, editable: false, source: "environment", value: "8000", version: 0 },
+    { name: "INTEGRATION_" + "X".repeat(80), sensitive: true, configured: false, editable: true, source: "unset", value: null, version: 0 },
+  ], history: [] };
   let denied = false;
   let workflowError = false;
   let workflowDelay = 0;
@@ -303,6 +311,27 @@ async function exercise(browser, mobile) {
     const url = new URL(request.url());
     if (url.origin !== site) return route.abort();
     const path = url.pathname;
+    if (path.startsWith("/api/dev/secrets")) {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture") && !headers.authorization);
+      if (path.endsWith("/access")) return route.fulfill({ json: { allowed: secretAccess } });
+      assert.ok(secretAccess);
+      if (request.method() === "GET") return route.fulfill({ json: inventory });
+      assert.equal(request.method(), "PUT");
+      const name = path.split("/").at(-1);
+      const { version, value } = request.postDataJSON();
+      secretWrites.push({ name, version });
+      assert.equal(value, "dummy-value");
+      if (secretConflict) {
+        secretConflict = false;
+        return route.fulfill({ status: 409, json: { detail: "dummy-value" } });
+      }
+      inventory.entries = inventory.entries.filter(e => e.name !== name);
+      inventory.entries.unshift({ name, sensitive: true, configured: true, editable: true,
+        source: "override", value: null, version: version + 1 });
+      inventory.history.unshift({ name, actor: "fixture-owner", action: "edit", at: time(0) });
+      return route.fulfill({ json: { name, version: version + 1 } });
+    }
     if (path === "/api/dev/ci-queue" && request.method() === "GET") {
       const headers = await request.allHeaders();
       if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
@@ -476,6 +505,51 @@ async function exercise(browser, mobile) {
     const navOrder = await page.locator('[id^="developer-tool-"]').evaluateAll(items => items.map(item => item.id));
     assert.equal(navOrder.indexOf("developer-tool-git-workflow"), navOrder.indexOf("developer-tool-feedbacks") + 1,
       label + " Git Workflow follows Feedbacks in Developer menu");
+    const secretButton = page.locator("#developer-tool-dev-secrets");
+    await press(secretButton);
+    const secrets = page.locator("#dev-secrets");
+    const add = secrets.getByRole("button", { name: "+ Add" });
+    const save = secrets.getByRole("button", { name: "Save variable" });
+    const value = secrets.locator('input[type="password"]');
+    await secrets.getByText("Environment · 8000").waitFor();
+    await secrets.getByText("Environment · ••••••••").waitFor();
+    assert.equal(await secrets.getByRole("button", { name: "Edit PORT" }).count(), 0);
+    await assertLayout(page, secrets, label + " runtime variables");
+    await page.screenshot({path: "dev-secrets-" + label + ".png", animations: "disabled"});
+    await press(add);
+    await secrets.getByLabel("Variable name").fill("GITHUB_TOKEN");
+    assert.ok(await save.isDisabled());
+    await secrets.getByLabel("Variable name").fill("EXAMPLE_KEY");
+    await value.fill("dummy-value");
+    await press(save);
+    await secrets.getByRole("alert").waitFor();
+    assert.equal(await value.inputValue(), "");
+    assert.ok(!(await secrets.innerText()).includes("dummy-value"));
+    await press(secrets.getByRole("button", { name: "Cancel" }));
+    await press(secrets.getByRole("button", { name: "Refresh" }));
+    await press(add);
+    await secrets.getByLabel("Variable name").fill("EXAMPLE_KEY");
+    await value.fill("dummy-value");
+    await press(save);
+    await secrets.getByText("EXAMPLE_KEY saved.").waitFor();
+    await secrets.getByRole("searchbox").fill("example");
+    await press(secrets.getByRole("button", { name: "Edit EXAMPLE_KEY" }));
+    assert.equal(await value.inputValue(), "");
+    if (mobile) await page.setViewportSize({width:844,height:390});
+    await assertLayout(page, secrets, label + " edit variable");
+    await value.fill("dummy-value");
+    await value.press("Enter");
+    await secrets.getByText("EXAMPLE_KEY saved.").waitFor();
+    assert.deepEqual(secretWrites.map(w => w.version), [0, 0, 1]);
+    assert.ok(secretWrites.every(w => w.name === "EXAMPLE_KEY"));
+    assert.ok(!(await secrets.innerText()).includes("dummy-value"));
+    if (mobile) await page.setViewportSize(size);
+    secretAccess = false;
+    const deniedAccess = page.waitForResponse(r => r.url().endsWith("/api/dev/secrets/access"));
+    await press(secrets.getByRole("button", {name:"Back to Developer tools"}));
+    await deniedAccess;
+    await nav.waitFor();
+    assert.equal(await secretButton.count(), 0);
     await press(page.locator("#developer-tool-pr-dashboard"));
     const dash = page.locator("#dev-pr-dashboard");
     await dash.locator("article").first().waitFor();
