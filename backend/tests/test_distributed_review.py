@@ -301,6 +301,39 @@ def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scena
             review._verified_ci(binding)
 
 
+@pytest.mark.parametrize("edits,problem,accepted", [
+    (5, None, True), (review.MAX_CI_RUNS - 1, None, True), (review.MAX_CI_RUNS, None, False),
+    (5, {"status": "in_progress"}, False), (5, {"run_attempt": 2}, False), (5, {"conclusion": "failure"}, False),
+])
+def test_ci_evidence_looks_past_rules_only_edits(monkeypatch, edits, problem, accepted):
+    """Feedback #462: description edits must not hide the full green run."""
+    binding = review._pr_binding(make_pr(PR, 1), PR)
+    full, jobs = ci_fixture(binding)
+    runs = [full] + [{**full, "id": 200 + n} for n in range(edits)]
+    if problem:
+        runs[3].update(problem)
+    skipped = [{**job, "conclusion": "success" if job["name"] == "enforce-rules" else "skipped"} for job in jobs]
+    read = []
+
+    def get(path, params):
+        if "lobby-smoke.yml" in path:
+            return {"total_count": len(runs), "workflow_runs": runs}
+        if "enforce-rules-review.yml" in path:
+            return {"total_count": 0, "workflow_runs": []}
+        read.append(int(path.split("/")[3]))
+        found = jobs if read[-1] == full["id"] else skipped
+        return {"total_count": len(found), "jobs": found}
+
+    monkeypatch.setattr(review, "_github_get", get)
+    if accepted:
+        assert review._verified_ci(binding) == full["id"]
+    else:
+        with pytest.raises(review.DistributedReviewError):
+            review._verified_ci(binding)
+        assert full["id"] not in read
+    assert len(read) <= review.MAX_CI_RUNS
+
+
 def test_candidate_hints_are_role_checked_cached_and_exclude_self_and_busy(review_db, monkeypatch):
     from datetime import datetime, timezone
     from dataclasses import replace
