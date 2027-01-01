@@ -162,7 +162,7 @@ Never log invocation proofs, credentials or secrets.
 | 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the open PR. If Ready, reserve and verify `convert_to_draft`. Once Draft, fix, test, push changes and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` then `pr_merge` in shadow mode, distributed review then CI reservation in enforcement | After checks pass, an independent reviewer uses `claim_pr_job` with `job_type: "pr_review"` in shadow mode. An approval queues `merge_requested` for CI. In enforced mode use `claim_distributed_review` and `reserve_distributed_merge`. Requested changes enter **Change Requested**. |
-| 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+| 6 | Post-merge verification | Fixer or eligible maintainer | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 The CI conversion in stage 3 is a backstop. A Build Agent can claim an
 open Ready PR in `change_requested` and reserve `convert_to_draft` without
@@ -186,6 +186,13 @@ generation for `begin_pr_action` (`action: "mark_ready"`) → mark ready →
 the `address_ci_failures` claim already held.
 
 ## Worker identity and eligibility
+
+Any eligible maintainer may claim a due, unclaimed post-merge job across
+fixers. Contributors may validate only their own work. Keep the original
+fixer and record the validator in `dev_lifecycle_log`. For another fixer's
+work, reserve each action and pass your own `validator_actor` and current
+`claim_id` to `close_feedback` for both fixed and closed. Omit `fixer` and
+`fixer_actor`. Respect active leases, cooldowns and interrupted actions.
 
 For normal author work, use the approved GitHub contributor and actor in the PR's
 `Lifecycle-Owner: <github_login> (<actor>)` header. Workers sharing that

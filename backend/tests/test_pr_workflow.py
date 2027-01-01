@@ -247,6 +247,103 @@ def test_interrupted_ready_requires_observation_and_new_generation(live, clock):
     assert state()["state"] == "review_requested"
 
 
+@pytest.mark.parametrize("same_account", [False, True])
+def test_maintainer_validation_preserves_fixer_and_fences_writes(live, clock, monkeypatch, same_account):
+    from app import feedback_mcp as mcp
+
+    validator = AUTHOR if same_account else OWNER
+    if same_account:
+        monkeypatch.setattr(flow, "is_mcp_owner", lambda who, **kw: who in (AUTHOR, OWNER))
+        monkeypatch.setattr(jobs, "is_mcp_owner", flow.is_mcp_owner)
+    live.update(state="merged", merge_sha="d"*40)
+    with pytest.raises(jobs.LifecycleError, match="Contributor"):
+        claim(live, jobs.POST_MERGE, OTHER)
+    with pytest.raises(jobs.LifecycleError, match="merge commit"):
+        claim(live, jobs.POST_MERGE, validator, actor="claude", head_sha=HEAD)
+    current = claim(live, jobs.POST_MERGE, validator, actor="claude")
+    assert claim(live, jobs.POST_MERGE, AUTHOR, run="rival") == "busy"
+    assert state()["fixer_actor"] == "chatgpt"
+    assert state()["github_login"] == validator.login
+    read = dict(actor="claude", pr_number=PR, job_type=jobs.POST_MERGE)
+    assert flow.dispatch("get_pr_job", read, validator)["job"]["executor_actor"] == "claude"
+    listed = flow.dispatch("list_pr_jobs", {"actor": "claude"}, validator)["jobs"]
+    assert [j["pr_number"] for j in listed] == [PR]
+    flow.dispatch("renew_pr_claim", current, validator)
+    for operation, status in [("mark_fixed", "fixed"), ("close_feedback", "closed")]:
+        updates = dict(id=live["feedback_id"], status=status, pr_details=f"PR #{PR}",
+                       validator_actor="claude", claim_id=current["generation"])
+        with pytest.raises(mcp.ToolError):
+            mcp._call("close_feedback", updates, validator)
+        action(current, operation, validator)
+        for wrong in (dict(validator_actor="chatgpt"), dict(claim_id=99),
+                      dict(fixer_actor="claude"), dict(pr_details="PR #777")):
+            with pytest.raises(mcp.ToolError):
+                mcp._call("close_feedback", updates | wrong, validator)
+        with pytest.raises(mcp.ToolError):
+            mcp._call("close_feedback", updates, OTHER)
+        saved = mcp._call("close_feedback", updates, validator)
+        assert saved["status"] == status and saved["fixer_actor"] == "chatgpt"
+        assert saved["fixer"] == f"{AUTHOR.login} (GitHub)"
+        action(current, operation, validator, done=True)
+    finish(current, validator)
+    assert state()["state"] == "closed"
+    assert any(e["action"] == "completed" and e["actor"] == "claude"
+               and e["github_login"] == validator.login and e["performer_role"] == "maintainer"
+               for e in log())
+
+
+def test_maintainer_validation_takeover_respects_cooldown(live, clock):
+    live.update(state="merged", merge_sha="e"*40)
+    first = claim(live, jobs.POST_MERGE, OWNER, actor="claude")
+    clock[0] += timedelta(minutes=5, seconds=1)
+    assert isinstance(claim(live, jobs.POST_MERGE, OWNER, run="early"), str)
+    clock[0] += timedelta(minutes=3)
+    second = claim(live, jobs.POST_MERGE, OWNER, run="next")
+    assert second["generation"] > first["generation"]
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("renew_pr_claim", first, OWNER)
+    assert state()["fixer_login"] == AUTHOR.login
+
+
+def test_validation_race_has_one_executor(live, clock):
+    live.update(state="merged", merge_sha="a"*40)
+    assert sync()["state"] == "validation_requested"
+    barrier = Barrier(2)
+
+    def compete(actor):
+        barrier.wait()
+        return claim(live, jobs.POST_MERGE, OWNER, run=actor, actor=actor)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(compete, ["claude", "grok-bot"]))
+    winner, = [result for result in results if isinstance(result, dict)]
+    assert state()["actor"] == winner["actor"]
+    assert [event["actor"] for event in log() if event["action"] == "claimed"] == [winner["actor"]]
+
+
+def test_validation_recovery_requires_explicit_retry_and_current_role(live, clock, monkeypatch):
+    from app import feedback_mcp as mcp
+
+    live.update(state="merged", merge_sha="d"*40)
+    first = claim(live, jobs.POST_MERGE)
+    action(first, "mark_fixed")
+    clock[0] += timedelta(minutes=9)
+    current = claim(live, jobs.POST_MERGE, OWNER, "takeover", actor="claude")
+    updates = dict(id=live["feedback_id"], status="fixed", pr_details=f"PR #{PR}",
+                   validator_actor="claude", claim_id=current["generation"])
+    with pytest.raises(mcp.ToolError):
+        mcp._call("close_feedback", updates, OWNER)
+    flow.dispatch("retry_pr_action", dict(current, action="mark_fixed", verified_not_applied=True), OWNER)
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "is_mcp_owner", lambda *a, **kw: False)
+        with pytest.raises(mcp.ToolError):
+            mcp._call("close_feedback", updates, OWNER)
+    assert mcp._call("close_feedback", updates, OWNER)["fixer_actor"] == "chatgpt"
+    with pytest.raises(mcp.ToolError):
+        mcp._call("close_feedback", updates, OWNER)
+    action(current, "mark_fixed", OWNER, done=True)
+
+
 def test_validation_failure_does_not_reopen_merged_pr(live, clock):
     live.update(state="merged", merge_sha="d"*40)
     current = claim(live, jobs.POST_MERGE)

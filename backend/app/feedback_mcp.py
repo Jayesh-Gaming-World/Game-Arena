@@ -6,6 +6,7 @@ server sessions, so any instance can answer any request. Sign-in lives in app/mc
 import base64
 import json
 import logging
+import re
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -290,8 +291,9 @@ TOOLS = [
         "Closing (status closed) a report linked to a pull request requires that PR's "
         "post_merge_verification job to be completed, or held by you with an unexpired lease; "
         "otherwise the call is rejected. Pass claim_id as the generation returned by claim_pr_job "
-        "so a stale or superseded claim is rejected. Marking fixed, and closing a report with no "
-        "linked pull request, do not require a claim.",
+        "so a stale or superseded claim is rejected. Maintainers validating another fixer's work "
+        "must reserve each action and supply validator_actor and claim_id for fixed and closed. "
+        "Omit fixer and fixer_actor to preserve attribution.",
         _schema({
             "id": FEEDBACK_ID,
             "status": {"type": "string", "enum": ["fixed", "closed"]},
@@ -302,6 +304,7 @@ TOOLS = [
                             "The actor fixing the report, e.g. grok-bot, chatgpt, claude, gemini or human. "
                             "Required when marking fixed or closed unless the report already has a fixer_actor. "
                             "Omit to keep the stored fixer_actor."},
+            "validator_actor": {**ACTOR_PROPERTY, "description": "Actor holding a cross-fixer validation lease."},
             "claim_id": {"type": "integer", "minimum": 1, "description":
                          "Optional. The generation returned by claim_pr_job for the linked PR's "
                          "post_merge_verification job. When closing a PR-backed report, it must match the "
@@ -320,6 +323,24 @@ TOOLS.extend(
 LIFECYCLE_TOOL_NAMES = frozenset(item["name"] for item in pr_lifecycle.TOOL_DEFINITIONS)
 BOT_COLLABORATION_TOOL_NAMES = frozenset(item["name"] for item in bot_collaboration.TOOL_DEFINITIONS)
 MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps", "list_repair_delegations", "cancel_pr_action", *pr_inbox.MAINTAINER_TOOLS))
+SETTING_NAME = {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,95}$"}
+SETTING_TOOLS = [
+    _tool("get_setting_status", "Check application setting",
+          "Maintainer only. Return protection, version and configured status without any value.",
+          _schema({"key": SETTING_NAME}, ("key",)), WRITE, read_only=True),
+    _tool("register_setting", "Register application setting",
+          "Maintainer only. Register a name. For secrets set is_protected=true and ask a master developer to enter the value.",
+          _schema({"key": SETTING_NAME, "actor": ACTOR_PROPERTY, "is_protected": {"type": "boolean"}},
+                  ("key", "actor", "is_protected")), WRITE, read_only=False),
+    _tool("set_unprotected_setting", "Set non-secret application setting",
+          "Maintainer only. Supply the current version. Never send a credential or private value.",
+          _schema({"key": SETTING_NAME, "actor": ACTOR_PROPERTY, "version": {"type": "integer", "minimum": 0},
+                   "value": {"type": "string", "maxLength": 8192}},
+                  ("key", "actor", "version", "value")), WRITE, read_only=False),
+]
+TOOLS.extend(SETTING_TOOLS)
+SETTING_TOOL_NAMES = frozenset(t["name"] for t in SETTING_TOOLS)
+MAINTAINER_BOT_TOOLS |= SETTING_TOOL_NAMES
 BOT_COLLABORATION_READ_TOOLS = frozenset(("get_request_status", "list_my_requests"))
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],
@@ -526,11 +547,38 @@ def _require_fixer_actor(name: str, feedback_id: int, changes: dict) -> None:
     raise ToolError(fixer_actor_required_message(status))
 
 
+def _setting_call(name, arguments, identity):
+    from app import dev_secrets
+    key = arguments.get("key")
+    if not isinstance(key, str) or not re.fullmatch(dev_secrets.NAME, key):
+        raise ToolError("Invalid setting name.")
+    try:
+        with get_connection() as conn:
+            if not pr_inbox.is_maintainer(identity, connection=conn):
+                raise ToolError("An active GitHub maintainer is required.")
+            if name == "get_setting_status":
+                return dev_secrets.setting_status(conn, key)
+            actor = f"github:{identity.user_id} ({normalize_actor_slug(arguments.get('actor'))})"
+            if name == "register_setting":
+                protected = arguments.get("is_protected")
+                if type(protected) is not bool:
+                    raise ToolError("Specify is_protected.")
+                return dev_secrets.register_name(conn, key, protected, False, actor)
+            edit = dev_secrets.Edit(version=arguments.get("version"), value=arguments.get("value"))
+            return dev_secrets.edit_setting(conn, key, edit, False, actor)
+    except HTTPException as exc:
+        raise ToolError(exc.detail) from None
+    except ValueError:
+        raise ToolError("Invalid actor or setting input.") from None
+
+
 def _call(name: str, arguments: dict, identity: Identity) -> object:
     schema = TOOLS_BY_NAME[name]["inputSchema"]
     unknown = sorted(set(arguments) - set(schema["properties"]))
     if unknown:
         raise ToolError("Unknown argument: " + ", ".join(unknown))
+    if name in SETTING_TOOL_NAMES:
+        return _setting_call(name, arguments, identity)
     if name in LIFECYCLE_TOOL_NAMES:
         try:
             return pr_workflow.dispatch(name, arguments, identity)
@@ -680,28 +728,24 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
     feedback_id = arguments.get("id")
     if type(feedback_id) is not int or not 0 < feedback_id <= 2_147_483_647:
         raise ToolError("id must be a positive integer.")
-    changes = {key: value for key, value in arguments.items() if key not in ("id", "claim_id")}
+    changes = {key: value for key, value in arguments.items() if key not in ("id", "claim_id", "validator_actor")}
     try:
         _require_fixer_actor(name, feedback_id, changes)
     except ToolError:
         raise
     model, apply = ((FeedbackUpdate, apply_triage) if name == "triage_feedback"
                     else (FeedbackClose, apply_close))
-    if name == "close_feedback" and changes.get("status") == "closed":
-        try:
-            pr_lifecycle.require_post_merge_claim_to_close(
-                feedback_id, identity.login, changes.get("pr_details"), arguments.get("claim_id"),
-            )
-        except pr_lifecycle.LifecycleError as error:
-            raise ToolError(str(error)) from error
-    elif name == "close_feedback" and "claim_id" in arguments:
-        try:
-            pr_lifecycle.validate_close_claim_id(arguments.get("claim_id"))
-        except pr_lifecycle.LifecycleError as error:
-            raise ToolError(str(error)) from error
+
+    def guard(connection, updates):
+        pr_lifecycle.guard_resolution(connection, identity, feedback_id, updates,
+                                      arguments.get("claim_id"), arguments.get("validator_actor"))
+
     try:
+        options = {"resolution_guard": guard} if name == "close_feedback" else {}
         result = apply(feedback_id, model(**changes), actor_label(identity.login, "github"),
-                       require_fixer_actor=True)
+                       require_fixer_actor=True, **options)
+    except pr_lifecycle.LifecycleError as error:
+        raise ToolError(str(error)) from error
     except ValidationError as error:
         details = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
         raise ToolError(details) from error
@@ -823,9 +867,9 @@ def _trusted_origin(value: str, origin: str) -> bool:
 
 @router.post("/mcp")
 async def mcp_post(request: Request) -> Response:
-    if not mcp_oauth.configured():
+    if not await run_in_threadpool(mcp_oauth.configured):
         return JSONResponse({"detail": "Feedback MCP is not configured."}, status_code=503, headers=NO_STORE)
-    origin = mcp_oauth.public_origin(request)
+    origin = await run_in_threadpool(mcp_oauth.public_origin, request)
     browser_origin = request.headers.get("origin")
     if browser_origin and not _trusted_origin(browser_origin, origin):
         return JSONResponse({"detail": "Untrusted request origin"}, status_code=403, headers=NO_STORE)

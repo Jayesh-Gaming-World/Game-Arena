@@ -2,11 +2,12 @@
 import json
 import logging
 import math
-import os
 import threading
 import time
 
 import httpx
+
+from app.runtime_config import getenv
 
 _log = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -47,7 +48,7 @@ def _delay(response):
 
 def read(path, *, limit, params=None, missing_ok=False):
     """Only internal API paths, no redirects, no credential downgrade on error."""
-    token = os.getenv("GITHUB_TOKEN", "").strip()
+    token = getenv("GITHUB_TOKEN", "").strip()
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "game-arena-distributed-review"}
     if token:

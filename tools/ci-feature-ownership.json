@@ -26,6 +26,30 @@
       "full": true
     },
     {
+      "id": "dev-secrets",
+      "paths": [
+        "backend/app/dev_secrets.py",
+        "backend/app/runtime_config.py",
+        "client/src/dev/DevSecretsPage.tsx",
+        "client/src/dev/DevSecretsPage.web.tsx",
+        "client/src/dev/devSecrets.css"
+      ],
+      "dependsOn": ["core"],
+      "browserChecks": ["Git Workflow UI"],
+      "backendTests": [
+        "backend/tests/test_dev_secrets.py",
+        "backend/tests/test_runtime_config.py",
+        "backend/tests/test_managed_settings.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {"path": "/api/dev/secrets/access", "tests": ["backend/tests/test_dev_secrets.py"]},
+        {"path": "/api/dev/secrets", "tests": ["backend/tests/test_dev_secrets.py"]},
+        {"path": "/api/dev/secrets/{name}", "tests": ["backend/tests/test_dev_secrets.py"]}
+      ],
+      "full": false
+    },
+    {
       "id": "feedback",
       "paths": [
         "backend/app/dev_feedback.py",

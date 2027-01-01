@@ -18,11 +18,13 @@ from pydantic import BaseModel, Field
 from app import gamer_id as gamer_ids
 from app.api_security import limit_login
 from app.db import get_connection
+from app.runtime_config import getenv
 from app.schemas import clean_player_name
 
 Provider = Literal["google", "facebook", "apple"]
 SESSION_DAYS = 30
 SESSION_COOKIE = "mb_session"
+IDENTITY_LOCK_NAMESPACE = 277
 # Session token from the HttpOnly cookie on this request, used when no bearer token is sent.
 session_cookie_token: ContextVar[str | None] = ContextVar("session_cookie_token", default=None)
 APPLE_JWKS = PyJWKClient("https://appleid.apple.com/auth/keys")
@@ -83,7 +85,7 @@ class NameUpdate(BaseModel):
 
 
 def _env(name: str) -> str:
-    return os.environ.get(name, "").strip()
+    return getenv(name, "").strip()
 
 
 def google_client_id() -> str:
@@ -258,15 +260,28 @@ def verify_apple(id_token: str) -> dict[str, Any]:
     }
 
 
+def parse_emails(value: str) -> frozenset[str]:
+    return frozenset(item.strip().lower() for item in value.split(",") if item.strip())
+
+
+def master_emails() -> frozenset[str]:
+    return parse_emails(os.getenv("DEV_MASTER_EMAILS", ""))
+
+
 def developer_emails() -> frozenset[str]:
-    """Emails allowed into Developer mode, from the comma-separated DEV_MODE_EMAILS."""
-    entries = (entry.strip().lower() for entry in _env("DEV_MODE_EMAILS").split(","))
-    return frozenset(entry for entry in entries if entry)
+    try:
+        managed = parse_emails(_env("DEV_MODE_EMAILS"))
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        # Never restore a revoked legacy address if the stored list cannot be decrypted.
+        managed = frozenset()
+    return master_emails() | managed
 
 
-def is_dev_user(connection: Any, user_id: int, provider: str) -> bool:
-    """True only for a Google session whose verified Google email is on the developer list."""
-    allowed = developer_emails()
+def is_dev_user(connection: Any, user_id: int, provider: str, *, master_only: bool = False) -> bool:
+    """Only verified Google identities qualify, including for external recovery access."""
+    allowed = master_emails() if master_only else developer_emails()
     if not allowed or provider != "google":
         return False
     rows = connection.execute(
@@ -461,22 +476,39 @@ def _guest_id_for_transfer(value: str | None) -> str | None:
         return None
 
 
+def _find_identity(connection: Any, provider: Provider, provider_user_id: str) -> dict[str, Any] | None:
+    return connection.execute(
+        """
+        SELECT users.id, users.display_name
+        FROM user_identities
+        JOIN users ON users.id = user_identities.user_id
+        WHERE user_identities.provider = %s
+          AND user_identities.provider_user_id = %s
+        """,
+        (provider, provider_user_id),
+    ).fetchone()
+
+
+def _lock_identity_creation(connection: Any, provider: Provider, provider_user_id: str) -> None:
+    """Let one request at a time create this account. Postgres releases it with the transaction."""
+    connection.execute(
+        "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
+        (IDENTITY_LOCK_NAMESPACE, f"{provider}:{provider_user_id}"),
+    )
+
+
 def _upsert_identity(
     provider: Provider,
     identity: dict[str, Any],
     guest_id: str | None = None,
 ) -> tuple[int, str, bool, int]:
     with get_connection() as connection:
-        existing = connection.execute(
-            """
-            SELECT users.id, users.display_name
-            FROM user_identities
-            JOIN users ON users.id = user_identities.user_id
-            WHERE user_identities.provider = %s
-              AND user_identities.provider_user_id = %s
-            """,
-            (provider, identity["provider_user_id"]),
-        ).fetchone()
+        existing = _find_identity(connection, provider, identity["provider_user_id"])
+        if existing is None:
+            # A double tap or second tab may be creating this account right now.
+            # Wait for it, then look again so only one request creates it.
+            _lock_identity_creation(connection, provider, identity["provider_user_id"])
+            existing = _find_identity(connection, provider, identity["provider_user_id"])
         email = identity.get("email")
         email_verified = bool(email) and bool(identity.get("email_verified"))
         # The provider profile name is private: it is only returned in the account export.
