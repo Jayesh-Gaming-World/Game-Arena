@@ -921,7 +921,7 @@ _REPORT_CTE = _FEEDBACK_CTE + """
 # or writing the expiry on a dashboard read.
 _DASHBOARD_CTE = _FEEDBACK_CTE + """
 , queue AS (
-    SELECT r.id AS feedback_id, r.message, w.pr_number,
+    SELECT r.id AS feedback_id, r.message, w.pr_number, w.head_sha, r.status AS feedback_status,
            CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
                 WHEN w.state IS NOT NULL THEN w.state
                 WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
@@ -956,7 +956,7 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                 SELECT * FROM queue WHERE %s::text IS NULL OR state = %s
                 ORDER BY updated_at DESC, feedback_id DESC, pr_number DESC LIMIT %s OFFSET %s
             )
-            SELECT p.feedback_id, p.message, p.pr_number, p.state, p.github_login, p.actor,
+            SELECT p.feedback_id, p.message, p.pr_number, p.head_sha, p.feedback_status, p.state, p.github_login, p.actor,
                    COALESCE(p.performer_role, CASE WHEN c.role='owner' THEN 'maintainer' ELSE c.role END)
                        AS performer_role,
                    CASE WHEN p.lease_expires_at > now() THEN p.started_at END AS started_at,
@@ -999,7 +999,7 @@ def dashboard_history(pr_number: int, before: int | None) -> dict:
                    github_login AS login, actor, performer_role AS role, started_at, finished_at,
                    expired_at, duration_seconds AS duration, outcome,
                    CASE WHEN action IN ('begin_pr_action','finish_pr_action','retry_pr_action','deferred',
-                                        'fixer_changed') THEN details END AS detail
+                                        'fixer_changed','closed_obsolete') THEN details END AS detail
             FROM (SELECT *, max(round_no) OVER (PARTITION BY stage) AS rounds FROM numbered) counted
             WHERE (%s::bigint IS NULL OR id<%s)
             ORDER BY id DESC LIMIT 101
