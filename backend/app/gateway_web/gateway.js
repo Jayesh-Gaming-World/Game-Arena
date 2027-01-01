@@ -146,13 +146,26 @@ async function probeProviders() {
   }
 }
 
+function isOllama(id) {
+  return id === "ollama" || id.startsWith("ollama-");
+}
+
+function providerName(id) {
+  return router.providers.find(p => p.id === id)?.name || router.usage_names?.[id] || names[id] || id;
+}
+
+function displayRoute(route) {
+  const prefix = route.split("/",1)[0];
+  return isOllama(prefix) && route.includes("/") ? providerName(prefix) + " · " + route.slice(prefix.length+1) : route;
+}
+
 function models() {
   const current = model.value;
   const needsChoice = model.options.length > 1 && !current;
   const apiIds = new Set(online.filter(p => p.id !== "web").flatMap(p => p.models.map(id => p.id + "/" + id)));
   model.replaceChildren();
   byId("online-providers").replaceChildren(...online.map(provider => {
-    const label = provider.name || names[provider.id];
+    const label = provider.name || providerName(provider.id);
     for (const id of provider.models) {
       if (provider.id === "web" && apiIds.has(id)) continue;
       model.add(new Option(label + " · " + id, provider.id === "web" ? id : provider.id + "/" + id));
@@ -487,7 +500,7 @@ async function save(kind, body) {
   if (kind === "providers") {
     if (model.value.startsWith(body.id + "/")) clearConversation();
     online = online.filter(p => p.id !== body.id);
-    if (body.id === "ollama") nextProbe = 0;
+    if (isOllama(body.id)) nextProbe = 0;
     else if (!body.delete) settingsError.textContent = "Saved. Online models refresh within one minute.";
   }
   await loadRouter();
@@ -495,6 +508,7 @@ async function save(kind, body) {
     try { await readJson(await post("/local/tools/refresh", {id:result.id})); }
     finally { await pollTools(); }
   }
+  return result;
 }
 
 async function pollTools() {
@@ -532,18 +546,28 @@ function field(form, label, type, value = "") {
   return input;
 }
 
-function ollamaForm(form, profile) {
-  form.parentElement.id = "ollama";
+function ollamaForm(profile, initial) {
+  const id = profile?.id || "ollama-new";
+  const panel = box("connection-" + id, profile?.name || "＋ Add connection");
+  panel.id = "connection-" + id;
+  if (!profile) {
+    panel.className = "add";
+    panel.open = initial;
+  }
+  const form = element("form", "", "stack");
+  panel.append(form);
+  const name = field(form, "Connection name", "text", profile?.name || (initial ? "Ollama" : ""));
+  Object.assign(name, {id:id + "-name",maxLength:48,placeholder:"Home server"});
   const ip = field(form, "IP address", "text", profile?.ip ?? "127.0.0.1");
-  ip.id = "ollama-ip";
+  ip.id = id + "-ip";
   ip.spellcheck = false;
   const port = field(form, "Port", "number", profile?.port ?? 11434);
-  Object.assign(port, {id:"ollama-port", min:"1", max:"65535", step:"1"});
-  const endpoint = () => ({ip:ip.value.trim(),port:port.valueAsNumber});
+  Object.assign(port, {id:id + "-port", min:"1", max:"65535", step:"1"});
+  const endpoint = () => ({id,ip:ip.value.trim(),port:port.valueAsNumber});
   const status = element("small");
   status.setAttribute("role","status");
   const count = n => n ? n + (n === 1 ? " model" : " models") + " available." : "Connected. Install a model in Ollama first.";
-  const current = online.find(p => p.id === "ollama");
+  const current = online.find(p => p.id === id);
   if (profile) status.textContent = current ? count(current.models.length) : "No models available. Check the connection.";
   const probe = async refresh => {
     ++version;
@@ -564,31 +588,54 @@ function ollamaForm(form, profile) {
     }
   };
   const test = button("Test connection", () => {
-    if (form.reportValidity()) runSettings(() => probe(false));
+    if (ip.reportValidity() && port.reportValidity()) runSettings(() => probe(false));
   });
-  form.append(element("small","No API key required. HTTP is unencrypted. Use a trusted network."), test, status,
-    element("button","Save provider"));
-  if (profile) {
-    const refresh = button("Refresh models", () => runSettings(() => probe(true)));
-    form.append(refresh,remove("providers",profile));
-    form.oninput = () => {
-      refresh.disabled = ip.value.trim() !== profile.ip || port.valueAsNumber !== profile.port;
-      status.textContent = "";
-    };
-  } else form.oninput = () => { status.textContent = ""; };
+  const actions = element("div","","row");
+  actions.append(test);
+  const refresh = button("Refresh models", () => runSettings(() => probe(true)));
+  if (profile) actions.append(refresh);
+  form.oninput = () => {
+    name.setCustomValidity("");
+    if (profile) refresh.disabled = ip.value.trim() !== profile.ip || port.valueAsNumber !== profile.port;
+    status.textContent = "";
+  };
+  form.append(actions, status, element("button", profile ? "Save changes" : "Save connection"));
+  if (profile) form.append(remove("providers",profile));
   form.onsubmit = event => {
     event.preventDefault();
+    if (!name.value.trim()) {
+      name.setCustomValidity("Enter a name for this connection.");
+      name.reportValidity();
+      return;
+    }
     runSettings(async () => {
-      await save("providers", {id:"ollama",...endpoint()});
+      const saved = await save("providers", {...endpoint(),name:name.value.trim()});
       byId("ollama").open = true;
+      byId("connection-" + saved.id).open = true;
     });
   };
+  return panel;
+}
+
+function ollamaPanel() {
+  const connections = router.providers.filter(p => isOllama(p.id));
+  const panel = box("provider-ollama", "Ollama" + (connections.length ? " · " + connections.length : ""));
+  panel.id = "ollama";
+  const group = element("div","","ollama-connections");
+  group.append(element("small","No API key required. HTTP is unencrypted. Use a trusted network."),
+    ...connections.map(profile => ollamaForm(profile,false)), ollamaForm(null, !connections.length));
+  panel.append(group);
+  return panel;
 }
 
 function renderProviders() {
   byId("providers").replaceChildren();
   for (const id of Object.keys(names)) {
     if (id === "web") continue;
+    if (id === "ollama") {
+      byId("providers").append(ollamaPanel());
+      continue;
+    }
     const profile = router.providers.find(p => p.id === id);
     const form = element("form", "", "stack");
     if (id === "openai") {
@@ -598,10 +645,6 @@ function renderProviders() {
       const panel = box("provider-" + id,names[id] + (profile ? " · Saved" : ""));
       panel.append(form);
       byId("providers").append(panel);
-    }
-    if (id === "ollama") {
-      ollamaForm(form,profile);
-      continue;
     }
     const base = id === "custom" && field(form, "Base URL", "url", profile?.base_url);
     const upstream = field(form, "Model ID", "text", profile?.model);
@@ -640,7 +683,7 @@ function appForm(item) {
     check.type = "checkbox";
     check.checked = true;
     check.value = id;
-    row.append(check,id + " · Unavailable");
+    row.append(check,displayRoute(id) + " · Unavailable");
     form.append(row);
   }
   const submit = element("button",item.id ? "Save models" : "Create app key");
@@ -760,7 +803,7 @@ function renderSchedules() {
     const run = element("article", "", "run");
     const timing = {minutely:"Every",hourly:"Hourly",daily:"Daily",weekly:"Every " + days[job.weekday]}[job.frequency] + " " + slot(job.frequency,job.at);
     run.append(element("b",timing + (job.enabled ? "" : " · Paused")),
-      element("p",job.prompt),element("small",job.model + (job.agent ? " · Agent" : job.tool_ids.includes("arena") ? " · Game Arena" : " · No tools")));
+      element("p",job.prompt),element("small",displayRoute(job.model) + (job.agent ? " · Agent" : job.tool_ids.includes("arena") ? " · Game Arena" : " · No tools")));
     if (job.agent) {
       const agent = job.agent;
       const current = router.profiles?.find(p => p.actor === agent.actor);
@@ -795,14 +838,24 @@ byId("usage-toggle").onclick = () => {
 };
 
 function showUsage() {
+  // A rename must keep the selected filter. Removed connections retain their historical usage.
+  const ids = new Set([...Object.keys(names).filter(id => id !== "ollama"),
+    ...router.providers.map(p => p.id), ...Object.keys(router.usage)]);
+  const selected = filter.value;
+  const options = [...ids].map(id => [id,providerName(id)]);
+  if (options.length + 1 !== filter.options.length ||
+      options.some(([id,label],i) => filter.options[i+1].value !== id || filter.options[i+1].text !== label)) {
+    filter.replaceChildren(new Option("All providers",""),...options.map(([id,label]) => new Option(label,id)));
+    filter.value = ids.has(selected) ? selected : "";
+  }
   const accounts = Object.entries(router.usage).filter(([id]) => !filter.value || id === filter.value);
   const sessionTotal = accounts.reduce((total,[,u]) =>
     total + (u.session?.input_tokens || 0) + (u.session?.output_tokens || 0),0);
-  byId("usage-summary").textContent = (filter.value ? names[filter.value] + " · " : "") +
+  byId("usage-summary").textContent = (filter.value ? providerName(filter.value) + " · " : "") +
     sessionTotal.toLocaleString() + " this session";
   const breakdown = byId("breakdown").getAttribute("aria-expanded") === "true";
-  const rows = accounts.map(([id,usage]) => [names[id] || id, [usage]]);
-  if (!accounts.length || accounts.length > 1) rows.push([filter.value ? names[filter.value] : "All providers",accounts.map(([,usage]) => usage)]);
+  const rows = accounts.map(([id,usage]) => [providerName(id), [usage]]);
+  if (!accounts.length || accounts.length > 1) rows.push([filter.value ? providerName(filter.value) : "All providers",accounts.map(([,usage]) => usage)]);
   byId("meter").replaceChildren(...rows.map(([provider,records]) => {
     const row = element("tr");
     const heading = element("th");
@@ -822,7 +875,6 @@ function showUsage() {
     return row;
   }));
 }
-for (const [id,name] of Object.entries(names)) filter.add(new Option(name,id));
 filter.onchange = showUsage;
 byId("breakdown").onclick = event => {
   const toggle = event.currentTarget;
@@ -885,7 +937,9 @@ async function poll() {
       router.activity = next.activity;
       renderActivity();
     }
-    if (JSON.stringify(next.usage) !== JSON.stringify(router.usage)) {
+    if (JSON.stringify(next.usage) !== JSON.stringify(router.usage) ||
+        JSON.stringify(next.usage_names) !== JSON.stringify(router.usage_names)) {
+      router.usage_names = next.usage_names;
       router.usage = next.usage;
       showUsage();
     }

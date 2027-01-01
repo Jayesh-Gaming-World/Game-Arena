@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from app.gateway_inference import ChatRequest, GatewayInferenceError, Message, _sse, _DONE
 from app.gateway_agent import AgentRuntime
 from app.gateway_auth import GatewayAuthError
-from app.gateway_providers import Providers
+from app.gateway_providers import Providers, is_ollama
 from app.gateway_store import RouterStore
 from app.gateway_tools import ToolServers
 
@@ -144,7 +144,10 @@ class Router:
         @app.post("/local/router")
         async def snapshot(request: Request):
             browser_request(request)
-            return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
+            profiles = self.providers.public()
+            names = self.store.retired_provider_names()
+            names.update({p["id"]: p["name"] for p in profiles if is_ollama(p["id"])})
+            return dict(providers=profiles, usage_names=names, tools=self.tools.public(), apps=self.store.apps(),
                         schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent(),
                         local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles())
 
@@ -166,13 +169,14 @@ class Router:
                 if kind == "tools":
                     self.tools.delete(identity)
                 elif kind == "providers":
-                    self.providers.delete(identity)
+                    removed = self.providers.delete(identity)
+                    if is_ollama(identity):
+                        self.store.retire_provider(identity, removed)
                 else:
                     self.store.delete(kind, identity)
                 return {}
             if kind == "providers":
-                self.providers.save(data)
-                return {"id": identity}
+                return {"id": self.providers.save(data)}
             if kind == "tools":
                 return self.tools.save(data)
             if kind == "apps":

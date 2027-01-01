@@ -9,6 +9,8 @@ import fcntl
 import json
 from ipaddress import ip_address, ip_network
 import os
+import re
+import secrets
 from pathlib import Path
 import tempfile
 
@@ -34,7 +36,17 @@ _LOCAL_NETWORKS = tuple(map(ip_network, (
 )))
 
 
+def is_ollama(provider):
+    return isinstance(provider, str) and bool(re.fullmatch(r"ollama(?:-[0-9a-f]{12})?", provider))
+
+
 def _ollama(data):
+    identity = data.get("id", "ollama")
+    name = data.get("name", "Ollama")
+    if not is_ollama(identity):
+        raise HTTPException(422, "Invalid Ollama connection.")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 48 or not name.isprintable():
+        raise HTTPException(422, "Enter a connection name of 1 to 48 characters.")
     ip, port = data.get("ip"), data.get("port")
     try:
         if not isinstance(ip, str) or "%" in ip:
@@ -48,14 +60,14 @@ def _ollama(data):
         raise HTTPException(422, "Enter an Ollama port from 1 to 65535.")
     host = f"[{address}]" if address.version == 6 else str(address)
     # Derive the URL on every load. No caller-supplied path, credentials or pinned model.
-    return dict(id="ollama", name="Ollama", ip=str(address), port=port,
+    return dict(id=identity, name=name.strip(), ip=str(address), port=port,
                 base_url=f"http://{host}:{port}/v1", model="", api_key="")
 
 
 def _profile(data: dict, previous: dict) -> dict:
     provider = data.get("id")
-    if provider == "ollama":
-        return _ollama(data)
+    if is_ollama(provider):
+        return _ollama({"name": previous.get("name", "Ollama"), **data})
     model = data.get("model")
     key = data.get("api_key") or ""
     if not isinstance(provider, str) or provider not in _ENDPOINTS:
@@ -155,16 +167,20 @@ class Providers:
             return []
 
     async def test_ollama(self, data):
-        profile = _ollama(data)
+        identity = data.get("id", "ollama")
+        # Testing unsaved settings must not replace another connection's model list.
+        saved = self._read().get(identity) if is_ollama(identity) else None
+        profile = _ollama({**data, "id": "ollama" if identity == "ollama-new" else identity,
+                           "name": saved["name"] if saved else "Ollama"})
         async with self._check_lock:
             try:
                 models = await self._check(profile, testing=True)
             except HTTPException:
-                if self._read().get("ollama") == profile:
-                    self.catalog.pop("ollama", None)
+                if saved == profile == self._read().get(identity):
+                    self.catalog.pop(identity, None)
                 raise
-            if self._read().get("ollama") == profile:
-                self.catalog["ollama"] = (profile, time.monotonic() + 60, models)
+            if saved == profile == self._read().get(identity):
+                self.catalog[identity] = (profile, time.monotonic() + 60, models)
             return {"models": models}
 
     def known(self, profile):
@@ -173,7 +189,7 @@ class Providers:
             return cached[2]
         return None
 
-    async def online(self):
+    async def online(self, only=None):
         async with self._check_lock:
             async def lookup(profile):
                 ids = self.known(profile)
@@ -182,7 +198,8 @@ class Providers:
                     self.catalog[profile["id"]] = (profile, time.monotonic() + 60, ids)
                 return dict(id=profile["id"], name=profile["name"], models=ids)
             profiles = self._read()
-            rows = await asyncio.gather(*(lookup(p) for p in profiles.values()))
+            rows = await asyncio.gather(*(lookup(p) for p in profiles.values()
+                                          if only is None or p["id"] in only))
             current = self._read()
             return [row for row in rows if row["models"] and current.get(row["id"]) == profiles[row["id"]]]
 
@@ -197,7 +214,7 @@ class Providers:
     @staticmethod
     def reserved(model):
         prefix, separator, _ = model.partition("/")
-        return bool(separator) and prefix in _ENDPOINTS
+        return bool(separator) and (prefix in _ENDPOINTS or is_ollama(prefix))
 
     def _read(self) -> dict:
         try:
@@ -226,7 +243,10 @@ class Providers:
                 with tempfile.NamedTemporaryFile(dir=folder, prefix=".profiles-", delete=False) as tmp:
                     path = Path(tmp.name)
                     try:
-                        tmp.write(json.dumps(records).encode())
+                        payload = json.dumps(records).encode()
+                        if len(payload) > 128 * 1024:
+                            raise HTTPException(422, "Provider settings are full. Remove unused connections.")
+                        tmp.write(payload)
                         tmp.flush()
                         os.fsync(tmp.fileno())
                         path.replace(self.path)
@@ -242,17 +262,34 @@ class Providers:
     def save(self, data: dict):
         if not isinstance(data, dict) or not isinstance(data.get("id"), str):
             raise HTTPException(422, "Invalid API profile.")
+        identity = data["id"]
         with self._edit() as records:
-            records[data["id"]] = _profile(data, records.get(data["id"], {}))
-
-        self.catalog.pop(data["id"], None)
+            if identity == "ollama-new":
+                if not data.get("name"):
+                    raise HTTPException(422, "Name this Ollama connection.")
+                identity = "ollama-" + secrets.token_hex(6)
+                if identity in records:
+                    raise HTTPException(409, "Retry creating this connection.")
+            elif is_ollama(identity) and identity != "ollama" and identity not in records:
+                raise HTTPException(404, "Ollama connection no longer exists.")
+            profile = _profile({**data, "id": identity}, records.get(identity, {}))
+            if is_ollama(identity):
+                other = [p for key, p in records.items() if key != identity]
+                if any(p["name"].casefold() == profile["name"].casefold() for p in other):
+                    raise HTTPException(409, "Choose a different connection name.")
+                if any(is_ollama(p["id"]) and p["base_url"] == profile["base_url"] for p in other):
+                    raise HTTPException(409, "An Ollama connection already uses this IP and port.")
+            records[identity] = profile
+        self.catalog.pop(identity, None)
+        return identity
 
     def delete(self, provider: str):
         with self._edit() as records:
             if not isinstance(provider, str) or provider not in records:
                 raise HTTPException(404, "API profile not found.")
-            del records[provider]
+            removed = records.pop(provider)
         self.catalog.pop(provider, None)
+        return removed["name"]
 
     async def stream(self, provider: str, body: ChatRequest,
                      on_usage: Callable[[dict], None] | None = None) -> AsyncIterator[str]:
@@ -274,7 +311,7 @@ class Providers:
                                          follow_redirects=False) as response:
                     if not response.is_success:
                         failure = (f"Ollama request failed (HTTP {response.status_code}). Check model and tool support."
-                                   if provider == "ollama" else
+                                   if is_ollama(provider) else
                                    f"API request failed (HTTP {response.status_code}). Check your model and key.")
                         raise ValueError
                     async for event in _events(response):

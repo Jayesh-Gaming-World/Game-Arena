@@ -194,3 +194,9 @@ details[open] > summary:after { transform: rotate(90deg); }
   #prompt-profile { flex: 1; }
   .prompt-head:has(#agent-mode:checked) #model { flex-basis: 100%; }
 }
+
+.ollama-connections { padding: 0 .55rem .25rem; }
+.ollama-connections > small { display: block; padding: .25rem .6rem .6rem; }
+.ollama-connections details { border-top: 1px solid var(--line); }
+.ollama-connections .row button { flex: 1; font-size: .85rem; padding-inline: .35rem; }
+#usage-filter { max-width: min(43%, 18rem); }

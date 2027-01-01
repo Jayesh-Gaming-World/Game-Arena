@@ -202,7 +202,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     async def model_list(allowed):
         profiles = router.models()
         if allowed and any(router.providers.reserved(m) and m not in profiles for m in allowed):
-            await router.providers.online()
+            await router.providers.online({m.partition("/")[0] for m in allowed if router.providers.reserved(m)})
             profiles = router.models()
         ids = []
         if allowed is None or set(allowed) - profiles.keys():
@@ -240,7 +240,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             elif body.model not in (router.store.permissions(bearer) or []):
                 raise HTTPException(403, "Model not enabled for this app.")
         if not provider and router.providers.reserved(body.model):
-            await router.providers.online()
+            await router.providers.online({body.model.partition("/")[0]})
             provider = router.models().get(body.model)
             if not provider or (bearer is not None and legacy(bearer)):
                 raise HTTPException(403, "Provider model unavailable.")

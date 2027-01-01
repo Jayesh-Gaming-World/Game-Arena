@@ -195,3 +195,73 @@ def test_ollama_test_route_is_browser_only_and_does_not_save(tmp_path, monkeypat
         assert client.post(route, headers=headers, json=dict(ip=ip, port=11434)).json() == {"models": []}
         assert client.post(route, headers=headers, json=dict(ip=ip, port=11435)).status_code == 502
         assert client.post("/local/router", headers=headers, json={}).json()["providers"] == []
+
+
+def test_named_ollama_connections_are_isolated(store, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.model_gateway import create_gateway
+    from test_model_gateway import ORIGIN
+
+    first = dict(id="ollama", ip="127.0.0.1", port=11434)
+    other = dict(id="ollama-new", ip="192.168.1.8", port=11435, name="Home GPU")
+    store.save(first)
+    calls = []
+    offline = set()
+
+    def handler(req):
+        assert "authorization" not in req.headers
+        port = req.url.port
+        assert (req.url.host, port) in [(p["ip"], p["port"]) for p in (first, other)]
+        if port in offline:
+            return httpx.Response(503)
+        if req.method == "GET":
+            return httpx.Response(200, json={"data": [{"id": "shared:7b"}]})
+        calls.append(port)
+        assert json.loads(req.content)["model"] == "shared:7b"
+        return sse({"choices": [{"delta": {"content": str(port)}, "finish_reason": "stop"}]},
+                   {"choices": [], "usage": {"prompt_tokens": port, "completion_tokens": 1}})
+
+    monkeypatch.setattr(providers, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    path = store.path.with_name("state.json")
+    store.path.rename(path.with_suffix(".providers.json"))
+    with TestClient(create_gateway(8765, path), base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-Gateway-CSRF": client.get("/local/session").json()["csrf"]}
+
+        def post(route, **data):
+            return client.post("/local/" + route, headers=headers, json=data)
+
+        assert post("router").json()["providers"][0]["id"] == "ollama"
+        key = post("providers", **other).raise_for_status().json()["id"]
+        assert key.startswith("ollama-") and key != "ollama-new"
+        assert post("providers", **dict(other, name="home gpu", port=11436)).status_code == 409
+        assert post("providers", **dict(other, name="duplicate")).status_code == 409
+        assert post("providers", **dict(other, id="ollama-123456789abc")).status_code == 404
+        local, remote = "ollama/shared:7b", key + "/shared:7b"
+        chat = dict(messages=[{"role":"user", "content":"test"}])
+        for model in [local, remote, remote]:
+            result = post("chat", model=model, **chat)
+            assert "error" not in result.raise_for_status().text
+        assert calls == [11434, 11435, 11435]
+        app = post("apps", name="Scoped", models=[local]).raise_for_status().json()
+        bearer = {"Authorization": "Bearer " + app["key"]}
+        assert client.post("/v1/chat/completions", headers=bearer, json=dict(chat, model=remote)).status_code == 403
+        assert post("providers", **dict(other, id=key, name="Lab")).json()["id"] == key
+        state = post("router").json()
+        assert state["usage_names"][key] == "Lab"
+        assert state["usage"]["ollama"]["session"]["input_tokens"] == 11434
+        assert state["usage"][key]["session"]["input_tokens"] == 22870
+        offline.add(11435)
+        assert post("ollama/test", **dict(other, id=key)).status_code == 502
+        assert post("chat", model=remote, **chat).status_code == 403
+        assert post("chat", model=local, **chat).is_success
+        assert calls[-1] == 11434
+        post("providers", id=key, delete=True).raise_for_status()
+        assert post("chat", model=remote, **chat).status_code == 403
+        assert post("router").json()["usage_names"][key] == "Lab (removed)"
+        assert post("providers", **other).json()["id"] != key
+    with TestClient(create_gateway(8765, path), base_url=ORIGIN) as client:
+        headers = {"Origin": ORIGIN, "X-Gateway-CSRF": client.get("/local/session").json()["csrf"]}
+        state = client.post("/local/router", headers=headers, json={}).json()
+        assert len(state["providers"]) == 2
+        assert state["usage"][key]["lifetime"]["input_tokens"] == 22870
+        assert state["usage_names"][key] == "Lab (removed)"

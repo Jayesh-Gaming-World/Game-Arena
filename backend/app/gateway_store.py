@@ -84,6 +84,8 @@ class RouterStore:
                 actor TEXT PRIMARY KEY, model TEXT, login TEXT);
               CREATE TABLE IF NOT EXISTS activity (
                 id INTEGER PRIMARY KEY, at TEXT, model TEXT, actor TEXT, tool TEXT, status TEXT, detail TEXT);
+              CREATE TABLE IF NOT EXISTS retired_providers (
+                provider TEXT PRIMARY KEY, name TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS totals (
                 provider TEXT, day TEXT, requests INTEGER, input_tokens INTEGER,
                 output_tokens INTEGER, cached_input_tokens INTEGER, PRIMARY KEY(provider,day));
@@ -95,6 +97,15 @@ class RouterStore:
 
     def connect(self):
         return sqlite3.connect(self.path, isolation_level=None, timeout=2)
+
+    def retire_provider(self, provider, name):
+        with closing(self.connect()) as db:
+            db.execute("INSERT OR REPLACE INTO retired_providers VALUES(?,?)", (provider, name))
+
+    def retired_provider_names(self):
+        with closing(self.connect()) as db:
+            return {key: name + " (removed)" for key, name in db.execute(
+                "SELECT provider,name FROM retired_providers WHERE provider IN (SELECT provider FROM totals)")}
 
     def record(self, provider, usage, today=None):
         counters = values(usage)

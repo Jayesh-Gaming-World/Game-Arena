@@ -84,12 +84,20 @@ Instances using the same home share settings even if their ports differ.
   `http://127.0.0.1:11434/v1`. Each API provider has one editable profile.
   API calls can incur separate charges. Switching models clears the chat.
 * **Ollama.** Start Ollama and open **Upstream models → Configure providers →
-  Ollama**. Enter a loopback or private network IP and a port (defaults
-  `127.0.0.1` and `11434`). Use **Test connection** before **Save provider**.
+  Ollama → Add connection**. Give each server a unique name and enter a
+  loopback or private network IP and a port (defaults
+  `127.0.0.1` and `11434`). Use **Test connection** before **Save connection**.
   The router checks `/v1/models` without sending a prompt or API key. Choose
   a discovered model in the prompt picker. **Refresh models** reloads the
   list after installing or removing a model. Compatible models can use
-  selected tools. Usage is grouped under Ollama. On a LAN, HTTP sends
+  selected tools. Each connection has its own model list, status and token totals.
+  Identical model names on different servers remain separate. Renaming
+  preserves the route, permissions, schedules and usage history. Updating
+  an address redirects that connection's existing jobs and clients. Add a
+  new connection for a different server. Removing a connection leaves its
+  historical totals and disables its routes. The original Ollama entry
+  keeps its existing `ollama/` prefix. Earlier usage cannot be split by IP.
+  On a LAN, HTTP sends
   prompts and tool results unencrypted. Use a trusted network.
   The browser remembers expanded panels and sidebar visibility locally.
   Desktop and narrow screens have separate sidebar preferences.
