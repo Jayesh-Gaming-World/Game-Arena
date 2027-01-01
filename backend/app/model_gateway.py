@@ -201,6 +201,9 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
 
     async def model_list(allowed):
         profiles = router.models()
+        if allowed and any(router.providers.reserved(m) and m not in profiles for m in allowed):
+            await router.providers.online()
+            profiles = router.models()
         ids = []
         if allowed is None or set(allowed) - profiles.keys():
             try:
@@ -236,6 +239,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
                     raise HTTPException(403, "This gateway key only permits ChatGPT Web.")
             elif body.model not in (router.store.permissions(bearer) or []):
                 raise HTTPException(403, "Model not enabled for this app.")
+        if not provider and router.providers.reserved(body.model):
+            await router.providers.online()
+            provider = router.models().get(body.model)
+            if not provider or (bearer is not None and legacy(bearer)):
+                raise HTTPException(403, "Provider model unavailable.")
         if not provider:
             token = await auth.access_token()
             target = (await available(token)).get(body.model)
@@ -270,10 +278,14 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     async def chat(request: Request, bearer=None):
         raw = await read_body(request)
         body = chat_body(raw)
-        ids = json.loads(raw).get("tool_ids", []) if bearer is None else []
+        local = json.loads(raw) if bearer is None else {}
+        ids = local.get("tool_ids", [])
         if not isinstance(ids, list) or len(ids) > 16 or any(not isinstance(i, str) for i in ids):
             raise HTTPException(422, "Invalid tool selection.")
-        frames = await with_tools(body, ids, prepare_chat, router.tools, False) if ids else await prepare_chat(body, bearer)
+        if local.get("agent") is not None:
+            frames = await router.agents.stream(body, ids, prepare_chat, local["agent"])
+        else:
+            frames = await with_tools(body, ids, prepare_chat, router.tools, False) if ids else await prepare_chat(body, bearer)
         return StreamingResponse(frames, media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @app.post("/local/chat")

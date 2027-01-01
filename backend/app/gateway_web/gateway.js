@@ -27,6 +27,13 @@ const filter = byId("usage-filter");
 const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", custom: "Custom API" };
 let router = {providers: [], apps: [], tools: [], schedules: [], usage: {}};
 let version = 0;
+let online = [];
+let nextProbe = 0;
+const agentMode = byId("agent-mode");
+const actor = byId("actor");
+const unattended = byId("unattended");
+const permissions = new Map();
+const actors = new Map();
 
 function element(tag, text, cls) {
   const node = document.createElement(tag);
@@ -54,7 +61,7 @@ byId("sidebar-toggle").onclick = () => sidebar(byId("sidebar").hidden);
 byId("gateway-address").textContent = "Local gateway · " + location.host;
 byId("setup").onclick = () => {
   sidebar(true);
-  byId("upstream").open = byId("chatgpt").open = true;
+  byId("upstream").open = byId("configure-providers").open = byId("chatgpt").open = true;
   byId("chatgpt").querySelector("summary").focus();
 };
 
@@ -67,7 +74,7 @@ function refreshControls() {
   disconnect.hidden = !connected;
   disconnect.disabled = busy;
   createKey.disabled = !ready || busy || !session.models.some(m => m.id === model.value);
-  model.disabled = !ready || busy;
+  model.disabled = !session || busy || !online.length;
   prompt.disabled = !ready || busy;
   send.disabled = !ready || busy;
   schedule.disabled = busy;
@@ -79,29 +86,73 @@ function refreshControls() {
   byId("schedule-hint").hidden = !schedule.checked;
   byId("schedule-hint").textContent = "Local time · Runs only while the gateway is running. Saves this prompt and model with " +
     (toolIds(true).length ? "read-only Game Arena tools." : "no tools. Custom tools are excluded.");
-  send.textContent = schedule.checked ? "Save schedule" : "Send prompt ↑";
+  const agent = agentMode.checked;
+  agentMode.disabled = byId("configure-agent").disabled = unattended.disabled = busy;
+  byId("configure-agent").hidden = !agent;
+  byId("sidebar-agent").checked = agent;
+  byId("agent-state").textContent = agent ? "On" : "Off";
+  byId("agent-model").textContent = model.selectedOptions[0]?.text || "";
+  const automatic = Object.values(selectedPermissions()).includes("auto");
+  byId("unattended-row").hidden = !agent || !schedule.checked || !automatic;
+  if (byId("unattended-row").hidden) unattended.checked = false;
+  if (agent) byId("schedule-hint").textContent = "Local time · Gateway must stay running. Scheduled tools are read-only unless you allow Auto changes below. Publishing is blocked.";
+  send.textContent = schedule.checked ? "Save schedule" : agent ? "Run agent ↑" : "Send prompt ↑";
+}
+
+async function probeProviders() {
+  if (Date.now() < nextProbe || pending) return;
+  nextProbe = Date.now() + 60000;
+  const source = session;
+  try {
+    const result = await readJson(await post("/local/agents/providers"));
+    if (source === session && !pending) online = result.providers.filter(p => p.models.length);
+  } catch {
+    if (source === session) settingsError.textContent = "Online provider check failed. Retrying in one minute.";
+  }
 }
 
 function models() {
   const current = model.value;
+  const needsChoice = model.options.length > 1 && !current;
+  const apiIds = new Set(online.filter(p => p.id !== "web").flatMap(p => p.models.map(id => p.id + "/" + id)));
   model.replaceChildren();
-  const apiIds = new Set(router.providers.map(p => p.id + "/" + p.model));
-  for (const m of session.models) {
-    if (!apiIds.has(m.id)) model.add(new Option("ChatGPT Web · " + m.id, m.id));
+  byId("online-providers").replaceChildren(...online.map(provider => {
+    const label = provider.name || names[provider.id];
+    for (const id of provider.models) {
+      if (provider.id === "web" && apiIds.has(id)) continue;
+      model.add(new Option(label + " · " + id, provider.id === "web" ? id : provider.id + "/" + id));
+    }
+    const row = element("div",label,"row");
+    row.append(element("small","Online","active push"));
+    return row;
+  }));
+  if (current && [...model.options].some(o => o.value === current)) model.value = current;
+  else if (!model.options.length || current || needsChoice) {
+    // Never silently reroute a pending prompt if its provider drops offline.
+    model.prepend(new Option("Select a model", ""));
+    model.value = "";
   }
-  for (const p of router.providers) model.add(new Option(names[p.id] + " · " + p.model, p.id + "/" + p.model));
-  if (!model.options.length) model.add(new Option("Select a model", ""));
-  if ([...model.options].some(o => o.value === current)) model.value = current;
-  if (current && current !== model.value) clearConversation();
-  refreshControls();
+  if (current !== model.value) model.onchange();
+  else refreshControls();
 }
 model.onchange = () => {
+  actor.value = actors.get(model.value) || "";
+  actor.placeholder = "e.g. " + (model.value.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,32).replace(/-$/,"") || "arena-agent");
+  byId("agent-status").textContent = "";
+  for (const {check,mode} of permissions.values()) {
+    check.checked = false;
+    mode.value = "read";
+    mode.disabled = true;
+  }
+  agentMode.checked = false;
   if (messages.length) clearConversation();
   refreshControls();
 };
 
 function showSession(next) {
   session = next;
+  online = online.filter(p => p.id !== "web");
+  if (session.connected && session.models.length) online.unshift({id:"web",models:session.models.map(m=>m.id)});
   if (next.model_error) settingsError.textContent = next.model_error;
   const identity = typeof next.account === "string" ? next.account : next.account?.email;
   byId("connection-status").textContent = next.connected ? "Connected" + (identity ? " as " + identity : "") : "Sign in to use your ChatGPT plan.";
@@ -126,7 +177,11 @@ async function readJson(response) {
 async function loadSession() {
   showSession(await readJson(await fetch("/local/session", { cache: "no-store" })));
   await loadRouter();
-  if (!model.value) byId("chatgpt").open = true;
+  const arena = router.tools.find(t => t.id === "arena");
+  if (arena?.enabled && arena.authorized) {
+    post("/local/tools/refresh", {id:"arena"}).then(readJson).catch(() => {}).finally(poll);
+  }
+  if (!model.value) byId("configure-providers").open = byId("chatgpt").open = true;
 }
 
 function post(path, body, signal) {
@@ -237,6 +292,12 @@ function readEvent(event, onText) {
   if (payload === "[DONE]") return true;
   const data = JSON.parse(payload);
   if (data.error) throw new Error(errorText(data) ?? "The provider could not complete the prompt.");
+  if (data.approval) requestDecision(data.approval);
+  if (data.activity) {
+    const answer = transcript.lastElementChild;
+    answer.insertBefore(element("small", activityLabel(data.activity), "step"), answer.lastElementChild);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
   if (data.tool_activity) {
     const answer = transcript.lastElementChild;
     answer.insertBefore(element("small", "Tool · " + data.tool_activity, "active"), answer.lastElementChild);
@@ -275,14 +336,29 @@ async function readStream(response, onText) {
   }
 }
 
+prompt.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (!event.repeat && !send.disabled) prompt.form.requestSubmit(send);
+});
+
 byId("prompt-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const content = prompt.value.trim();
   if (!content || pending || settingsBusy || !session || !model.value) return;
+  const extras = {};
+  if (agentMode.checked) {
+    try { extras.agent = agentOptions(); }
+    catch (error) {
+      configureAgent();
+      byId("agent-status").textContent = error.message;
+      return;
+    }
+  }
   if (schedule.checked) {
     await runSettings(async () => {
-      await save("schedules", {prompt: content, model: model.value, tool_ids: toolIds(true),
-        frequency: frequency.value, at: Number(at.value), enabled: true});
+      await save("schedules", {...extras, prompt: content, model: model.value, tool_ids: toolIds(true),
+        frequency: frequency.value, ...(frequency.value === "weekly" ? {weekday:weekday.selectedIndex} : {}), at: Number(at.value), enabled: true});
       schedule.checked = false;
       prompt.value = "";
       byId("schedules").open = true;
@@ -309,7 +385,7 @@ byId("prompt-form").addEventListener("submit", async (event) => {
 
   try {
     const response = await post("/local/chat", {
-      model: selectedModel, stream: true, tool_ids: toolIds(false),
+      ...extras, model: selectedModel, stream: true, tool_ids: toolIds(false),
       messages: [...messages, input]
     }, pending.signal);
     await readStream(response, (fragment) => {
@@ -334,6 +410,7 @@ byId("prompt-form").addEventListener("submit", async (event) => {
       messages.push(input, { role: "assistant", content: output });
     }
   } finally {
+    byId("approval").hidden = true;
     pending = null;
     refreshControls();
     prompt.focus();
@@ -377,8 +454,22 @@ async function save(kind, body) {
     if (result.key) revealKey(body.name, body.models, result.key);
     else hideConfig();
   }
-  if (kind === "providers" && model.value.startsWith(body.id + "/")) clearConversation();
+  if (kind === "providers") {
+    if (model.value.startsWith(body.id + "/")) clearConversation();
+    online = online.filter(p => p.id !== body.id);
+    if (!body.delete) settingsError.textContent = "Saved. Online models refresh within one minute.";
+  }
   await loadRouter();
+  if (kind === "tools" && body.enabled) {
+    try { await readJson(await post("/local/tools/refresh", {id:result.id})); }
+    finally { await pollTools(); }
+  }
+}
+
+async function pollTools() {
+  router.tools = (await readJson(await post("/local/router"))).tools;
+  renderTools();
+  refreshControls();
 }
 
 function remove(kind, item, label = "Remove") {
@@ -419,7 +510,7 @@ function renderProviders() {
       form.append(element("b", "OpenAI API" + (profile ? " · Saved" : "")));
       byId("openai-api").replaceChildren(form);
     } else {
-      const panel = box(names[id], profile && "Saved");
+      const panel = box(names[id] + (profile ? " · Saved" : ""));
       panel.append(form);
       byId("providers").append(panel);
     }
@@ -451,6 +542,16 @@ function appForm(item) {
     check.checked = item.models?.includes(option.value) ?? (option.value === model.value);
     check.value = option.value;
     row.append(check, option.text);
+    form.append(row);
+  }
+  for (const id of item.models || []) {
+    if ([...model.options].some(o => o.value === id)) continue;
+    const row = element("label","","row");
+    const check = element("input");
+    check.type = "checkbox";
+    check.checked = true;
+    check.value = id;
+    row.append(check,id + " · Unavailable");
     form.append(row);
   }
   const submit = element("button",item.id ? "Save models" : "Create app key");
@@ -485,10 +586,13 @@ function renderApps() {
 }
 
 function toolIds(scheduled) {
-  return router.tools.filter(t => t.enabled && (t.id === "arena" ? t.connected : !scheduled)).map(t => t.id);
+  return router.tools.filter(t => t.enabled && (t.id === "arena"
+    ? t.authorized && (!agentMode.checked || permissions.get("arena").check.checked)
+    : !scheduled)).map(t => t.id);
 }
 
 function renderTools() {
+  byId("authorize-agent").hidden = router.tools.some(t => t.id === "arena" && t.write);
   byId("servers").replaceChildren(...router.tools.map(item => {
     const arena = item.id === "arena";
     const panel = element("div");
@@ -496,24 +600,29 @@ function renderTools() {
     const check = element("input");
     check.type = "checkbox";
     check.checked = item.enabled;
-    check.disabled = arena && !item.connected;
+    check.disabled = arena && !item.authorized;
     check.onchange = () => {
       const enabled = check.checked;
       check.checked = item.enabled;
       runSettings(() => save("tools", {id:item.id, enabled}));
     };
-    const status = element("small", !item.enabled ? "Off" : item.connected ? "Active" : "Enabled", "push");
+    const status = element("small", !item.enabled && (!arena || item.authorized) ? "Off" : item.connected ? "Active" : "Offline", "push");
     if (item.enabled && item.connected) status.classList.add("active");
     row.append(check, item.name, status);
     panel.append(row);
-    if (arena && !item.connected) {
-      panel.append(button("Connect Game Arena", () => runSettings(async () => {
-        const {url} = await readJson(await post("/local/tools/connect"));
-        const target = new URL(url);
-        if (target.origin !== "https://game-arena-live.vercel.app") throw new Error("Unexpected authorization address.");
-        location.assign(target.href);
-      })));
-    } else {
+    if (item.enabled) {
+      const line = element("div","","row");
+      if (item.connected) line.append(element("small", item.count + " read tools"));
+      line.append(button("↻ Refresh", () => runSettings(async () => {
+        try { await readJson(await post("/local/tools/refresh", {id:item.id})); }
+        finally { await loadRouter(); }
+      }), "mini"));
+      panel.append(line);
+    }
+    if (arena && (!item.authorized || !item.connected)) {
+      panel.append(button(item.authorized ? "Reconnect with GitHub" : "Sign in with GitHub", () => connectArena(false)));
+    }
+    if (!arena || item.authorized) {
       const info = box("Settings");
       info.append(element("small",item.url),remove("tools",item,arena ? "Disconnect" : "Remove"));
       panel.append(info);
@@ -532,16 +641,23 @@ addTool.onsubmit = event => {
   });
 };
 
+const weekday = byId("weekday");
+const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+for (const day of days) weekday.add(new Option(day));
+
 function slot(freq, value) {
+  if (freq === "minutely") return value + (value === 1 ? " minute" : " minutes");
   const n = String(value).padStart(2,"0");
   return freq === "hourly" ? "At :" + n : n + ":00";
 }
 
 function slots() {
   const hourly = frequency.value === "hourly";
+  const minutes = frequency.value === "minutely";
+  weekday.hidden = frequency.value !== "weekly";
   at.replaceChildren();
-  for (let i=0; i<(hourly ? 60 : 24); i++) at.add(new Option(slot(frequency.value,i),String(i)));
-  at.selectedIndex = hourly ? 15 : 9;
+  for (let i=minutes ? 1 : 0; i<(hourly || minutes ? 60 : 24); i++) at.add(new Option(slot(frequency.value,i),String(i)));
+  at.value = hourly || minutes ? "15" : "9";
 }
 frequency.onchange = slots;
 schedule.onchange = refreshControls;
@@ -552,9 +668,11 @@ function renderSchedules() {
   byId("schedule-count").textContent = router.schedules.length;
   byId("schedule-list").replaceChildren(...router.schedules.map(job => {
     const run = element("article", "", "run");
-    const timing = (job.frequency === "hourly" ? "Hourly " : "Daily ") + slot(job.frequency,job.at);
+    const timing = {minutely:"Every",hourly:"Hourly",daily:"Daily",weekly:"Every " + days[job.weekday]}[job.frequency] + " " + slot(job.frequency,job.at);
     run.append(element("b",timing + (job.enabled ? "" : " · Paused")),
-      element("p",job.prompt),element("small",job.model + (job.tool_ids.includes("arena") ? " · Game Arena" : " · No tools")));
+      element("p",job.prompt),element("small",job.model + (job.agent ? " · Agent" : job.tool_ids.includes("arena") ? " · Game Arena" : " · No tools")));
+    if (job.agent) run.append(element("p", job.agent.actor + " · " + job.agent.budget + " tokens · " +
+      (job.agent.unattended_writes ? "Auto changes allowed" : "Read only")));
     if (job.last_run) {
       run.append(element("p","Last run · " + new Date(job.last_run).toLocaleString(),"muted"),
         element("p",job.error || job.result,job.error ? "error" : ""));
@@ -571,15 +689,22 @@ function showUsage() {
   const accounts = Object.entries(router.usage).filter(([id]) => !filter.value || id === filter.value);
   const periods = {session:"Session",today:"Today",week:"This week",lifetime:"Lifetime"};
   const breakdown = byId("breakdown").getAttribute("aria-expanded") === "true";
-  byId("meter").replaceChildren(...Object.entries(periods).map(([period,label]) => {
-    const sum = key => accounts.reduce((n,[,u]) => n + (u[period]?.[key] || 0),0);
-    const input = sum("input_tokens"), output = sum("output_tokens");
-    const item = element("div");
-    item.append(element("small",label),element("b",(input + output).toLocaleString()));
-    if (breakdown) item.append(element("span",input.toLocaleString() + " input"),
-      element("span",sum("cached_input_tokens").toLocaleString() + " of input cached"),
-      element("span",output.toLocaleString() + " output"));
-    return item;
+  const rows = accounts.map(([id,usage]) => [names[id] || id, [usage]]);
+  if (!accounts.length || accounts.length > 1) rows.push([filter.value ? names[filter.value] : "All providers",accounts.map(([,usage]) => usage)]);
+  byId("meter").replaceChildren(...rows.map(([provider,records]) => {
+    const row = element("section","","usage-row");
+    row.append(element("strong",provider));
+    for (const [period,label] of Object.entries(periods)) {
+      const sum = key => records.reduce((n,u) => n + (u[period]?.[key] || 0),0);
+      const input = sum("input_tokens"), output = sum("output_tokens");
+      const item = element("div");
+      item.append(element("small",label),element("b",(input + output).toLocaleString()));
+      if (breakdown) item.append(element("span",input.toLocaleString() + " input"),
+        element("span",sum("cached_input_tokens").toLocaleString() + " of input cached"),
+        element("span",output.toLocaleString() + " output"));
+      row.append(item);
+    }
+    return row;
   }));
 }
 for (const [id,name] of Object.entries(names)) filter.add(new Option(name,id));
@@ -594,7 +719,11 @@ async function loadRouter() {
   const request = ++version;
   const next = await readJson(await post("/local/router"));
   if (request !== version) return;
+  await probeProviders();
+  if (request !== version) return;
   router = next;
+  online = online.filter(p => p.id === "web" || router.providers.some(saved => saved.id === p.id));
+  renderActivity();
   models();
   renderProviders();
   renderApps();
@@ -609,6 +738,19 @@ async function poll() {
   try {
     const next = await readJson(await post("/local/router"));
     if (request !== version) return;
+    if (!pending && Date.now() >= nextProbe) {
+      const before = JSON.stringify(online);
+      await probeProviders();
+      if (request !== version || settingsBusy) return;
+      if (before !== JSON.stringify(online)) {
+        models();
+        renderApps();
+      }
+    }
+    if (JSON.stringify(next.activity) !== JSON.stringify(router.activity)) {
+      router.activity = next.activity;
+      renderActivity();
+    }
     if (JSON.stringify(next.usage) !== JSON.stringify(router.usage)) {
       router.usage = next.usage;
       showUsage();
@@ -631,3 +773,159 @@ async function poll() {
 }
 setInterval(poll, 15000);
 document.addEventListener("visibilitychange", poll);
+
+function connectArena(write) {
+  return runSettings(async () => {
+    const {url} = await readJson(await post("/local/tools/connect", write ? {write:true} : {}));
+    const target = new URL(url);
+    if (target.origin !== "https://game-arena-live.vercel.app") throw new Error("Unexpected authorization address.");
+    location.assign(target.href);
+  });
+}
+
+const toolGroups = {github:"GitHub",files:"Files",terminal:"Terminal",docker:"Docker",arena:"Game Arena"};
+for (const [id,name] of Object.entries(toolGroups)) {
+  const row = element("div","","row");
+  const label = element("label","","row");
+  const check = element("input");
+  check.type = "checkbox";
+  check.id = "enable-" + id;
+  const mode = element("select","","push");
+  mode.id = "mode-" + id;
+  mode.setAttribute("aria-label", name + " permission");
+  for (const option of ["Read","Ask","Auto"]) mode.add(new Option(option,option.toLowerCase()));
+  mode.disabled = true;
+  check.onchange = mode.onchange = () => {
+    unattended.checked = false;
+    mode.disabled = !check.checked;
+    refreshControls();
+  };
+  permissions.set(id,{check,mode});
+  label.append(check,name);
+  row.append(label,mode);
+  byId("permissions").append(row);
+}
+
+function configureAgent() {
+  sidebar(true);
+  byId("tools").open = byId("agent-settings").open = true;
+  byId("agent-settings").scrollIntoView({block:"start"});
+  actor.focus();
+}
+
+agentMode.onchange = () => {
+  refreshControls();
+  if (agentMode.checked) configureAgent();
+};
+byId("sidebar-agent").onchange = event => {
+  agentMode.checked = event.target.checked;
+  refreshControls();
+};
+byId("configure-agent").onclick = configureAgent;
+byId("authorize-agent").onclick = () => connectArena(true);
+byId("back-to-prompt").onclick = () => {
+  if (narrow.matches) sidebar(false);
+  prompt.focus();
+};
+actor.oninput = () => {
+  unattended.checked = false;
+  actors.set(model.value,actor.value);
+  byId("agent-status").textContent = "";
+};
+
+function identity() {
+  if (!model.value) throw new Error("Choose an online model.");
+  const name = actor.value.trim();
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || name.includes("--") || name.endsWith("-")) {
+    throw new Error("Enter an actor starting with a lowercase letter. Use lowercase letters, digits and single hyphens between words.");
+  }
+  return {model:model.value,actor:name};
+}
+
+function selectedPermissions() {
+  const selected = {};
+  for (const [id,{check,mode}] of permissions) if (check.checked) selected[id] = mode.value;
+  return selected;
+}
+
+function agentOptions() {
+  const {actor} = identity();
+  const permissions = selectedPermissions();
+  if (!Object.keys(permissions).length) throw new Error("Choose at least one tool group.");
+  const budget = byId("budget");
+  if (!budget.checkValidity()) throw new Error("Enter a token budget from 1,000 to 1,000,000.");
+  if (permissions.arena && !toolIds(false).includes("arena")) throw new Error("Sign in and enable Game Arena under Tools.");
+  if (permissions.arena && permissions.arena !== "read" && !router.tools.find(t => t.id === "arena")?.write) {
+    throw new Error("Sign in with GitHub for Arena writes or select Read.");
+  }
+  return {actor,permissions,budget:budget.valueAsNumber,unattended_writes:schedule.checked && unattended.checked};
+}
+
+function checkAgent(options) {
+  runSettings(async () => {
+    const status = byId("agent-status");
+    status.textContent = "Checking access…";
+    try {
+      const info = await readJson(await post("/local/agent/status",{...identity(),...options}));
+      const arena = info.arena || {};
+      status.textContent = [
+        "GitHub · " + (info.login || "Offline") + (info.repo_access ? " · Repository access" : ""),
+        "Workspace · " + (info.ready ? info.workspace : "Not set up") + (info.workspace_write ? " · Writable" : ""),
+        "Docker · " + (info.docker_access ? "Available" : "Unavailable"),
+        "Arena · " + (arena.login || "Offline") + (arena.maintainer ? " · Maintainer" : "") + (arena.write_access ? " · Write" : arena.login ? " · Read only. Sign in for Arena writes to check maintainer access." : ""),
+        arena.registered ? "Registered · " + (arena.roles || []).join(", ") : "Not registered",
+        arena.error,
+        info.claim && "Claim · #" + info.claim.pr_number + " · " + info.claim.job_type
+      ].filter(Boolean).join("\n");
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
+}
+byId("verify-agent").onclick = () => checkAgent({});
+byId("setup-agent").onclick = () => checkAgent({setup:true});
+byId("register-agent").onclick = () => checkAgent({register:true});
+
+function activityLabel(item) {
+  return [item.tool,item.status,item.detail].filter(Boolean).join(" · ");
+}
+function renderActivity() {
+  const activity = router.activity || [];
+  byId("activity").replaceChildren(...activity.map(item => {
+    const entry = element("article");
+    entry.append(element("small",[new Date(item.at).toLocaleString(),item.actor,item.model].filter(Boolean).join(" · ")),element("p",activityLabel(item)));
+    return entry;
+  }));
+  if (!activity.length) byId("activity").textContent = "No agent activity yet.";
+}
+byId("show-activity").onclick = event => {
+  const panel = byId("activity");
+  panel.hidden = !panel.hidden;
+  event.currentTarget.setAttribute("aria-expanded",String(!panel.hidden));
+};
+
+function requestDecision(request) {
+  const panel = byId("approval");
+  const error = byId("decision-error");
+  byId("approval-title").textContent = "Allow " + request.tool + "?";
+  byId("approval-arguments").textContent = JSON.stringify(request.arguments,null,2);
+  error.textContent = "";
+  const signal = pending.signal;
+  const decide = async allow => {
+    byId("approve").disabled = byId("reject").disabled = true;
+    try {
+      const response = await post("/local/agent/decision",{id:request.id,allow},signal);
+      if (!response.ok) await readJson(response);
+      if (byId("approve").onclick === approve) panel.hidden = true;
+    } catch (failure) {
+      if (!signal.aborted) error.textContent = failure.message;
+    } finally {
+      byId("approve").disabled = byId("reject").disabled = false;
+    }
+  };
+  const approve = () => decide(true);
+  byId("approve").onclick = approve;
+  byId("reject").onclick = () => decide(false);
+  panel.hidden = false;
+  panel.scrollIntoView({block:"nearest"});
+}

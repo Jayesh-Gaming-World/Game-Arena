@@ -1,4 +1,4 @@
-"""Read-only Streamable HTTP MCP clients for the loopback model router."""
+"""Streamable HTTP MCP clients for the loopback model router."""
 from __future__ import annotations
 
 import asyncio
@@ -114,6 +114,8 @@ class ToolServers:
         self.pending = None
         self.lock = asyncio.Lock()
         self.ready = set()
+        self.offline = set()
+        self.counts = {}
         try:
             with os.fdopen(_open_private(path, os.O_RDONLY)) as source:
                 self.rows = json.load(source)
@@ -142,10 +144,13 @@ class ToolServers:
                 Path(f.name).unlink(missing_ok=True)
         self.rows = updated
         self.ready.discard(key)
+        self.offline.discard(key)
+        self.counts.pop(key, None)
 
     def public(self):
         return [{"id": key, "name": row["name"], "url": row["url"], "enabled": row["enabled"],
-                 "connected": key in self.ready or (key == "arena" and bool(row.get("token")))}
+                 "authorized": bool(row.get("token")), "write": bool(row.get("write")), "count": self.counts.get(key),
+                 "connected": key in self.ready and key not in self.offline}
                 for key, row in self.rows.items()]
 
     def save(self, data: dict):
@@ -173,7 +178,7 @@ class ToolServers:
             self.pending = None
         self._put(key, dict(_DEFAULT) if key == "arena" else None)
 
-    async def _grant(self, client_id, **fields):
+    async def _grant(self, client_id, *, write=False, **fields):
         current = self.rows["arena"]
         result, _ = await _post(_ARENA + "/oauth/token", data={
             **fields, "client_id": client_id, "resource": _DEFAULT["url"]})
@@ -181,27 +186,47 @@ class ToolServers:
                 or "feedback:read" not in result.get("scope", "").split()):
             raise HTTPException(401, "Please reconnect Game Arena.")
         self._put("arena", {**_DEFAULT, "enabled": True, "client_id": client_id,
+                            "write": write and "feedback:write" in result["scope"].split(),
                             "token": result["access_token"], "refresh": result.get("refresh_token"),
                             "expires": time.time() + int(result["expires_in"])})
 
     def install(self, app: FastAPI, origin: str, browser_request):
         redirect = origin + "/mcp/callback"
 
+        @app.post("/local/tools/refresh")
+        async def refresh(request: Request):
+            browser_request(request)
+            try:
+                data = await request.json()
+                key = data.get("id")
+            except (ValueError, AttributeError):
+                raise HTTPException(422, "Select a tool server.") from None
+            if not isinstance(key, str) or key not in self.rows:
+                raise HTTPException(404, "Unknown MCP server.")
+            await self.discover([key], False)
+            return next(row for row in self.public() if row["id"] == key)
+
         @app.post("/local/tools/connect")
         async def connect(request: Request):
             browser_request(request)
+            try:
+                write = json.loads(await request.body() or b"{}").get("write", False)
+                if type(write) is not bool:
+                    raise ValueError
+            except (ValueError, AttributeError):
+                raise HTTPException(422, "Invalid MCP permissions.") from None
             registration, _ = await _post(_ARENA + "/oauth/register", json={
                 "client_name": "Game Arena Local Router", "redirect_uris": [redirect],
                 "token_endpoint_auth_method": "none"})
             state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
             client = registration["client_id"]
-            self.pending = (state, verifier, client, time.monotonic() + 600)
+            self.pending = (state, verifier, client, time.monotonic() + 600, write)
             digest = hashlib.sha256(verifier.encode()).digest()
             return {"url": _ARENA + "/oauth/authorize?" + urlencode({
                 "response_type": "code", "redirect_uri": redirect, "client_id": client,
                 "code_challenge_method": "S256", "state": state, "resource": _DEFAULT["url"],
                 "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),
-                "scope": "feedback:read offline_access"})}
+                "scope": "feedback:read feedback:write offline_access" if write else "feedback:read offline_access"})}
 
         @app.get("/mcp/callback")
         async def callback(code: str = "", state: str = ""):
@@ -211,12 +236,43 @@ class ToolServers:
                 if code and time.monotonic() < pending[3]:
                     try:
                         async with self.lock:
-                            await self._grant(pending[2], grant_type="authorization_code", code=code,
+                            await self._grant(pending[2], write=pending[4], grant_type="authorization_code", code=code,
                                               code_verifier=pending[1], redirect_uri=redirect)
+                        try:
+                            await self.discover(["arena"], False)
+                        except HTTPException:
+                            pass  # A transient discovery outage need not revoke a successful sign-in.
                         return RedirectResponse("/", 303)
                     except HTTPException:
                         pass
             return RedirectResponse("/?mcp_error=1", 303)
+
+    async def session(self, key):
+        self.ready.discard(key)
+        self.offline.add(key)
+        async with self.lock:
+            row = self.rows.get(key)
+            if not row or not row["enabled"]:
+                raise HTTPException(403, "Selected MCP server is no longer enabled.")
+            if key == "arena" and row["expires"] <= time.time() + 60:
+                if not row.get("refresh"):
+                    raise HTTPException(401, "Reconnect Game Arena.")
+                await self._grant(row["client_id"], write=row.get("write", False),
+                                  grant_type="refresh_token", refresh_token=row["refresh"])
+                row = self.rows[key]
+        self.ready.discard(key)
+        session = _Session(row)
+        await session.rpc("initialize", capabilities={}, protocolVersion=_VERSION,
+                          clientInfo={"name": "game-arena-local", "version": "1"})
+        await session.rpc("notifications/initialized")
+        tools = (await session.rpc("tools/list")).get("tools")
+        if not isinstance(tools, list):
+            raise HTTPException(502, "Invalid MCP tool list.")
+        if self.rows.get(key) is not row:
+            raise HTTPException(409, "MCP configuration changed. Retry.")
+        self.offline.discard(key)
+        self.ready.add(key)
+        return row, session, tools
 
     async def discover(self, ids: list[str], scheduled: bool):
         definitions, bindings = [], {}
@@ -225,26 +281,8 @@ class ToolServers:
         for key in dict.fromkeys(ids):
             if scheduled and key != "arena":
                 continue
-            async with self.lock:
-                row = self.rows.get(key)
-                if not row or not row["enabled"]:
-                    raise HTTPException(403, "Selected MCP server is no longer enabled.")
-                if key == "arena" and row["expires"] <= time.time() + 60:
-                    if not row.get("refresh"):
-                        raise HTTPException(401, "Reconnect Game Arena.")
-                    await self._grant(row["client_id"], grant_type="refresh_token", refresh_token=row["refresh"])
-                    row = self.rows[key]
-            self.ready.discard(key)
-            session = _Session(row)
-            await session.rpc("initialize", capabilities={}, protocolVersion=_VERSION,
-                              clientInfo={"name": "game-arena-local", "version": "1"})
-            await session.rpc("notifications/initialized")
-            tools = (await session.rpc("tools/list")).get("tools")
-            if not isinstance(tools, list):
-                raise HTTPException(502, "Invalid MCP tool list.")
-            if self.rows.get(key) is not row:
-                raise HTTPException(409, "MCP configuration changed. Retry.")
-            self.ready.add(key)
+            row, session, tools = await self.session(key)
+            prior = len(definitions)
             for tool in tools:
                 if not isinstance(tool, dict):
                     continue
@@ -263,13 +301,19 @@ class ToolServers:
                     "name": alias, "description": str(tool.get("description", ""))[:1200],
                     "parameters": tool["inputSchema"]}))
 
+            self.counts[key] = len(definitions) - prior
+
         async def call(name: str, arguments: dict) -> str:
             if name not in bindings or not isinstance(arguments, dict):
                 raise HTTPException(403, "MCP tool not permitted.")
             key, row, session, original = bindings[name]
             if self.rows.get(key) is not row:
                 raise HTTPException(403, "MCP configuration changed. Retry.")
-            result = await session.rpc("tools/call", name=original, arguments=arguments)
+            try:
+                result = await session.rpc("tools/call", name=original, arguments=arguments)
+            except HTTPException:
+                self.offline.add(key)
+                raise
             value = result.get("structuredContent", result.get("content", []))
             text = json.dumps(value, ensure_ascii=False)[:16000]
             return text.replace(row["token"], "[redacted]") if row.get("token") else text

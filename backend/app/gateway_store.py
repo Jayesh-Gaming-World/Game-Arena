@@ -17,14 +17,25 @@ from typing import Literal
 from app.gateway_auth import _open_private
 
 
+class AgentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=32)
+    permissions: dict[Literal["files", "github", "terminal", "docker", "arena"],
+                      Literal["read", "ask", "auto"]] = Field(min_length=1)
+    budget: StrictInt = Field(ge=1000, le=1000000)
+    unattended_writes: StrictBool = False
+
+
 class Schedule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=32000)
     model: str = Field(min_length=1, max_length=256)
     tool_ids: list[Literal["arena"]] = Field(default_factory=list, max_length=1)
-    frequency: Literal["hourly", "daily"]
+    frequency: Literal["minutely", "hourly", "daily", "weekly"]
+    weekday: StrictInt | None = Field(default=None, ge=0, le=6)
     at: StrictInt = Field(ge=0, le=59)
     enabled: StrictBool = True
+    agent: AgentConfig | None = None
 
 
 def digest(key):
@@ -49,6 +60,10 @@ class RouterStore:
         self.session = defaultdict(Counter)
         with closing(self.connect()) as db:
             db.executescript("""
+              CREATE TABLE IF NOT EXISTS registrations (
+                actor TEXT PRIMARY KEY, model TEXT, login TEXT);
+              CREATE TABLE IF NOT EXISTS activity (
+                id INTEGER PRIMARY KEY, at TEXT, model TEXT, actor TEXT, tool TEXT, status TEXT, detail TEXT);
               CREATE TABLE IF NOT EXISTS totals (
                 provider TEXT, day TEXT, requests INTEGER, input_tokens INTEGER,
                 output_tokens INTEGER, cached_input_tokens INTEGER, PRIMARY KEY(provider,day));
@@ -87,6 +102,31 @@ class RouterStore:
                     if include:
                         result[provider][period].update(dict(zip(values({}), counts)))
         return result
+
+    def registered(self, actor, model, login, *, save=False):
+        with closing(self.connect()) as db:
+            if not login:
+                return False
+            if save:
+                db.execute("INSERT OR REPLACE INTO registrations VALUES(?,?,?)", (actor, model, login))
+            return db.execute("SELECT 1 FROM registrations WHERE actor=? AND model=? AND login=?",
+                              (actor, model, login)).fetchone() is not None
+
+    def log(self, model, actor, tool, status, detail):
+        # Persist metadata only. Never log arguments, prompts or command output.
+        row = dict(at=datetime.now().astimezone().isoformat(), model=model, actor=actor,
+                   tool=tool, status=status, detail=detail)
+        with closing(self.connect()) as db:
+            db.execute("INSERT INTO activity(at,model,actor,tool,status,detail) VALUES(?,?,?,?,?,?)",
+                       tuple(row.values()))
+            db.execute("DELETE FROM activity WHERE id <= (SELECT max(id)-500 FROM activity)")
+        return row
+
+    def recent(self):
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(
+                "SELECT at,model,actor,tool,status,detail FROM activity ORDER BY id DESC LIMIT 60")]
 
     def apps(self):
         with closing(self.connect()) as db:
@@ -144,11 +184,15 @@ class RouterStore:
                 job = Schedule.model_validate(data)
             except ValidationError:
                 raise HTTPException(422, "Check the prompt, schedule and read-only Game Arena selection.") from None
-            if not job.prompt.strip() or (job.frequency == "daily" and job.at > 23):
+            if (not job.prompt.strip() or (job.frequency in ("daily", "weekly") and job.at > 23)
+                    or (job.frequency == "minutely" and not job.at)
+                    or (job.frequency == "weekly") != (job.weekday is not None)):
                 raise HTTPException(422, "Choose a prompt and a valid local time.")
             identity = identity or secrets.token_hex(12)
-            db.execute("""INSERT INTO schedules(id,config) VALUES(?,?)
-                          ON CONFLICT(id) DO UPDATE SET config=excluded.config""", (identity, job.model_dump_json()))
+            initial = datetime.now().strftime("%Y-%m-%dT%H:%M") if job.frequency == "minutely" else None
+            db.execute("""INSERT INTO schedules(id,config,slot) VALUES(?,?,?)
+                          ON CONFLICT(id) DO UPDATE SET config=excluded.config,slot=coalesce(excluded.slot,slot)""",
+                       (identity, job.model_dump_json(exclude_none=True), initial))
         return {"id": identity}
 
     async def tick(self, now, run):
@@ -159,21 +203,26 @@ class RouterStore:
     async def _dispatch(self, job, now, slot, run):
         if not job["enabled"]:
             return
-        if job["frequency"] == "daily":
+        if job["frequency"] == "weekly" and job["weekday"] != now.weekday():
+            return
+        if job["frequency"] in ("daily", "weekly"):
             if (now.hour, now.minute) != (job["at"], 0):
                 return
-        elif now.minute != job["at"]:
+        elif job["frequency"] == "hourly" and now.minute != job["at"]:
             return
-        config = Schedule.model_validate({k: job[k] for k in Schedule.model_fields}).model_dump_json()
+        config = Schedule.model_validate({k: job[k] for k in Schedule.model_fields if k in job})
+        threshold = slot
+        if config.frequency == "minutely":
+            threshold = (now - timedelta(minutes=config.at - 1)).strftime("%Y-%m-%dT%H:%M")
         with closing(self.connect()) as db:
             claimed = db.execute("""UPDATE schedules SET slot=?,last_run=?,result=NULL,error=?
                 WHERE id=? AND config=? AND (slot IS NULL OR slot<?)""",
-                (slot, now.isoformat(), "Running or interrupted", job["id"], config, slot)).rowcount
+                (slot, now.isoformat(), "Running or interrupted", job["id"], config.model_dump_json(exclude_none=True), threshold)).rowcount
         if not claimed:
             return
         result = error = None
         try:
-            result = (await asyncio.wait_for(run(job), timeout=180))[:32000]
+            result = (await asyncio.wait_for(run(job), timeout=1200 if job.get("agent") else 180))[:32000]
         except Exception:
             error = "Run failed. Check model access and tool connections."
         with closing(self.connect()) as db:

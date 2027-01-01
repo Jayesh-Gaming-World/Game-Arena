@@ -99,9 +99,41 @@ Instances using the same home share settings even if their ports differ.
   discovery for an enabled custom server. External chat clients supply and
   execute their own tools.
 
-Check **Schedule**, select a minute of every hour or an hour of every day,
-and save. The CLI uses the host clock, including local time changes. It runs
-the saved prompt, model and optional approved Game Arena reads without the
+Use the model picker in the prompt box. Online providers appear after
+successful discovery. Enter submits and Shift+Enter inserts a newline.
+
+### Local development agent
+
+Enable **Agent** and choose **Configure**. Verify the GitHub CLI login and
+set up a separate workspace for the actor. Use **Sign in with GitHub for
+Arena writes** to request write scope, then verify and register the actor
+for the chosen model. A read-only grant cannot establish maintainer access.
+Refresh checks the connection and reloads tools without widening the grant.
+Registration cannot grant roles that the Arena service has not approved.
+
+Choose only trusted tools. Read exposes inspection functions, Ask pauses for
+confirmation on changes, and Auto permits eligible changes. Publishing and
+PR state changes require interactive confirmation. Existing PR edits require
+a live claim on a writable fork Draft. The router renews claims during a run.
+It cannot approve or merge a PR. External clients get no browser agent tools.
+The model sees selected tool results and applicable project instructions.
+The activity log records the actor, model, tool, status and timing.
+
+Terminal commands execute in disposable offline Docker snapshots. Prepare
+the trusted project checks image locally under the tag `game-arena-agent:local`
+and pre-pull `postgres:16` for backend tests. Shell changes disappear on exit.
+Use the file tools to edit the isolated checkout. A turn can issue at most
+32 calls across 24 model requests. Reported usage is checked between model
+calls. A single completion may exceed the budget. Missing usage stops tool
+execution. Only models with compatible function calling can run tools.
+
+### Scheduled prompts
+
+Check **Schedule** and select Minute (every 1–59 minutes from save),
+Hourly (minute), Daily (hour) or Weekly (weekday and hour), then save.
+Scheduled agents allow changes only with explicit unattended permission
+and Auto for the relevant tool group. Publishing stays disabled. The CLI uses the host clock, including local time changes. It runs
+the saved prompt, model and permitted tools without the
 chat transcript or custom tools. Close the browser freely. Keep the CLI
 running and the computer awake. Missed runs are skipped. A repeated local
 minute is claimed only once. Expand schedules to check the most recent
@@ -110,7 +142,7 @@ its saved prompt and result. A run already sent cannot be recalled.
 
 **Token usage** sums reported input and output once per upstream completion
 across browser, scheduler, HTTP and socket requests. Cached input is part
-of input. The provider filter changes the displayed totals only. Session
+of input. Each provider has a separate row. The provider filter changes the displayed totals only. Session
 starts with this gateway process or Web sign-in reset, today uses local
 midnight, and weeks start Monday. Lifetime begins with local recording.
 A provider that omits usage contributes no tokens to the counters.

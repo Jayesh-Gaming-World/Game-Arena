@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import contextmanager
+import asyncio
+import time
 import fcntl
 import json
 import os
@@ -89,6 +91,63 @@ class Providers:
 
     def __init__(self, path: Path):
         self.path = path
+        self.catalog = {}
+        self._check_lock = asyncio.Lock()
+
+    async def _check(self, profile):
+        # A successful authenticated model listing, never a paid chat, sets online state.
+        provider = profile["id"]
+        headers = {}
+        if profile["api_key"]:
+            headers["Authorization"] = "Bearer " + profile["api_key"]
+        if provider == "anthropic":
+            headers = {"x-api-key": profile["api_key"], "anthropic-version": "2023-06-01"}
+        try:
+            async with asyncio.timeout(6), _client() as client:
+                async with client.stream("GET", profile["base_url"] + "/models", headers=headers,
+                                         follow_redirects=False) as response:
+                    response.raise_for_status()
+                    raw = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        raw.extend(chunk)
+                        if len(raw) > 2_000_000:
+                            return []
+                    data = json.loads(raw)
+            entries = data.get("data", []) if isinstance(data, dict) else []
+            ids = [e.get("id") for e in entries if isinstance(e, dict)]
+            models = [m for m in ids if isinstance(m, str) and m.isprintable()
+                      and 1 <= len(m) <= 255 - len(provider)]
+            if profile["model"] in models:
+                models.insert(0, profile["model"])
+            return list(dict.fromkeys(models))[:500]
+        except (ValueError, RecursionError, TypeError, TimeoutError, httpx.HTTPError):
+            return []
+
+    def known(self, profile):
+        cached = self.catalog.get(profile["id"])
+        if cached and cached[0] == profile and cached[1] > time.monotonic():
+            return cached[2]
+        return None
+
+    async def online(self):
+        async with self._check_lock:
+            async def lookup(profile):
+                ids = self.known(profile)
+                if ids is None:
+                    ids = await self._check(profile)
+                    self.catalog[profile["id"]] = (profile, time.monotonic() + 60, ids)
+                return dict(id=profile["id"], name=profile["name"], models=ids)
+            profiles = self._read()
+            rows = await asyncio.gather(*(lookup(p) for p in profiles.values()))
+            current = self._read()
+            return [row for row in rows if row["models"] and current.get(row["id"]) == profiles[row["id"]]]
+
+    def routes(self):
+        result = {}
+        for p in self._read().values():
+            for model in [p["model"], *(self.known(p) or [])]:
+                result[p["id"] + "/" + model] = p["id"]
+        return result
 
     @staticmethod
     def reserved(model):
@@ -150,7 +209,8 @@ class Providers:
                      on_usage: Callable[[dict], None] | None = None) -> AsyncIterator[str]:
         """Keep provider errors and credentials out of local event streams."""
         profile = self._read().get(provider)
-        if not profile or body.model != provider + "/" + profile["model"]:
+        target = body.model.removeprefix(provider + "/")
+        if not profile or body.model not in self.routes() or not body.model.startswith(provider + "/"):
             raise GatewayInferenceError(400, "Configure the selected provider first.")
         headers = {"Accept": "text/event-stream"}
         if profile["api_key"]:
@@ -161,7 +221,7 @@ class Providers:
         try:
             async with _client() as client:
                 async with client.stream("POST", profile["base_url"] + "/chat/completions",
-                                         json=_payload(body, profile["model"]), headers=headers,
+                                         json=_payload(body, target), headers=headers,
                                          follow_redirects=False) as response:
                     if not response.is_success:
                         failure = f"API request failed (HTTP {response.status_code}). Check your model and key."

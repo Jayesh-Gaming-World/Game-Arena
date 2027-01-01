@@ -5,6 +5,8 @@ import json
 from fastapi import HTTPException, Request
 
 from app.gateway_inference import ChatRequest, GatewayInferenceError, Message, _sse, _DONE
+from app.gateway_agent import AgentRuntime
+from app.gateway_auth import GatewayAuthError
 from app.gateway_providers import Providers
 from app.gateway_store import RouterStore
 from app.gateway_tools import ToolServers
@@ -84,13 +86,18 @@ class Router:
         self.providers = Providers(path.with_suffix(".providers.json"))
         self.tools = ToolServers(path.with_suffix(".mcp.json"))
 
+        self.agents = AgentRuntime(path.parent / "agent-workspaces", self.store, self.tools)
+
     def models(self):
-        return {row["id"] + "/" + row["model"]: row["id"] for row in self.providers.public()}
+        return self.providers.routes()
 
     async def scheduled(self, job, prepare):
         body = ChatRequest(model=job["model"], messages=[{"role": "user", "content": job["prompt"]}])
         ids = job["tool_ids"]
-        stream = await with_tools(body, ids, prepare, self.tools, True) if ids else await prepare(body)
+        if job.get("agent"):
+            stream = await self.agents.stream(body, ids, prepare, job["agent"], scheduled=True)
+        else:
+            stream = await with_tools(body, ids, prepare, self.tools, True) if ids else await prepare(body)
         output = []
         async with aclosing(stream):
             async for frame in stream:
@@ -108,11 +115,25 @@ class Router:
     def install(self, app, origin, browser_request, read_body, model_list):
         self.tools.install(app, origin, browser_request)
 
+        self.agents.install(app, browser_request, read_body, model_list)
+
+        @app.post("/local/agents/providers")
+        async def online(request: Request):
+            browser_request(request)
+            rows = await self.providers.online()
+            try:
+                web = await model_list(None)
+            except (GatewayAuthError, GatewayInferenceError):
+                web = []
+            if web:
+                rows.insert(0, dict(id="web", name="ChatGPT Web", models=web))
+            return {"providers": rows}
+
         @app.post("/local/router")
         async def snapshot(request: Request):
             browser_request(request)
             return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
-                        schedules=self.store.schedules(), usage=self.store.usage())
+                        schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent())
 
         @app.post("/local/{kind}")
         async def configure(kind: str, request: Request):

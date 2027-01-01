@@ -13,8 +13,10 @@ try {
     const errors = [];
     const counts = {input_tokens:1800,output_tokens:250,cached_input_tokens:300};
     const totals = {session:counts,today:counts,week:counts,lifetime:counts};
-    const state = {providers:[{id:"gemini",model:"demo"}],apps:[],schedules:[],
-      tools:[{id:"arena",name:"Game Arena",enabled:true,connected:true}],
+    let probes = 0;
+    let decision;
+    const state = {providers:[{id:"gemini",model:"demo"},{id:"grok",model:"offline"}],apps:[],schedules:[],
+      tools:[{id:"arena",name:"Game Arena",enabled:true,connected:true,authorized:true,count:12,write:true}],
       usage:{web:totals,gemini:totals}};
     page.on("pageerror", e => errors.push(e));
     await page.route("**/*", async route => {
@@ -29,16 +31,54 @@ try {
       assert.equal(req.headers()["x-gateway-csrf"],"local");
       if (url.pathname === "/local/router") return route.fulfill({json:state});
       const input = req.postDataJSON();
+      if (url.pathname === "/local/agents/providers") {
+        probes++;
+        return route.fulfill({json:{providers:[{id:"web",models:["Luna"]},{id:"gemini",models:["demo"]}]}});
+      }
+      if (url.pathname === "/local/tools/refresh") return route.fulfill({json:state.tools[0]});
+      if (url.pathname === "/local/agent/status") {
+        assert.deepEqual(input,{actor:"test-agent",model:"gemini/demo"});
+        return route.fulfill({json:{login:"tester",arena:{maintainer:true,login:"tester",registered:true,roles:["build"]}}});
+      }
+      if (url.pathname === "/local/agent/decision") {
+        decision = input;
+        return route.fulfill({json:{ok:true}});
+      }
       if (url.pathname === "/local/schedules") {
         state.schedules = [{id:"1",...state.schedules[0],...input}];
         return route.fulfill({json:{id:"1"}});
       }
       if (url.pathname === "/local/chat") {
+        if (input.agent) {
+          assert.deepEqual(input.tool_ids,[]);
+          assert.deepEqual(input.agent,{actor:"test-agent",permissions:{files:"ask"},budget:20000,unattended_writes:false});
+          return route.fulfill({json:{approval:{id:"one",tool:"files",arguments:{file:"<b>demo</b>"}}}});
+        }
         assert.deepEqual(input.tool_ids,["arena"]);
         return route.fulfill({contentType:"text/event-stream",body:
           'data: {"tool_activity":"arena__list_feedback"}\n\ndata: {"choices":[{"delta":{"content":"No open reports."}}]}\n\ndata: [DONE]\n\n'});
       }
       throw Error(url.pathname);
+    });
+    // Hold a mock SSE stream open until the user responds to the confirmation.
+    await page.addInitScript(() => {
+      const send = window.fetch;
+      let finish;
+      window.fetch = async (url, options) => {
+        const response = await send(url, options);
+        if (url === "/local/agent/decision") finish();
+        if (url !== "/local/chat" || !JSON.parse(options.body).agent) return response;
+        const data = await response.json();
+        return new Response(new ReadableStream({start(controller) {
+          const emit = text => controller.enqueue(new TextEncoder().encode("data: " + text + "\n\n"));
+          emit(JSON.stringify(data));
+          finish = () => {
+            emit(JSON.stringify({choices:[{delta:{content:"Tool completed."}}]}));
+            emit("[DONE]");
+            controller.close();
+          };
+        }}),{headers:{"Content-Type":"text/event-stream"}});
+      };
     });
     await page.goto(origin);
     const get = selector => page.locator(selector);
@@ -51,6 +91,11 @@ try {
       await summary.click();
     }
     assert.ok(await get("#servers input").isChecked());
+    assert.equal(await get("#online-providers .active").count(),2);
+    assert.doesNotMatch(await get("#online-providers").innerText(),/Grok/);
+    assert.equal(await get("#prompt-form #model option").count(),2);
+    assert.equal(await get("#online-providers select").count(),0);
+    assert.equal(await get("#servers .active").innerText(),"Active");
     assert.equal(await get("#providers summary").count(),4);
     await get("#apps summary").first().click();
     assert.equal(await get("#apps input").count(),2);
@@ -58,16 +103,23 @@ try {
     await get("#sidebar-toggle").click();
     assert.ok(await get("#sidebar").isHidden());
     if (width > 768) await get("#sidebar-toggle").click();
+    assert.deepEqual(await get("#meter strong").allTextContents(), ["ChatGPT Web","Gemini","All providers"]);
     await get("#usage-filter").selectOption("web");
+    assert.deepEqual(await get("#meter strong").allTextContents(), ["ChatGPT Web"]);
     assert.equal((await get("#meter b").first().innerText()).replace(/\D/g,""),"2050");
     await get("#breakdown").click();
     assert.match(await get("#meter").innerText(), /300 of input cached/);
     await get("#breakdown").click();
     await get("#prompt").fill("List the open feedback.");
-    await get("#send").click();
+    await get("#prompt").press("Shift+Enter");
+    assert.equal(await get("#prompt").inputValue(),"List the open feedback.\n");
+    await get("#prompt").press("Enter");
     await page.getByText("No open reports.",{exact:true}).waitFor();
     await get("#schedule").check();
     assert.equal(await get("#at option").count(),60);
+    await get("#frequency").selectOption("minutely");
+    assert.equal(await get("#at option").count(),59);
+    assert.equal(await get("#at option").first().getAttribute("value"),"1");
     await get("#frequency").selectOption("daily");
     assert.equal(await get("#at option").count(),24);
     await get("#at").selectOption("8");
@@ -81,6 +133,37 @@ try {
     await get("#schedule-list button").first().click();
     await page.getByRole("button",{name:"Resume",exact:true}).waitFor();
     assert.equal(state.schedules[0].enabled,false);
+    assert.equal(state.schedules[0].weekday,undefined);
+    await get("#model").selectOption("gemini/demo");
+    await get("#agent-mode").check();
+    await get("#actor").fill("test-agent");
+    await get("#verify-agent").click();
+    await get("#agent-status").getByText(/Maintainer/).waitFor();
+    await get("#enable-files").check();
+    await get("#mode-files").selectOption("ask");
+    await get("#back-to-prompt").click();
+    await get("#prompt").fill("Check a file.");
+    await get("#send").click();
+    await get("#approve").waitFor();
+    assert.equal(await get("#approval b").count(),0);
+    await get("#approve").click();
+    await page.getByText("Tool completed.",{exact:true}).waitFor();
+    assert.deepEqual(decision,{id:"one",allow:true});
+    await get("#configure-agent").click();
+    await get("#mode-files").selectOption("auto");
+    await get("#back-to-prompt").click();
+    await get("#schedule").check();
+    assert.equal(await get("#unattended").isChecked(),false);
+    await get("#unattended").check();
+    await get("#frequency").selectOption("weekly");
+    await get("#weekday").selectOption({index:3});
+    await get("#prompt").fill("Update the report.");
+    await get("#send").click();
+    await get("#schedule-list").getByText("Update the report.").waitFor();
+    assert.equal(state.schedules[0].weekday,3);
+    assert.equal(state.schedules[0].agent.unattended_writes,true);
+    assert.equal(await get("#unattended").isChecked(),false);
+    assert.equal(probes,1);
     assert.deepEqual(errors,[]);
     console.log("Router chat, tools, schedule and usage passed at",width);
     await page.close();
