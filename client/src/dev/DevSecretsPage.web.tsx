@@ -88,7 +88,7 @@ function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecre
           }
         }} />
     </label>
-    <small>{masked ? "Secret values stay hidden after saving." : "Maintainers can see this value."}
+    <small>{masked ? "Secret values stay hidden after saving." : "Developers can see this value."}
       {" "}Changes apply to {data.environment} only.</small>
     {error && <div role="alert">{error}</div>}
     <div className="devsec-row">

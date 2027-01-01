@@ -329,7 +329,7 @@ async function exercise(browser, mobile) {
       inventory.entries = inventory.entries.filter(e => e.name !== name);
       inventory.entries.unshift({ name, sensitive: true, configured: true, editable: true,
         source: "override", value: null, version: version + 1 });
-      inventory.history.unshift({ name, actor: "fixture-owner", action: "edit", at: time(0) });
+      inventory.history.unshift({ name, actor: "developer:42", action: "edit", at: time(0) });
       return route.fulfill({ json: { name, version: version + 1 } });
     }
     if (path === "/api/dev/ci-queue" && request.method() === "GET") {
@@ -540,6 +540,7 @@ async function exercise(browser, mobile) {
     await value.fill("dummy-value");
     await value.press("Enter");
     await secrets.getByText("EXAMPLE_KEY saved.").waitFor();
+    await secrets.getByText("edit · developer:42").first().waitFor();
     assert.deepEqual(secretWrites.map(w => w.version), [0, 0, 1]);
     assert.ok(secretWrites.every(w => w.name === "EXAMPLE_KEY"));
     assert.ok(!(await secrets.innerText()).includes("dummy-value"));

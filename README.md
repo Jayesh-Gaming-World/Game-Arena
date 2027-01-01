@@ -355,9 +355,9 @@ Configured credentials show a mask. **Edit** accepts a replacement without retri
 **Add** creates an encrypted custom setting. History shows the last 100 changes by name, actor and time.
 Coordinate changes to webhook and CI credentials with their senders.
 
-- Set `DEV_SECRETS_MAINTAINER_IDS` on the server to a JSON object such as
-  `{"maintainer@example.org":"12345"}`. Use a verified Google email in `DEV_MODE_EMAILS`
-  and the corresponding active maintainer's pinned GitHub numeric ID. Without a match the tool stays hidden.
+- Every verified Google account in `DEV_MODE_EMAILS` can view Dev Secrets and add or replace
+  editable settings when encryption is configured. Grant Developer access only to trusted users.
+  New audit records identify the signed-in Game Arena user as `developer:<user ID>`.
 - Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
   32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
   requires re-encrypting stored overrides. With no key the editor is read-only and the app uses

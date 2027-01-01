@@ -18,7 +18,7 @@ _PUBLIC = frozenset({
 # Identity, authorization, deployment, storage, and the vault's own bootstrap
 # settings remain external, even when absent from the current deployment.
 NAMES = DYNAMIC | _PUBLIC | frozenset({
-    "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV", "DEV_SECRETS_MAINTAINER_IDS",
+    "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV",
     "DEV_MODE_EMAILS", "DEV_AC_RELOAD_EMAILS", "ARENA_LOCAL_DEV",
     "BOT_COLLAB_MAINTAINER_GITHUB_ID", "CI_QUEUE_TEAM_LOGINS",
     "FEEDBACK_MCP_READERS", "FEEDBACK_MCP_WRITERS", "FEEDBACK_MCP_PUBLIC_ORIGIN",

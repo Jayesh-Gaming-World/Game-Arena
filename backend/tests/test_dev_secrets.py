@@ -8,12 +8,11 @@ from fastapi import HTTPException
 
 from app import runtime_config
 from app.db import get_connection
-from test_dev_mode import client, dev  # noqa: F401
+from test_dev_mode import DEV_EMAIL, _bearer, _identity, _sign_in, client, dev  # noqa: F401
 
 PATH = "/api/dev/secrets"
 ACCESS = "/api/dev/secrets/access"
 PUT = "/api/dev/secrets/{name}"
-LOGIN = "secrets-test-maintainer"
 VALUE = "fake-private-credential-never-return"
 SETTING = "GITHUB_TOKEN"
 
@@ -24,16 +23,11 @@ def vault(client, monkeypatch):
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("DEV_SECRETS_ENV", "local")
     monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
-    monkeypatch.setenv("DEV_SECRETS_MAINTAINER_IDS", '{"dev@example.com":"7821987"}')
     monkeypatch.setenv(SETTING, VALUE)
     with get_connection() as conn:
         conn.execute("TRUNCATE dev_secret_history,dev_secret_values")
-        conn.execute("""INSERT INTO approved_contributors
-            (github_login,github_login_lower,role,status,added_by,mcp_github_user_id)
-            VALUES (%s,%s,'owner','active','test','7821987')""", (LOGIN, LOGIN))
     yield
     with get_connection() as conn:
-        conn.execute("DELETE FROM approved_contributors WHERE github_login_lower=%s", (LOGIN,))
         conn.execute("TRUNCATE dev_secret_history,dev_secret_values")
 
 
@@ -48,20 +42,51 @@ def save(client, dev, name=SETTING, value=VALUE, version=0):
     return client.put(PUT.format(name=name), headers=dev, json={"value": value, "version": version})
 
 
-def test_access_requires_verified_developer_and_current_maintainer(client, dev, monkeypatch):
-    assert client.get(PATH).status_code == 401
-    assert save(client, {}).status_code == 401
-    assert client.get(ACCESS, headers=dev).json() == {"allowed": True}
-    for invalid in ["", "{}", "bad", '{"dev@example.com":"123"}', '{"dev@example.com":7821987}']:
-        monkeypatch.setenv("DEV_SECRETS_MAINTAINER_IDS", invalid)
-        assert client.get(ACCESS, headers=dev).json() == {"allowed": False}
-        assert client.get(PATH, headers=dev).status_code == 403
-        assert save(client, dev).status_code == 403
-    monkeypatch.setenv("DEV_SECRETS_MAINTAINER_IDS", '{"dev@example.com":"7821987"}')
+def actor(email):
     with get_connection() as conn:
-        conn.execute("UPDATE approved_contributors SET role='contributor' WHERE github_login_lower=%s", (LOGIN,))
-    assert save(client, dev).status_code == 403
-    assert client.get(PATH, headers=dev).status_code == 403
+        identity = conn.execute(
+            "SELECT user_id FROM user_identities WHERE provider='google' AND lower(email)=%s", (email,)
+        ).fetchone()
+    return f"developer:{identity['user_id']}"
+
+
+def assert_denied(client, headers, status):
+    assert client.get(ACCESS, headers=headers).status_code == status
+    assert client.get(PATH, headers=headers).status_code == status
+    assert save(client, headers).status_code == status
+
+
+def test_anonymous_access_denied(client):
+    assert_denied(client, {}, 401)
+
+
+@pytest.mark.parametrize("provider, email, verified", [
+    ("google", "player@example.com", True),
+    ("google", DEV_EMAIL, False),
+    ("facebook", DEV_EMAIL, True),
+])
+def test_access_requires_verified_allowlisted_google_email(client, monkeypatch, provider, email, verified):
+    headers = _bearer(_sign_in(client, monkeypatch, provider=provider, email=email, verified=verified))
+    assert_denied(client, headers, 403)
+
+
+def test_allowlisted_developers_can_share_edits_and_revocation_is_immediate(client, dev, monkeypatch):
+    other_email = "someone@else.test"
+    identity = dict(_identity(other_email, True), display_name="Second Tester")
+    other = _bearer(_sign_in(client, monkeypatch, identity=identity))
+    for headers in (dev, other):
+        assert client.get(ACCESS, headers=headers).json() == {"allowed": True}
+        assert client.get(PATH, headers=headers).status_code == 200
+    assert save(client, other, "NEW_PROVIDER_KEY").status_code == 200
+    assert save(client, dev, "NEW_PROVIDER_KEY", version=1).status_code == 200
+    monkeypatch.setenv("DEV_MODE_EMAILS", other_email)
+    assert_denied(client, dev, 403)
+    assert save(client, other, "NEW_PROVIDER_KEY", version=2).status_code == 200
+    response = client.get(PATH, headers=other)
+    assert entries(response)["NEW_PROVIDER_KEY"]["version"] == 3
+    assert [h["actor"] for h in response.json()["history"]] == [
+        actor(other_email), actor(DEV_EMAIL), actor(other_email)
+    ]
 
 
 def test_existing_variables_masking_versions_and_audit(client, dev, monkeypatch):
@@ -86,14 +111,15 @@ def test_existing_variables_masking_versions_and_audit(client, dev, monkeypatch)
     assert rows["NEW_PROVIDER_KEY"]["source"] == "override"
     history = response.json()["history"]
     assert [h["action"] for h in history] == ["add", "edit", "edit"]
-    assert all(h["actor"] == LOGIN and h["at"] for h in history)
+    expected_actor = actor(DEV_EMAIL)
+    assert all(h["actor"] == expected_actor and h["at"] for h in history)
     with get_connection() as conn:
         records = conn.execute("SELECT sealed FROM dev_secret_values").fetchall()
         assert len(records) == 2 and all(VALUE.encode() not in r["sealed"] for r in records)
 
 
 def test_rejection_never_echoes_input(client, dev, caplog):
-    for name in ("PATH", "DATABASE_URL", "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_MAINTAINER_IDS",
+    for name in ("PATH", "DATABASE_URL", "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV",
                  "CRON_SECRET", "DEV_MODE_EMAILS", "VERCEL_ENV", "GOOGLE_CLIENT_ID"):
         assert save(client, dev, name).status_code == 422
     for payload in ({"version": 1}, {"value": VALUE, "version": True},

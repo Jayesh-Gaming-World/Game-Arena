@@ -1,7 +1,6 @@
-"""Maintainer-managed runtime configuration. Never serialize a credential."""
+"""Developer-managed runtime configuration. Never serialize a credential."""
 import base64
 import hashlib
-import json
 import os
 import re
 import secrets
@@ -72,36 +71,6 @@ def _key():
     return raw if len(raw) == 32 else None
 
 
-def _maintainer(conn, developer):
-    """Require a verified Developer email and its active, pinned maintainer ID."""
-    try:
-        mapping = json.loads(os.getenv("DEV_SECRETS_MAINTAINER_IDS", "{}"))
-    except ValueError:
-        return None
-    if not isinstance(mapping, dict) or not mapping or developer["provider"] != "google":
-        return None
-    emails = conn.execute("""
-        SELECT lower(trim(email)) AS email FROM user_identities
-        WHERE user_id=%s AND provider='google' AND email_verified IS TRUE FOR SHARE
-    """, (developer["id"],)).fetchall()
-    ids = [mapping[r["email"]] for r in emails
-           if r["email"] in auth.developer_emails() and r["email"] in mapping]
-    if len(ids) != 1 or not isinstance(ids[0], str) or not re.fullmatch("[1-9][0-9]{0,19}", ids[0]):
-        return None
-    owners = conn.execute("""
-        SELECT github_login_lower FROM approved_contributors
-        WHERE mcp_github_user_id=%s AND role='owner' AND status='active' FOR SHARE
-    """, (ids[0],)).fetchall()
-    return owners[0]["github_login_lower"] if len(owners) == 1 else None
-
-
-def _authorize(conn, authorization):
-    actor = _maintainer(conn, auth.require_developer(authorization))
-    if not actor:
-        raise HTTPException(403, "Active maintainer access required.")
-    return actor
-
-
 def _aad(env, name, version):
     return f"game-arena:v1:{env}:{name}:{version}".encode()
 
@@ -129,15 +98,14 @@ def read_override(name):
 
 @router.get("/access")
 def access(authorization: str | None = Header(default=None)):
-    developer = auth.require_developer(authorization)
-    with get_connection() as conn:
-        return {"allowed": bool(_maintainer(conn, developer))}
+    auth.require_developer(authorization)
+    return {"allowed": True}
 
 
 @router.get("")
 def inventory(authorization: str | None = Header(default=None)):
+    auth.require_developer(authorization)
     with get_connection() as conn:
-        _authorize(conn, authorization)
         env, key = _environment(), _key()
         rows = conn.execute("""
             SELECT name,version,key_id FROM dev_secret_values WHERE environment=%s
@@ -168,8 +136,9 @@ class Edit(BaseModel):
 
 @router.put("/{name}")
 def save(name: Annotated[str, Path(pattern=NAME)], edit: Edit, authorization: str | None = Header(default=None)):
+    developer = auth.require_developer(authorization)
+    actor = f"developer:{developer['id']}"
     with get_connection() as conn:
-        actor = _authorize(conn, authorization)
         env, key = _environment(), _key()
         if not key:
             raise HTTPException(503, "Configure the external encryption key before editing.")
