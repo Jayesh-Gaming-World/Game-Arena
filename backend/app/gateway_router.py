@@ -118,6 +118,17 @@ class Router:
         self.agents.local.install(app, origin, browser_request, read_body)
         self.agents.install(app, browser_request, read_body, model_list)
 
+        @app.post("/local/ollama/test")
+        async def test_ollama(request: Request):
+            browser_request(request)
+            try:
+                data = json.loads(await read_body(request))
+                if not isinstance(data, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise HTTPException(422, "Invalid Ollama settings.") from None
+            return await self.providers.test_ollama(data)
+
         @app.post("/local/agents/providers")
         async def online(request: Request):
             browser_request(request)

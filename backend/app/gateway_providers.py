@@ -7,6 +7,7 @@ import asyncio
 import time
 import fcntl
 import json
+from ipaddress import ip_address, ip_network
 import os
 from pathlib import Path
 import tempfile
@@ -24,11 +25,37 @@ _ENDPOINTS = {
     "gemini": ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     "grok": ("Grok", "https://api.grok.com/v1"),
     "custom": ("Custom API", None),
+    "ollama": ("Ollama", None),
 }
+
+
+_LOCAL_NETWORKS = tuple(map(ip_network, (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7",
+)))
+
+
+def _ollama(data):
+    ip, port = data.get("ip"), data.get("port")
+    try:
+        if not isinstance(ip, str) or "%" in ip:
+            raise ValueError
+        address = ip_address(ip)
+        if not any(address in network for network in _LOCAL_NETWORKS):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, "Use a loopback or private network IP address for Ollama.") from None
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise HTTPException(422, "Enter an Ollama port from 1 to 65535.")
+    host = f"[{address}]" if address.version == 6 else str(address)
+    # Derive the URL on every load. No caller-supplied path, credentials or pinned model.
+    return dict(id="ollama", name="Ollama", ip=str(address), port=port,
+                base_url=f"http://{host}:{port}/v1", model="", api_key="")
 
 
 def _profile(data: dict, previous: dict) -> dict:
     provider = data.get("id")
+    if provider == "ollama":
+        return _ollama(data)
     model = data.get("model")
     key = data.get("api_key") or ""
     if not isinstance(provider, str) or provider not in _ENDPOINTS:
@@ -94,7 +121,7 @@ class Providers:
         self.catalog = {}
         self._check_lock = asyncio.Lock()
 
-    async def _check(self, profile):
+    async def _check(self, profile, *, testing=False):
         # A successful authenticated model listing, never a paid chat, sets online state.
         provider = profile["id"]
         headers = {}
@@ -111,9 +138,11 @@ class Providers:
                     async for chunk in response.aiter_bytes():
                         raw.extend(chunk)
                         if len(raw) > 2_000_000:
-                            return []
+                            raise ValueError
                     data = json.loads(raw)
-            entries = data.get("data", []) if isinstance(data, dict) else []
+            if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+                raise ValueError
+            entries = data["data"]
             ids = [e.get("id") for e in entries if isinstance(e, dict)]
             models = [m for m in ids if isinstance(m, str) and m.isprintable()
                       and 1 <= len(m) <= 255 - len(provider)]
@@ -121,7 +150,22 @@ class Providers:
                 models.insert(0, profile["model"])
             return list(dict.fromkeys(models))[:500]
         except (ValueError, RecursionError, TypeError, TimeoutError, httpx.HTTPError):
+            if testing:
+                raise HTTPException(502, "Cannot list Ollama models. Check the IP, port and Ollama service.") from None
             return []
+
+    async def test_ollama(self, data):
+        profile = _ollama(data)
+        async with self._check_lock:
+            try:
+                models = await self._check(profile, testing=True)
+            except HTTPException:
+                if self._read().get("ollama") == profile:
+                    self.catalog.pop("ollama", None)
+                raise
+            if self._read().get("ollama") == profile:
+                self.catalog["ollama"] = (profile, time.monotonic() + 60, models)
+            return {"models": models}
 
     def known(self, profile):
         cached = self.catalog.get(profile["id"])
@@ -146,7 +190,8 @@ class Providers:
         result = {}
         for p in self._read().values():
             for model in [p["model"], *(self.known(p) or [])]:
-                result[p["id"] + "/" + model] = p["id"]
+                if model:
+                    result[p["id"] + "/" + model] = p["id"]
         return result
 
     @staticmethod
@@ -191,7 +236,8 @@ class Providers:
             raise HTTPException(500, "Unable to save private API profiles. Retry shortly.") from None
 
     def public(self) -> list[dict]:
-        return [{k: row[k] for k in ("id", "name", "base_url", "model")} for row in self._read().values()]
+        return [{k: row[k] for k in ("id", "name", "base_url", "model", "ip", "port") if k in row}
+                for row in self._read().values()]
 
     def save(self, data: dict):
         if not isinstance(data, dict) or not isinstance(data.get("id"), str):
@@ -199,11 +245,14 @@ class Providers:
         with self._edit() as records:
             records[data["id"]] = _profile(data, records.get(data["id"], {}))
 
+        self.catalog.pop(data["id"], None)
+
     def delete(self, provider: str):
         with self._edit() as records:
             if not isinstance(provider, str) or provider not in records:
                 raise HTTPException(404, "API profile not found.")
             del records[provider]
+        self.catalog.pop(provider, None)
 
     async def stream(self, provider: str, body: ChatRequest,
                      on_usage: Callable[[dict], None] | None = None) -> AsyncIterator[str]:
@@ -224,7 +273,9 @@ class Providers:
                                          json=_payload(body, target), headers=headers,
                                          follow_redirects=False) as response:
                     if not response.is_success:
-                        failure = f"API request failed (HTTP {response.status_code}). Check your model and key."
+                        failure = (f"Ollama request failed (HTTP {response.status_code}). Check model and tool support."
+                                   if provider == "ollama" else
+                                   f"API request failed (HTTP {response.status_code}). Check your model and key.")
                         raise ValueError
                     async for event in _events(response):
                         if "error" in event:
