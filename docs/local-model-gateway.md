@@ -114,8 +114,26 @@ successful discovery. Enter submits and Shift+Enter inserts a newline.
 
 ### Local development agent
 
-Enable **Agent** and choose **Configure**. Verify the GitHub CLI login and
-set up a separate workspace for the actor. Use **Sign in with GitHub for
+Enable **Agent**. Choose a saved profile or **New profile**. The profile
+name is the actor name, such as `ollama-builder`. Use lowercase letters,
+digits and single hyphens, starting with a letter, up to 32 characters.
+Expand the profile under **Development agent** to verify identity, set up
+the actor workspace, select tools, choose permissions and set a per-run
+token budget. Click **Save profile**. The browser remembers the selected
+name across reloads and keeps it when switching models.
+
+Choose **Edit profile** or expand the profile in the sidebar, change the
+selections and click **Save changes**. Saving unchanged settings keeps the
+same revision. To use a different actor, create another profile. Deleting
+a profile leaves the workspace on disk and does not revoke credentials.
+Profiles live in the local router database. They contain no secrets,
+authorization results or unattended consent. Access is checked again at
+execution. Local tool choices must also be enabled under **localhost/mcp**.
+Custom MCP servers are interactive only. Each scheduled job is tied to
+the saved profile revision. Recreate schedules after changing a profile
+to confirm the new permissions and any unattended changes.
+
+Verify the GitHub CLI login and set up a separate workspace for the actor. Use **Sign in with GitHub for
 Arena writes** to request write scope, then verify and register the actor
 for the chosen model. A read-only grant cannot establish maintainer access.
 Refresh checks the connection and reloads tools without widening the grant.

@@ -33,7 +33,15 @@ const agentMode = byId("agent-mode");
 const actor = byId("actor");
 const unattended = byId("unattended");
 const permissions = new Map();
-const actors = new Map();
+const profilePicker = byId("profile-picker");
+const promptProfile = byId("prompt-profile");
+const profileEditor = byId("profile-editor");
+const profileStatus = byId("profile-status");
+const lastProfileKey = "game-arena.router.agent-profile";
+let profile = null;
+let profileDirty = false;
+let localSelection = new Set();
+let customSelection = new Set();
 
 function element(tag, text, cls) {
   const node = document.createElement(tag);
@@ -113,7 +121,9 @@ function refreshControls() {
     (toolIds(true).length ? "read-only Game Arena tools." : "no tools. Custom tools are excluded.");
   const agent = agentMode.checked;
   agentMode.disabled = byId("configure-agent").disabled = unattended.disabled = busy;
-  byId("configure-agent").hidden = !agent;
+  byId("configure-agent").hidden = promptProfile.hidden = !agent;
+  promptProfile.disabled = busy;
+  byId("configure-agent").textContent = profile ? "Edit profile" : "Create profile";
   byId("sidebar-agent").checked = agent;
   byId("agent-state").textContent = agent ? "On" : "Off";
   byId("agent-model").textContent = model.selectedOptions[0]?.text || "";
@@ -161,17 +171,8 @@ function models() {
   else refreshControls();
 }
 model.onchange = () => {
-  actor.value = actors.get(model.value) || "";
-  actor.placeholder = "e.g. " + (model.value.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,32).replace(/-$/,"") || "arena-agent");
+  unattended.checked = false;
   byId("agent-status").textContent = "";
-  for (const {check,mode} of permissions.values()) {
-    check.checked = false;
-    mode.value = "read";
-    delete mode.dataset.explicit;
-    mode.disabled = true;
-  }
-  syncLocalGroups();
-  agentMode.checked = false;
   if (messages.length) clearConversation();
   refreshControls();
 };
@@ -673,12 +674,14 @@ function renderApps() {
 }
 
 function toolIds(scheduled) {
+  if (agentMode.checked) return (profile?.tool_ids || []).filter(id => !scheduled || id === "arena");
   return router.tools.filter(t => t.enabled && (t.id === "arena"
-    ? t.authorized && (!agentMode.checked || permissions.get("arena").check.checked)
+    ? t.authorized
     : !scheduled)).map(t => t.id);
 }
 
 function renderTools() {
+  renderProfileTools();
   byId("authorize-agent").hidden = router.tools.some(t => t.id === "arena" && t.write);
   byId("servers").replaceChildren(...router.tools.map(item => {
     const arena = item.id === "arena";
@@ -758,8 +761,15 @@ function renderSchedules() {
     const timing = {minutely:"Every",hourly:"Hourly",daily:"Daily",weekly:"Every " + days[job.weekday]}[job.frequency] + " " + slot(job.frequency,job.at);
     run.append(element("b",timing + (job.enabled ? "" : " · Paused")),
       element("p",job.prompt),element("small",job.model + (job.agent ? " · Agent" : job.tool_ids.includes("arena") ? " · Game Arena" : " · No tools")));
-    if (job.agent) run.append(element("p", job.agent.actor + " · " + job.agent.budget + " tokens · " +
-      (job.agent.unattended_writes ? "Auto changes allowed" : "Read only")));
+    if (job.agent) {
+      const agent = job.agent;
+      const current = router.profiles?.find(p => p.actor === agent.actor);
+      const detail = agent.profile_revision
+        ? current?.revision === agent.profile_revision ? "Saved profile" : "Profile changed · Recreate schedule"
+        : agent.budget + " tokens";
+      run.append(element("p", agent.actor + " · " + detail + " · " +
+        (agent.unattended_writes ? "Auto changes allowed" : "Read only")));
+    }
     if (job.last_run) {
       run.append(element("p","Last run · " + new Date(job.last_run).toLocaleString(),"muted"),
         element("p",job.error || job.result,job.error ? "error" : ""));
@@ -829,7 +839,11 @@ async function loadRouter() {
   const firstLoad = !router.local_mcp;
   router = next;
   renderLocal();
-  if (firstLoad) syncLocalGroups();
+  if (firstLoad) {
+    let last;
+    try { last = localStorage.getItem(lastProfileKey); } catch { /* No browser storage. */ }
+    selectProfile(last);
+  } else refreshProfiles();
   online = online.filter(p => p.id === "web" || router.providers.some(saved => saved.id === p.id));
   renderActivity();
   models();
@@ -854,6 +868,11 @@ async function poll() {
         models();
         renderApps();
       }
+    }
+    if (JSON.stringify(next.profiles) !== JSON.stringify(router.profiles)) {
+      router.profiles = next.profiles;
+      refreshProfiles();
+      renderSchedules();
     }
     if (JSON.stringify(next.local_mcp) !== JSON.stringify(router.local_mcp)) {
       const before = router.local_mcp;
@@ -917,6 +936,7 @@ for (const [id,name] of Object.entries(toolGroups)) {
   check.onchange = mode.onchange = () => {
     unattended.checked = false;
     mode.disabled = !check.checked;
+    if (localGroups[id]) renderProfileTools();
     refreshControls();
   };
   permissions.set(id,{check,mode});
@@ -927,14 +947,14 @@ for (const [id,name] of Object.entries(toolGroups)) {
 
 function configureAgent() {
   sidebar(true);
-  byId("tools").open = byId("agent-settings").open = true;
+  byId("tools").open = byId("agent-settings").open = profileEditor.open = true;
   byId("agent-settings").scrollIntoView({block:"start"});
-  actor.focus();
+  (profile ? profilePicker : actor).focus();
 }
 
 agentMode.onchange = () => {
   refreshControls();
-  if (agentMode.checked) configureAgent();
+  if (agentMode.checked && !profile) configureAgent();
 };
 byId("sidebar-agent").onchange = event => {
   agentMode.checked = event.target.checked;
@@ -948,17 +968,20 @@ byId("back-to-prompt").onclick = () => {
 };
 actor.oninput = () => {
   unattended.checked = false;
-  actors.set(model.value,actor.value);
   byId("agent-status").textContent = "";
 };
 
-function identity() {
-  if (!model.value) throw new Error("Choose an online model.");
+function profileName() {
   const name = actor.value.trim();
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || name.includes("--") || name.endsWith("-")) {
     throw new Error("Enter an actor starting with a lowercase letter. Use lowercase letters, digits and single hyphens between words.");
   }
-  return {model:model.value,actor:name};
+  return name;
+}
+
+function identity() {
+  if (!model.value) throw new Error("Choose an online model.");
+  return {model:model.value,actor:profileName()};
 }
 
 function selectedPermissions() {
@@ -967,27 +990,159 @@ function selectedPermissions() {
   return selected;
 }
 
-function agentOptions() {
-  const {actor} = identity();
-  const permissions = selectedPermissions();
-  if (!Object.keys(permissions).length) throw new Error("Choose at least one tool group.");
-  const budget = byId("budget");
-  if (!budget.checkValidity()) throw new Error("Enter a token budget from 1,000 to 1,000,000.");
-  if (permissions.arena && !toolIds(false).includes("arena")) throw new Error("Sign in and enable Game Arena under Tools.");
-  if (permissions.arena && permissions.arena !== "read" && !router.tools.find(t => t.id === "arena")?.write) {
-    throw new Error("Sign in with GitHub for Arena writes or select Read.");
+function refreshProfiles() {
+  const list = router.profiles || [];
+  const stale = profile && !list.some(p => p.actor === profile.actor && p.revision === profile.revision);
+  for (const picker of [profilePicker,promptProfile]) {
+    picker.replaceChildren(...list.map(p => new Option(p.actor,p.actor)),new Option("＋ New profile",""));
+    picker.value = profile?.actor || "";
+  }
+  if (stale) {
+    unattended.checked = false;
+    byId("profile-save").disabled = true;
+    profileStatus.textContent = "Profile changed elsewhere. Reload to review the current settings.";
+  }
+}
+
+function selectProfile(name) {
+  profile = router.profiles?.find(p => p.actor === name) || null;
+  try {
+    if (profile) localStorage.setItem(lastProfileKey, profile.actor);
+    else localStorage.removeItem(lastProfileKey);
+  } catch { /* Selection still works without browser storage. */ }
+  refreshProfiles();
+  profileDirty = false;
+  profileStatus.textContent = "";
+  byId("agent-status").textContent = "";
+  actor.value = profile?.actor || "";
+  actor.readOnly = Boolean(profile);
+  actor.placeholder = "e.g. arena-builder";
+  byId("profile-title").textContent = profile?.actor || "New profile";
+  byId("profile-save").textContent = profile ? "Save changes" : "Save profile";
+  byId("profile-save").disabled = Boolean(profile);
+  byId("profile-delete").hidden = byId("profile-note").hidden = !profile;
+  byId("budget").value = profile?.budget ?? 20000;
+  localSelection = new Set(profile?.local_tools || []);
+  customSelection = new Set(profile?.tool_ids.filter(id => id !== "arena") || []);
+  for (const [id,{check,mode}] of permissions) {
+    check.checked = Boolean(profile?.permissions[id]);
+    mode.disabled = !check.checked;
+    mode.value = profile?.permissions[id] || "read";
+    delete mode.dataset.explicit;
+  }
+  syncLocalGroups();
+  refreshControls();
+}
+
+function changeProfile(event) {
+  const next = event.target.value;
+  if (profileDirty && !confirm("Discard unsaved profile changes?")) {
+    event.target.value = profile?.actor || "";
+    return;
+  }
+  if (messages.length) clearConversation();
+  selectProfile(next);
+  if (!profile || event.target === profilePicker) configureAgent();
+}
+profilePicker.onchange = promptProfile.onchange = changeProfile;
+profileEditor.addEventListener("input", () => {
+  profileDirty = true;
+  byId("profile-save").disabled = false;
+  unattended.checked = false;
+  profileStatus.textContent = "Unsaved changes";
+});
+
+function renderProfileTools() {
+  const panel = byId("profile-tools");
+  panel.replaceChildren();
+  function option(name, label, choices, available) {
+    const row = element("label","","row");
+    const box = element("input");
+    box.type = "checkbox";
+    box.value = name;
+    box.checked = choices.has(name);
+    box.disabled = !available && !box.checked;
+    box.onchange = () => {
+      if (box.checked) choices.add(name);
+      else choices.delete(name);
+      box.disabled = !available;
+    };
+    row.append(box, label + (available ? "" : " · Unavailable"));
+    panel.append(row);
   }
   const local = router.local_mcp;
-  const options = {actor,permissions,budget:budget.valueAsNumber,unattended_writes:schedule.checked && unattended.checked};
-  if (local) {
-    options.local_tools = local.enabled ? local.selected : [];
-    for (const id of Object.keys(localGroups)) {
-      if (permissions[id] && !local.tools.some(t => t.group === id && options.local_tools.includes(t.name))) {
-        throw new Error("Enable localhost/mcp and save a selection for " + localGroups[id] + ".");
-      }
+  for (const tool of local?.tools || []) {
+    if (!permissions.get(tool.group)?.check.checked) continue;
+    const available = local.enabled && local.selected.includes(tool.name);
+    if (available || localSelection.has(tool.name)) option(tool.name, tool.name, localSelection, available);
+  }
+  const custom = new Map(router.tools.filter(t => t.enabled && t.id !== "arena").map(t => [t.id,t.name]));
+  for (const id of new Set([...custom.keys(),...customSelection])) {
+    option(id, custom.get(id) || id, customSelection, custom.has(id));
+  }
+}
+
+function profileData() {
+  const actor = profileName();
+  const selected = selectedPermissions();
+  if (!Object.keys(selected).length) throw new Error("Choose at least one tool group.");
+  const budget = byId("budget");
+  if (!budget.checkValidity()) throw new Error("Enter a token budget from 1,000 to 1,000,000.");
+  const local = router.local_mcp;
+  const tools = (local?.tools || []).filter(t => selected[t.group] && localSelection.has(t.name));
+  for (const id of Object.keys(localGroups)) {
+    if (selected[id] && !tools.some(t => t.group === id)) {
+      throw new Error("Enable localhost/mcp and choose a tool for " + localGroups[id] + ".");
     }
   }
-  return options;
+  const tool_ids = [...customSelection];
+  if (selected.arena) tool_ids.unshift("arena");
+  return {actor,permissions:selected,budget:budget.valueAsNumber,tool_ids,
+    local_tools:tools.map(t => t.name),revision:profile?.revision || 0};
+}
+
+byId("profile-save").onclick = () => runSettings(async () => {
+  try {
+    ++version;
+    const data = profileData();
+    const saved = await readJson(await post("/local/agent/profiles",data));
+    router.profiles = [...(router.profiles || []).filter(p => p.actor !== saved.actor),saved];
+    const identityStatus = byId("agent-status").textContent;
+    selectProfile(saved.actor);
+    byId("agent-status").textContent = identityStatus;
+    profileStatus.textContent = "Profile saved";
+    renderSchedules();
+  } catch (error) {
+    profileStatus.textContent = error.message;
+  }
+});
+byId("profile-delete").onclick = () => runSettings(async () => {
+  if (!profile || !confirm("Delete profile " + profile.actor + "? Its workspace stays on disk. Its scheduled runs will stop.")) return;
+  ++version;
+  await readJson(await post("/local/agent/profiles",{actor:profile.actor,revision:profile.revision,delete:true}));
+  router.profiles = router.profiles.filter(p => p.actor !== profile.actor);
+  selectProfile("");
+  profileStatus.textContent = "Profile deleted";
+  renderSchedules();
+});
+
+function agentOptions() {
+  if (!profile || profileDirty) throw new Error("Save your profile before running it.");
+  if (!router.profiles.some(p => p.actor === profile.actor && p.revision === profile.revision)) {
+    throw new Error("Profile changed elsewhere. Reload and select the latest profile.");
+  }
+  const local = router.local_mcp;
+  if (profile.local_tools.some(id => !local?.enabled || !local.selected.includes(id))) {
+    throw new Error("A selected local tool is unavailable. Check localhost/mcp or edit the profile.");
+  }
+  for (const id of toolIds(schedule.checked)) {
+    const tool = router.tools.find(t => t.id === id);
+    if (!tool?.enabled || (id === "arena" && !tool.authorized)) throw new Error("Enable and connect the selected MCP servers first.");
+    if (id === "arena" && profile.permissions.arena !== "read" && !tool.write) {
+      throw new Error("Sign in with GitHub for Arena writes or select Read.");
+    }
+  }
+  return {actor:profile.actor,profile_revision:profile.revision,unattended_writes:schedule.checked && unattended.checked};
 }
 
 function checkAgent(options) {
@@ -1069,8 +1224,9 @@ const localSaved = byId("local-saved");
 // Choosing tools does not turn agent mode on or opt into unattended execution.
 function syncLocalGroups(changed) {
   const local = router.local_mcp;
-  if (!local) return;
   unattended.checked = false;
+  if (profile || !local) return renderProfileTools();
+  localSelection = new Set(local.enabled ? local.selected : []);
   for (const id of Object.keys(localGroups)) {
     const group = local.tools.filter(t => t.group === id);
     if (changed && local.enabled === changed.enabled &&
@@ -1081,6 +1237,7 @@ function syncLocalGroups(changed) {
     mode.disabled = !check.checked;
     if (!mode.dataset.explicit) mode.value = active.some(t => t.mutating) ? "ask" : "read";
   }
+  renderProfileTools();
 }
 
 function hideLocalKey() {

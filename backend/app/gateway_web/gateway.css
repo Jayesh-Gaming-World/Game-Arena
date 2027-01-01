@@ -179,3 +179,18 @@ details[open] > summary:after { transform: rotate(90deg); }
   padding: .65rem 1rem; max-height: 40dvh; overflow: auto; overflow-wrap: anywhere; }
 #local-requests pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--bg); padding: .6rem; }
 #local-requests button { background: var(--bg); }
+
+#profile-picker { display: block; width: 100%; margin-top: .25rem; }
+#agent-settings > .stack { padding-inline: .35rem; }
+#profile-editor { border: 1px solid var(--line); }
+#profile-editor > summary { font-weight: 600; }
+#profile-editor input[readonly] { color: var(--sub); background: var(--side); }
+#profile-status:empty, #profile-tools:empty { display: none; }
+#profile-tools label { margin: .4rem 0; font-size: .9rem; }
+#profile-delete { color: var(--red); }
+#prompt-profile { max-width: min(100%, 14rem); }
+.prompt-head:has(#agent-mode:checked) { flex-wrap: wrap; }
+@media (max-width: 48rem) {
+  #prompt-profile { flex: 1; }
+  .prompt-head:has(#agent-mode:checked) #model { flex-basis: 100%; }
+}

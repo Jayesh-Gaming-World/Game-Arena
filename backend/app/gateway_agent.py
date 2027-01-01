@@ -6,15 +6,16 @@ import json
 from pathlib import Path
 import secrets
 import time
+from typing import Literal
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 
 from app.gateway_agent_arena import ArenaAgent
 from app.gateway_auth import GatewayAuthError
 from app.gateway_inference import GatewayInferenceError, Message, StreamOptions, _DONE, _sse
-from app.gateway_local_mcp import GROUPS, LocalMCP
-from app.gateway_store import AgentConfig
+from app.gateway_local_mcp import GROUPS, TOOLS, LocalMCP
+from app.gateway_store import AgentConfig, AgentProfile, ProfileRun
 from app.gateway_workspace import Workspace
 
 # Publishing and PR state transitions always need a person present.
@@ -28,6 +29,13 @@ class IdentityRequest(BaseModel):
     actor: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=32)
     register_agent: StrictBool = Field(False, alias="register")
     setup: StrictBool = False
+
+
+class DeleteProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=32)
+    revision: StrictInt = Field(gt=0, le=2**53 - 1)
+    delete: Literal[True]
 
 
 class Decision(BaseModel):
@@ -66,6 +74,32 @@ class AgentRuntime:
     def arena(self, workspace, actor, identity):
         return ArenaAgent(self.tools, actor, identity, live_pr=workspace.live_pr, pr_action=workspace.pr_action)
 
+    def validate_tools(self, profile, scheduled=False):
+        local = set(profile.local_tools)
+        selected = set(profile.tool_ids)
+        if (len(local) != len(profile.local_tools) or len(selected) != len(profile.tool_ids)
+                or ("arena" in selected) != ("arena" in profile.permissions)):
+            raise HTTPException(422, "Check the profile’s selected tools.")
+        if not local <= self.local.allowed():
+            raise HTTPException(422, "Enable the selected functions under localhost/mcp first.")
+        if {TOOLS[name][0] for name in local} != GROUPS.intersection(profile.permissions):
+            raise HTTPException(422, "Match local permissions to the functions selected for this profile.")
+        if not scheduled and any(not self.tools.rows.get(key, {}).get("enabled")
+                                 for key in selected - {"arena"}):
+            raise HTTPException(422, "A selected MCP server is unavailable. Update the profile.")
+
+    def resolve(self, config, ids, scheduled=False):
+        if not isinstance(config, dict) or "profile_revision" not in config:
+            return parse(AgentConfig, config)
+        ref = parse(ProfileRun, config)
+        profile = self.store.profile(ref.actor, ref.profile_revision)
+        self.validate_tools(profile, scheduled)
+        expected = [k for k in profile.tool_ids if not scheduled or k == "arena"]
+        if sorted(expected) != sorted(ids) or (ref.unattended_writes and not scheduled):
+            raise HTTPException(422, "Use the saved profile tools and confirm unattended changes per schedule.")
+        return AgentConfig(**profile.model_dump(exclude={"revision", "tool_ids"}),
+                           unattended_writes=ref.unattended_writes)
+
     def install(self, app, browser_request, read_body, model_list):
         async def read(request, schema):
             browser_request(request)
@@ -73,6 +107,20 @@ class AgentRuntime:
                 return parse(schema, json.loads(await read_body(request)))
             except (ValueError, RecursionError):
                 raise HTTPException(422, "Invalid agent request.") from None
+
+        @app.post("/local/agent/profiles")
+        async def profiles(request: Request):
+            browser_request(request)
+            try:
+                data = json.loads(await read_body(request))
+            except (ValueError, RecursionError):
+                raise HTTPException(422, "Invalid profile.") from None
+            if isinstance(data, dict) and data.get("delete") is True:
+                ref = parse(DeleteProfile, data)
+                return self.store.edit_profile(ref.actor, ref.revision)
+            profile = parse(AgentProfile, data)
+            self.validate_tools(profile)
+            return self.store.edit_profile(profile.actor, profile.revision, profile)
 
         @app.post("/local/agent/decision")
         async def decision(request: Request):
@@ -114,7 +162,7 @@ class AgentRuntime:
                     "arena": info, "claim": current.claim if current else None}
 
     async def stream(self, body, ids, prepare, config, scheduled=False):
-        cfg = parse(AgentConfig, config)
+        cfg = self.resolve(config, ids, scheduled)
         if body.tools or any(m.role not in {"user", "assistant"} or m.tool_calls for m in body.messages):
             raise HTTPException(422, "Use plain chat messages with agent mode.")
         if "arena" in cfg.permissions and "arena" not in ids:
@@ -125,7 +173,8 @@ class AgentRuntime:
         async def run():
             try:
                 with self.exclusive(cfg.actor):
-                    turn = AgentTurn(self, body, cfg, scheduled)
+                    revision = config.get("profile_revision") if isinstance(config, dict) else None
+                    turn = AgentTurn(self, body, cfg, scheduled, revision)
                     try:
                         async with aclosing(turn.execute(ids, prepare)) as stream:
                             async for frame in stream:
@@ -143,7 +192,8 @@ class AgentRuntime:
 
 
 class AgentTurn:
-    def __init__(self, runtime, body, config, scheduled):
+    def __init__(self, runtime, body, config, scheduled, revision=None):
+        self.revision = revision
         self.runtime, self.cfg, self.scheduled = runtime, config, scheduled
         self.workspace = runtime.workspace(config.actor)
         self.body = body.model_copy(deep=True)
@@ -178,7 +228,12 @@ class AgentTurn:
         self.bindings[name] = (group, mutating, ask, invoke)
         self.body.tools.append(tool)
 
+    def check_profile(self):
+        if self.revision:
+            self.runtime.store.profile(self.cfg.actor, self.revision)
+
     async def setup(self, ids):
+        self.check_profile()
         permissions = self.cfg.permissions
         identity = await self.workspace.identity()
         arena = {}
@@ -264,10 +319,12 @@ class AgentTurn:
                     raise HTTPException(403, "Tool request declined.")
             finally:
                 self.runtime.pending.pop(key, None)
+        self.check_profile()
         number = await self.guard(name, args) if mutating else None
         yield self.activity(name, "running", group)
         start = time.monotonic()
         try:
+            self.check_profile()
             if group in GROUPS and name not in self.runtime.local.allowed():
                 raise HTTPException(403, "Local tool was disabled.")
             output = await invoke(name, args)
@@ -283,6 +340,7 @@ class AgentTurn:
         yield self.activity("run", "starting", "Scheduled" if self.scheduled else "Interactive")
         await self.setup(ids)
         for _ in range(24):
+            self.check_profile()
             calls, text, cost, finished = {}, [], None, False
             async with aclosing(await prepare(self.body)) as stream:
                 async for frame in stream:

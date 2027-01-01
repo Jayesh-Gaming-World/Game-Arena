@@ -146,7 +146,7 @@ class Router:
             browser_request(request)
             return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
                         schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent(),
-                        local_mcp=self.agents.local.snapshot())
+                        local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles())
 
         @app.post("/local/{kind}")
         async def configure(kind: str, request: Request):
@@ -186,4 +186,9 @@ class Router:
                 model = data.get("model")
                 if not isinstance(model, str) or model not in await model_list([model]):
                     raise HTTPException(422, "Choose an available model.")
+            if isinstance(data.get("agent"), dict) and "profile_revision" in data["agent"]:
+                ids = data.get("tool_ids", [])
+                if not isinstance(ids, list) or any(i != "arena" for i in ids):
+                    raise HTTPException(422, "Invalid schedule tools.")
+                self.agents.resolve(data["agent"], ids, scheduled=True)
             return self.store.schedule(data)
