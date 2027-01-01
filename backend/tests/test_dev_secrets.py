@@ -1,5 +1,6 @@
 """Exercise the real FastAPI and PostgreSQL boundaries with disposable credentials."""
 import base64
+import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -15,6 +16,9 @@ ACCESS = "/api/dev/secrets/access"
 PUT = "/api/dev/secrets/{name}"
 VALUE = "fake-private-credential-never-return"
 SETTING = "GITHUB_TOKEN"
+ROTATE = PATH + "/rotate"
+PRIMARY = "DEV_SECRETS_MASTER_KEY"
+NEXT = "DEV_SECRETS_NEXT_KEY"
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +26,7 @@ def vault(client, monkeypatch):
     # Wait for background startup before setting up the pre-import environment.
     assert client.get(ACCESS).status_code == 401
     monkeypatch.delenv("DEV_MASTER_EMAILS", raising=False)
+    monkeypatch.delenv(NEXT, raising=False)
     monkeypatch.delenv("VERCEL_ENV", raising=False)
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("DEV_SECRETS_ENV", "local")
@@ -292,3 +297,123 @@ def test_no_implicit_master_or_stale_privileges(client, dev, monkeypatch):
     assert save(client, dev, "DEV_MODE_EMAILS", DEV_EMAIL).status_code == 200
     monkeypatch.delenv("DEV_MASTER_EMAILS")
     assert save(client, dev, "DEV_MODE_EMAILS", "", 1).status_code == 403
+
+
+def rotation_rows(env="local"):
+    with get_connection() as conn:
+        return {r["name"]: r for r in conn.execute(
+            "SELECT name, version, sealed, key_id FROM dev_secret_values WHERE environment=%s", (env,)
+        ).fetchall()}
+
+
+def stage_key(monkeypatch):
+    staged = base64.b64encode(os.urandom(32)).decode()
+    monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
+    monkeypatch.setenv(NEXT, staged)
+    return staged
+
+
+def test_rotation_requires_live_external_master_and_distinct_keys(client, dev, monkeypatch):
+    assert save(client, dev).status_code == 200
+    assert "rotation" not in client.get(PATH, headers=dev).json()
+    monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
+    assert client.get(PATH, headers=dev).json()["rotation"]["status"] == "needs_key"
+    for invalid in (os.environ[PRIMARY], "invalid"):
+        monkeypatch.setenv(NEXT, invalid)
+        assert not client.get(PATH, headers=dev).json()["rotation"]["token"]
+    staged = stage_key(monkeypatch)
+    response = client.get(PATH, headers=dev)
+    assert staged not in response.text and os.environ[PRIMARY] not in response.text
+    assert not entries(response)[NEXT]["editable"]
+    assert save(client, dev, NEXT).status_code == 422
+    payload = {"token": response.json()["rotation"]["token"]}
+    assert payload["token"]
+    monkeypatch.delenv("DEV_MASTER_EMAILS")
+    assert client.post(ROTATE, headers=dev, json=payload).status_code == 403
+    client.cookies.clear()
+    assert client.post(ROTATE, json=payload).status_code == 401
+    stage_key(monkeypatch)
+    assert client.post(ROTATE, headers=dev, json=payload).status_code == 409
+
+
+def test_rotation_is_atomic_and_survives_promotion(client, dev, monkeypatch):
+    from app.dev_secrets import init_dev_secrets
+
+    monkeypatch.setenv("DEV_SECRETS_ENV", "preview")
+    assert save(client, dev).status_code == 200
+    preview = rotation_rows("preview")
+    monkeypatch.setenv("DEV_SECRETS_ENV", "local")
+    assert save(client, dev, value=VALUE+"-saved").status_code == 200
+    assert save(client, dev, "CUSTOM_PROVIDER").status_code == 200
+    before = rotation_rows()
+    staged = stage_key(monkeypatch)
+    rotation = client.get(PATH, headers=dev).json()["rotation"]
+    assert rotation["status"] == "ready"
+    payload = {"token": rotation["token"]}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(ROTATE, headers=dev, json=payload), range(2)))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert next(r for r in results if r.status_code == 200).json()["count"] == 2
+    after = rotation_rows()
+    assert after.keys() == before.keys() and rotation_rows("preview") == preview
+    expected = hashlib.sha256(base64.b64decode(staged)).digest()
+    for name, row in after.items():
+        assert row["key_id"] == expected
+        assert row["sealed"] != before[name]["sealed"]
+        assert row["version"] == before[name]["version"]
+    status = client.get(PATH, headers=dev)
+    assert status.json()["rotation"]["status"] == "complete"
+    assert staged not in status.text and os.environ[PRIMARY] not in status.text
+    history = [item for item in status.json()["history"] if item["action"] == "rotate"]
+    assert len(history) == 1 and history[0]["name"] == PRIMARY and history[0]["actor"] == actor(DEV_EMAIL)
+    assert runtime_config.getenv(SETTING) == VALUE+"-saved"
+    assert save(client, dev, "CUSTOM_PROVIDER", VALUE+"-updated", 1).status_code == 200
+    monkeypatch.setenv("FACEBOOK_APP_SECRET", VALUE)
+    init_dev_secrets()
+    monkeypatch.delenv("FACEBOOK_APP_SECRET")
+    records = rotation_rows()
+    assert NEXT not in records and PRIMARY not in records
+    assert all(row["key_id"] == expected for row in records.values())
+    monkeypatch.setenv(PRIMARY, staged)
+    monkeypatch.delenv(NEXT)
+    assert runtime_config.getenv(SETTING) == VALUE+"-saved"
+    assert runtime_config.getenv("CUSTOM_PROVIDER") == VALUE+"-updated"
+    assert runtime_config.getenv("FACEBOOK_APP_SECRET") == VALUE
+
+
+def test_corrupt_record_rolls_back_rotation(client, dev, monkeypatch):
+    assert save(client, dev).status_code == 200
+    assert save(client, dev, "Z_LAST").status_code == 200
+    stage_key(monkeypatch)
+    with get_connection() as conn:
+        conn.execute("UPDATE dev_secret_values SET sealed=%s WHERE name='Z_LAST'", (os.urandom(40),))
+    payload = {"token": client.get(PATH, headers=dev).json()["rotation"]["token"]}
+    before = rotation_rows()
+    assert client.post(ROTATE, headers=dev, json=payload).status_code == 409
+    assert rotation_rows() == before
+    assert runtime_config.getenv(SETTING) == VALUE
+    assert not any(item["action"] == "rotate" for item in client.get(PATH, headers=dev).json()["history"])
+
+
+def test_rotation_verifies_each_new_ciphertext_before_commit(client, dev, monkeypatch):
+    from app import dev_secrets
+
+    assert save(client, dev).status_code == 200
+    assert save(client, dev, "ANOTHER_KEY").status_code == 200
+    stage_key(monkeypatch)
+    before = rotation_rows()
+    payload = {"token": client.get(PATH, headers=dev).json()["rotation"]["token"]}
+    seal = dev_secrets._seal
+    calls = []
+
+    def damaged_second_write(key, data, aad):
+        calls.append(aad)
+        result = seal(key, data, aad)
+        return result if len(calls) == 1 else result[:-1]
+
+    monkeypatch.setattr(dev_secrets, "_seal", damaged_second_write)
+    response = client.post(ROTATE, headers=dev, json=payload)
+    assert response.status_code == 409 and len(calls) == 2
+    assert rotation_rows() == before
+    assert runtime_config.getenv(SETTING) == VALUE

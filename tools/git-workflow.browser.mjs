@@ -292,6 +292,7 @@ async function exercise(browser, mobile) {
   let secretAccess = true;
   let secretConflict = true;
   const secretWrites = [];
+  let rotationRequests = 0;
   const inventory = { environment: "local", writable: true, entries: [
     { name: "DEV_MASTER_EMAILS", sensitive: true, configured: true, editable: false, source: "environment", value: null, version: 0 },
     { name: "DEV_MODE_EMAILS", sensitive: true, configured: true, editable: false, source: "imported", value: null, version: 1 },
@@ -321,6 +322,14 @@ async function exercise(browser, mobile) {
       if (path.endsWith("/access")) return route.fulfill({ json: { allowed: secretAccess } });
       assert.ok(secretAccess);
       if (request.method() === "GET") return route.fulfill({ json: inventory });
+      if (path === "/api/dev/secrets/rotate") {
+        assert.equal(request.method(), "POST");
+        assert.deepEqual(request.postDataJSON(), { token: "rotation-proof" });
+        rotationRequests++;
+        inventory.rotation = { status: "complete", token: null };
+        inventory.history.unshift({ name: "DEV_SECRETS_MASTER_KEY", action: "rotate", actor: "developer:42", at: time(0) });
+        return route.fulfill({ json: { count: 4 } });
+      }
       assert.equal(request.method(), "PUT");
       const name = path.split("/").at(-1);
       const { version, value } = request.postDataJSON();
@@ -521,6 +530,9 @@ async function exercise(browser, mobile) {
     const save = secrets.getByRole("button", { name: "Save variable" });
     const value = secrets.locator('input[type="password"]');
     await secrets.getByText("Environment · 8000").waitFor();
+    const rotateKey = secrets.getByRole("button", { name: "Rotate Master Key" });
+    const confirmRotation = secrets.getByRole("button", { name: "Confirm rotation" });
+    assert.equal(await rotateKey.count(), 0);
     await secrets.locator("li").filter({hasText: "DATABASE_URL"}).getByText("View only").waitFor();
     for (const name of ["DEV_MASTER_EMAILS", "DEV_MODE_EMAILS", "DATABASE_URL", "GITHUB_TOKEN"]) {
       const row = secrets.locator("li").filter({hasText: name});
@@ -596,6 +608,28 @@ async function exercise(browser, mobile) {
     await press(secrets.getByRole("button", { name: "Confirm removal" }));
     await secrets.getByText("Override · Empty list").waitFor();
     assert.deepEqual(secretWrites.at(-1), { name: "DEV_MODE_EMAILS", version: 2 });
+    inventory.rotation = { status: "needs_key", token: null };
+    await press(secrets.getByRole("button", { name: "Refresh" }));
+    await press(rotateKey);
+    await secrets.getByText(/set DEV_SECRETS_NEXT_KEY/).waitFor();
+    assert.equal(await confirmRotation.count(), 0);
+    inventory.rotation = { status: "ready", token: "rotation-proof" };
+    await press(secrets.getByRole("button", { name: "Back", exact: true }));
+    await press(rotateKey);
+    await confirmRotation.waitFor();
+    assert.equal(await secrets.locator("input").count(), 0);
+    assert.ok(!(await secrets.innerText()).includes("rotation-proof"));
+    await assertLayout(page, secrets, label + " master key rotation");
+    await press(secrets.getByRole("button", { name: "Cancel" }));
+    await press(rotateKey);
+    assert.equal(rotationRequests, 0);
+    await press(confirmRotation);
+    await secrets.getByText(/Master key rotated/).waitFor();
+    await secrets.getByText("Rotated · developer:42").waitFor();
+    await press(rotateKey);
+    await secrets.getByText(/remove DEV_SECRETS_NEXT_KEY/).waitFor();
+    assert.equal(await confirmRotation.count(), 0);
+    assert.equal(rotationRequests, 1);
     secretAccess = false;
     const deniedAccess = page.waitForResponse(r => r.url().endsWith("/api/dev/secrets/access"));
     await press(secrets.getByRole("button", {name:"Back to Developer tools"}));
