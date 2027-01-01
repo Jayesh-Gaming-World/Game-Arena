@@ -10,15 +10,18 @@ from app import distributed_review, lesson_catalog, runtime_config as config, wo
 
 
 def test_catalog_masking_and_reserved_names(monkeypatch):
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
     assert config.DYNAMIC <= config.NAMES
-    assert all(config.is_sensitive(name) and config.is_editable(name) for name in config.DYNAMIC)
+    assert all(config.is_editable(name) for name in config.DYNAMIC)
+    assert config.is_sensitive("CRON_SECRET") and config.is_sensitive("FEEDBACK_MCP_WRITERS")
     assert not config.is_sensitive("GOOGLE_CLIENT_ID")
     for name in ("CUSTOM_LABEL", "API_KEY", "A" * 96):
         assert config.is_sensitive(name) and config.is_editable(name)
     for name in ("", "a", "A" * 97, "PATH", "PYTHONPATH", "LD_PRELOAD", "DATABASE_URL",
-                 "PGHOST", "POSTGRES_URL", "AWS_SECRET_ACCESS_KEY", "VERCEL_ENV", "CRON_SECRET",
+                 "PGHOST", "POSTGRES_URL", "AWS_SECRET_ACCESS_KEY", "VERCEL_ENV",
                  "DEV_SECRETS_MASTER_KEY", "DEV_MODE_EMAILS",
-                 "FEEDBACK_MCP_WRITERS", "GOOGLE_CLIENT_ID", "RETENTION_CLOSED_REPORT_DAYS"):
+                 "ARENA_LOCAL_DEV", "DEV_SECRETS_ENV"):
         assert not config.is_editable(name)
     monkeypatch.setattr(dev_secrets, "read_override", lambda name: pytest.fail("unexpected secret read"))
     monkeypatch.setenv("DEV_MODE_EMAILS", "external@example.org")

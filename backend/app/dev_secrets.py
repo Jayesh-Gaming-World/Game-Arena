@@ -1,10 +1,13 @@
 """Developer-managed runtime configuration. Never serialize a credential."""
+import asyncio
 import base64
+from contextvars import ContextVar
 import hashlib
 import os
 import re
 import secrets
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -52,6 +55,8 @@ def init_dev_secrets():
             )
         """)
 
+        _import_environment(conn)
+
 
 def _environment():
     # Hosted deployments must never inherit a developer's local namespace.
@@ -75,18 +80,35 @@ def _aad(env, name, version):
     return f"game-arena:v1:{env}:{name}:{version}".encode()
 
 
-def read_override(name):
-    """Runtime lookup. Credentials stay on the server and out of process environment."""
-    if not os.getenv("DEV_SECRETS_MASTER_KEY") or not config.is_editable(name):
-        return None
-    env = _environment()
-    with get_connection() as conn:
-        row = conn.execute("""
-            SELECT sealed,version FROM dev_secret_values WHERE environment=%s AND name=%s
-        """, (env, name)).fetchone()
-    if not row:
-        return None
+def _write(conn, env, key, name, data, version, actor, action):
+    nonce = secrets.token_bytes(12)
+    sealed = nonce + AESGCM(key).encrypt(nonce, data, _aad(env, name, version))
+    conn.execute("""
+        INSERT INTO dev_secret_values(environment,name,version,sealed,key_id) VALUES (%s,%s,%s,%s,%s)
+        ON CONFLICT (environment,name) DO UPDATE SET version=EXCLUDED.version,sealed=EXCLUDED.sealed
+    """, (env, name, version, sealed, hashlib.sha256(key).digest()))
+    conn.execute("""
+        INSERT INTO dev_secret_history(environment,name,version,actor,action) VALUES (%s,%s,%s,%s,%s)
+    """, (env, name, version, actor, action))
+
+
+def _import_environment(conn):
+    """Seed missing application settings only. Never replace a prior import or edit."""
     key = _key()
+    if not key:
+        return
+    env = _environment()
+    conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
+    rows = conn.execute("SELECT name,key_id FROM dev_secret_values WHERE environment=%s", (env,)).fetchall()
+    if any(row["key_id"] != hashlib.sha256(key).digest() for row in rows):
+        return  # The existing key must be restored before any write.
+    for name in sorted(config.DYNAMIC - {row["name"] for row in rows}):
+        value = os.getenv(name)
+        if value and value.strip() and config.is_editable(name):
+            _write(conn, env, key, name, value.encode(), 1, "system", "import")
+
+
+def _decrypt(row, env, name, key):
     if key:
         blob = bytes(row["sealed"])
         try:
@@ -94,6 +116,83 @@ def read_override(name):
         except (InvalidTag, ValueError):
             pass
     raise HTTPException(503, "Runtime configuration unavailable.")
+
+
+_request_rows = ContextVar("runtime_setting_rows", default=None)
+
+
+def _load_rows(env):
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT name,sealed,version FROM dev_secret_values
+            WHERE environment=%s AND name=ANY(%s)
+        """, (env, sorted(config.DYNAMIC))).fetchall()
+    return {r["name"]: r for r in rows}
+
+
+class RuntimeSettings:
+    """Read a consistent encrypted snapshot once for requests using multiple settings."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] != "http" or not os.getenv("DEV_SECRETS_MASTER_KEY")
+                or not scope["path"].startswith(("/mcp", "/oauth/", "/.well-known/", "/api/auth/",
+                                                 "/api/feedback", "/api/dev/", "/api/cron/"))):
+            return await self.app(scope, receive, send)
+        rows = await asyncio.to_thread(_load_rows, _environment())
+        token = _request_rows.set(rows)
+        try:
+            return await self.app(scope, receive, send)
+        finally:
+            _request_rows.reset(token)
+
+
+def read_override(name):
+    """Runtime lookup. Credentials stay on the server and out of process environment."""
+    if not os.getenv("DEV_SECRETS_MASTER_KEY") or not config.is_editable(name):
+        return None
+    env = _environment()
+    snapshot = _request_rows.get()
+    if snapshot is not None and name in config.DYNAMIC:
+        row = snapshot.get(name)
+        return _decrypt(row, env, name, _key()) if row else None
+    with get_connection() as conn:
+        row = conn.execute("""
+            SELECT sealed,version FROM dev_secret_values WHERE environment=%s AND name=%s
+        """, (env, name)).fetchone()
+    return _decrypt(row, env, name, _key()) if row else None
+
+
+def _validate(name, value):
+    if not value.strip() or "\x00" in value:
+        raise HTTPException(422, "Provide a nonempty setting.")
+    if name not in config.DYNAMIC:
+        return
+    if name in {"DEV_AC_RELOAD_EMAILS", "FEEDBACK_MCP_READERS", "FEEDBACK_MCP_WRITERS", "CI_QUEUE_TEAM_LOGINS"}:
+        pattern = (r"[^@,\s]+@[^@,\s]+" if name == "DEV_AC_RELOAD_EMAILS"
+                   else r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
+        if not all(re.fullmatch(pattern, item.strip()) for item in value.split(",")):
+            raise HTTPException(422, "Provide a comma-separated list of valid accounts.")
+        return
+    if not re.fullmatch(r"[!-~]+", value):
+        raise HTTPException(422, "This setting requires a single value without whitespace.")
+    if name == "RETENTION_CLOSED_REPORT_DAYS" and not re.fullmatch(r"[1-9][0-9]{0,5}", value):
+        raise HTTPException(422, "Provide a positive whole number of days.")
+    if name in {"FEEDBACK_MCP_TOKEN_SECRET", "FEEDBACK_READ_TOKEN"} and len(value) < 32:
+        raise HTTPException(422, "Use at least 32 characters.")
+    if name == "FEEDBACK_MCP_PUBLIC_ORIGIN":
+        try:
+            url = urlsplit(value)
+            valid = (url.hostname and url.username is None and url.port != 0 and url.path in ("", "/")
+                     and not url.query and not url.fragment and chr(92) not in value
+                     and (url.scheme == "https" or
+                          (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"})))
+        except ValueError:
+            valid = False
+        if not valid:
+            raise HTTPException(422, "Provide an HTTPS origin or a loopback HTTP origin.")
 
 
 @router.get("/access")
@@ -108,23 +207,30 @@ def inventory(authorization: str | None = Header(default=None)):
     with get_connection() as conn:
         env, key = _environment(), _key()
         rows = conn.execute("""
-            SELECT name,version,key_id FROM dev_secret_values WHERE environment=%s
+            SELECT v.name,v.version,v.key_id,v.sealed,h.action FROM dev_secret_values v
+            LEFT JOIN dev_secret_history h USING (environment,name,version)
+            WHERE v.environment=%s
         """, (env,)).fetchall()
         history = conn.execute("""
             SELECT name,action,actor,at FROM dev_secret_history
             WHERE environment=%s ORDER BY at DESC LIMIT 100
         """, (env,)).fetchall()
-    versions = {row["name"]: row["version"] for row in rows}
+    stored = {r["name"]: r for r in rows if config.is_editable(r["name"])}
     writable = bool(key and all(row["key_id"] == hashlib.sha256(key).digest() for row in rows))
     entries = []
-    for name in sorted(config.NAMES | versions.keys()):
+    for name in sorted(config.NAMES | stored.keys()):
         sensitive = config.is_sensitive(name)
-        version = versions.get(name, 0)
+        row = stored.get(name)
         present = bool(os.getenv(name))
-        entries.append(dict(name=name, sensitive=sensitive, configured=bool(version or present),
-                            editable=config.is_editable(name), version=version,
-                            source="override" if version else "environment" if present else "unset",
-                            value=None if sensitive or version else os.getenv(name)))
+        source = "environment" if present else "unset"
+        value = None if sensitive else os.getenv(name)
+        if row:
+            source = "imported" if row["action"] == "import" else "override"
+            if not sensitive:
+                value = _decrypt(row, env, name, key) if writable else None
+        entries.append(dict(name=name, sensitive=sensitive, configured=bool(row or present),
+                            editable=config.is_editable(name), version=row["version"] if row else 0,
+                            source=source, value=value))
     return dict(environment=env, writable=writable, entries=entries, history=history)
 
 
@@ -145,9 +251,7 @@ def save(name: Annotated[str, Path(pattern=NAME)], edit: Edit, authorization: st
         if not config.is_editable(name):
             raise HTTPException(422, "This setting is managed outside Dev Secrets.")
         value = edit.value.get_secret_value()
-        if (not value.strip() or "\x00" in value or
-                (name in config.DYNAMIC and not re.fullmatch(r"[!-~]+", value))):
-            raise HTTPException(422, "Provide a valid nonempty value without invalid control characters.")
+        _validate(name, value)
         try:
             data = value.encode()
         except UnicodeError:
@@ -164,13 +268,5 @@ def save(name: Annotated[str, Path(pattern=NAME)], edit: Edit, authorization: st
         if edit.version != (row["version"] if row else 0):
             raise HTTPException(409, "Setting changed. Refresh and try again.")
         version = edit.version + 1
-        nonce = secrets.token_bytes(12)
-        sealed = nonce + AESGCM(key).encrypt(nonce, data, _aad(env, name, version))
-        conn.execute("""
-            INSERT INTO dev_secret_values(environment,name,version,sealed,key_id) VALUES (%s,%s,%s,%s,%s)
-            ON CONFLICT (environment,name) DO UPDATE SET version=EXCLUDED.version,sealed=EXCLUDED.sealed
-        """, (env, name, version, sealed, key_id))
-        conn.execute("""
-            INSERT INTO dev_secret_history(environment,name,version,actor,action) VALUES (%s,%s,%s,%s,%s)
-        """, (env, name, version, actor, "edit" if row or os.getenv(name) else "add"))
+        _write(conn, env, key, name, data, version, actor, "edit" if row or os.getenv(name) else "add")
     return {"name": name, "version": version}

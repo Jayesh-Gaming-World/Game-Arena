@@ -367,7 +367,16 @@ Coordinate changes to webhook and CI credentials with their senders.
   separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
   `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
 
-The server reads saved overrides before environment defaults for `GITHUB_TOKEN`, `CODE_REVIEW_GITHUB_TOKEN`,
-`GIT_WORKFLOW_WEBHOOK_SECRET` and `CI_TEST_METRICS_SECRET`. Other listed settings remain externally managed.
-Application code can use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. New values take effect
-on the next lookup. They stay out of the browser bundle, child processes and deployment settings.
+At startup, the server encrypts each missing, nonempty application setting listed in
+`app.runtime_config.DYNAMIC` and records a system import. This includes sign-in, GitHub,
+MCP, feedback, CI and retention settings. Existing imports and edits survive restarts.
+Verify **Imported** or **Override** for each setting before retiring its environment copy.
+Keep a recovery path for sign-in settings. A wrong Google client ID can lock out developers.
+
+**View only** covers database connections, the master key, `DEV_MODE_EMAILS`, environment
+selection, host settings and platform metadata. On Vercel, keep `CRON_SECRET` external so the
+scheduler and server use the same value. Changing external settings requires a redeploy.
+
+Saved values take effect on the next request. Refresh reloads the list. No server restart is
+needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does
+not update deployment settings, browser builds or third-party services.

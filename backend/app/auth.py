@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from app import gamer_id as gamer_ids
 from app.api_security import limit_login
 from app.db import get_connection
+from app.runtime_config import getenv
 from app.schemas import clean_player_name
 
 Provider = Literal["google", "facebook", "apple"]
@@ -83,7 +84,7 @@ class NameUpdate(BaseModel):
 
 
 def _env(name: str) -> str:
-    return os.environ.get(name, "").strip()
+    return getenv(name, "").strip()
 
 
 def google_client_id() -> str:
@@ -260,7 +261,7 @@ def verify_apple(id_token: str) -> dict[str, Any]:
 
 def developer_emails() -> frozenset[str]:
     """Emails allowed into Developer mode, from the comma-separated DEV_MODE_EMAILS."""
-    entries = (entry.strip().lower() for entry in _env("DEV_MODE_EMAILS").split(","))
+    entries = (entry.strip().lower() for entry in os.environ.get("DEV_MODE_EMAILS", "").split(","))
     return frozenset(entry for entry in entries if entry)
 
 

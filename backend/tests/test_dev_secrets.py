@@ -19,6 +19,8 @@ SETTING = "GITHUB_TOKEN"
 
 @pytest.fixture(autouse=True)
 def vault(client, monkeypatch):
+    # Wait for background startup before setting up the pre-import environment.
+    assert client.get(ACCESS).status_code == 401
     monkeypatch.delenv("VERCEL_ENV", raising=False)
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("DEV_SECRETS_ENV", "local")
@@ -120,7 +122,7 @@ def test_existing_variables_masking_versions_and_audit(client, dev, monkeypatch)
 
 def test_rejection_never_echoes_input(client, dev, caplog):
     for name in ("PATH", "DATABASE_URL", "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV",
-                 "CRON_SECRET", "DEV_MODE_EMAILS", "VERCEL_ENV", "GOOGLE_CLIENT_ID"):
+                 "TEST_DATABASE_URL", "DEV_MODE_EMAILS", "VERCEL_ENV", "ARENA_LOCAL_DEV"):
         assert save(client, dev, name).status_code == 422
     for payload in ({"version": 1}, {"value": VALUE, "version": True},
                     {"value": VALUE, "version": 0, "extra": VALUE},
@@ -174,3 +176,75 @@ def test_application_uses_rotated_credential_without_restart(client, dev, monkey
     with pytest.raises(HTTPException) as denied:
         _verify_ingest_secret("previous", None)
     assert denied.value.status_code == 401 and VALUE not in str(denied.value)
+
+
+def test_import_is_atomic_idempotent_and_preserves_saved_edits(client, dev, monkeypatch):
+    from app.dev_secrets import init_dev_secrets
+
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "initial.apps.googleusercontent.com")
+    monkeypatch.setenv("UNRELATED_KEY", VALUE)
+    assert save(client, dev, value=VALUE+"-saved").status_code == 200
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda _: init_dev_secrets(), range(2)))
+    response = client.get(PATH, headers=dev)
+    rows = entries(response)
+    assert rows[SETTING]["source"] == "override"
+    assert runtime_config.getenv(SETTING) == VALUE+"-saved"
+    public = rows["GOOGLE_CLIENT_ID"]
+    assert (public["source"], public["version"], public["value"]) == (
+        "imported", 1, "initial.apps.googleusercontent.com")
+    assert save(client, dev, "GOOGLE_CLIENT_ID", "changed.apps.googleusercontent.com", 1).status_code == 200
+    init_dev_secrets()
+    updated = entries(client.get(PATH, headers=dev))["GOOGLE_CLIENT_ID"]
+    assert updated["source"] == "override" and updated["value"] == "changed.apps.googleusercontent.com"
+    with get_connection() as conn:
+        imported = conn.execute("SELECT * FROM dev_secret_history WHERE action='import'").fetchall()
+        assert [r["name"] for r in imported].count("GOOGLE_CLIENT_ID") == 1
+        assert all(r["actor"] == "system" and r["name"] in runtime_config.DYNAMIC for r in imported)
+        assert not any(r["name"] in (SETTING, "UNRELATED_KEY") for r in imported)
+
+
+def test_vercel_view_only_and_masked_imports(client, dev, monkeypatch):
+    from app.dev_secrets import init_dev_secrets
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    monkeypatch.setenv("CRON_SECRET", VALUE)
+    monkeypatch.setenv("POSTGRES_URL", VALUE)
+    init_dev_secrets()
+    rows = entries(client.get(PATH, headers=dev))
+    assert rows[SETTING]["source"] == "imported" and rows[SETTING]["value"] is None
+    monkeypatch.delenv(SETTING)
+    assert runtime_config.getenv(SETTING) == VALUE
+    for name in ("DEV_MODE_EMAILS", "DEV_SECRETS_MASTER_KEY", "DATABASE_URL", "VERCEL_ENV",
+                 "VERCEL", "POSTGRES_URL", "CRON_SECRET", "PORT", "VERCEL_GIT_COMMIT_SHA"):
+        assert not rows[name]["editable"] and rows[name]["version"] == 0
+        assert save(client, dev, name).status_code == 422
+    monkeypatch.setenv("CRON_SECRET", "changed-in-platform")
+    assert runtime_config.getenv("CRON_SECRET") == "changed-in-platform"
+    with get_connection() as conn:
+        assert VALUE.encode() not in conn.execute(
+            "SELECT sealed FROM dev_secret_values WHERE name=%s", (SETTING,)).fetchone()["sealed"]
+
+
+def test_import_waits_for_key_and_rejects_mixed_keys(client, dev, monkeypatch):
+    from app.dev_secrets import init_dev_secrets
+
+    key = os.environ["DEV_SECRETS_MASTER_KEY"]
+    monkeypatch.delenv("DEV_SECRETS_MASTER_KEY")
+    init_dev_secrets()
+    assert entries(client.get(PATH, headers=dev))[SETTING]["version"] == 0
+    monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", key)
+    init_dev_secrets()
+    monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("FACEBOOK_APP_SECRET", VALUE)
+    init_dev_secrets()
+    assert entries(client.get(PATH, headers=dev))["FACEBOOK_APP_SECRET"]["version"] == 0
+
+
+def test_managed_settings_reject_invalid_values(client, dev):
+    for name, invalid in (("RETENTION_CLOSED_REPORT_DAYS", "0"), ("FEEDBACK_MCP_TOKEN_SECRET", "short"),
+                          ("FEEDBACK_MCP_PUBLIC_ORIGIN", "https://example.org/redirect"),
+                          ("DEV_AC_RELOAD_EMAILS", "invalid"), ("FEEDBACK_MCP_READERS", "bad/name")):
+        assert save(client, dev, name, invalid).status_code == 422
+    assert save(client, dev, "FEEDBACK_MCP_READERS", "first, second").status_code == 200

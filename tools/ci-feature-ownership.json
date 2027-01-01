@@ -38,7 +38,8 @@
       "browserChecks": ["Git Workflow UI"],
       "backendTests": [
         "backend/tests/test_dev_secrets.py",
-        "backend/tests/test_runtime_config.py"
+        "backend/tests/test_runtime_config.py",
+        "backend/tests/test_managed_settings.py"
       ],
       "nodeTests": [],
       "routeTests": [

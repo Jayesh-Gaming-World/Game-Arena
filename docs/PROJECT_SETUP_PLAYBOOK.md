@@ -488,7 +488,13 @@ git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PU
 
 This is the reference for learning what each environment variable does and where it is used.
 It lists names only: never put actual values, especially secrets, in documentation or commits.
-After changing a Vercel variable, redeploy for the change to take effect.
+After changing an external Vercel variable, redeploy for the change to take effect.
+Keep database settings, `DEV_SECRETS_MASTER_KEY`, `DEV_MODE_EMAILS` and Vercel's
+`CRON_SECRET` external. Give each environment its own backed-up, base64-encoded
+32-byte key. Deploy with the existing variables present and check **Developer → Dev Secrets**
+for **Imported** or **Override** before removing any application defaults. Startup skips
+existing records. Rotate those values in Dev Secrets and coordinate credential changes
+with any external senders. Settings marked **View only** still require external configuration.
 Add a row here when code starts reading a new variable; `tools/environment-variables.test.mjs` checks this table.
 
 Temporary workflow variables exist only during a GitHub Actions job and are not stored in repository settings.

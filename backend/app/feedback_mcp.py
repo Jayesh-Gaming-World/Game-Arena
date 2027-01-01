@@ -821,9 +821,9 @@ def _trusted_origin(value: str, origin: str) -> bool:
 
 @router.post("/mcp")
 async def mcp_post(request: Request) -> Response:
-    if not mcp_oauth.configured():
+    if not await run_in_threadpool(mcp_oauth.configured):
         return JSONResponse({"detail": "Feedback MCP is not configured."}, status_code=503, headers=NO_STORE)
-    origin = mcp_oauth.public_origin(request)
+    origin = await run_in_threadpool(mcp_oauth.public_origin, request)
     browser_origin = request.headers.get("origin")
     if browser_origin and not _trusted_origin(browser_origin, origin):
         return JSONResponse({"detail": "Untrusted request origin"}, status_code=403, headers=NO_STORE)
