@@ -6,11 +6,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import club_live, club_pause, club_rounds
 from app.db import get_connection
 from app.game_control import game_available, require_game_available
+from app.safe_text import storable
 from app.schemas import CLUB_LIMITS
 
 router = APIRouter()
@@ -33,6 +34,13 @@ class Update(BaseModel):
     ready: bool = False
     move: club_rounds.Move | None = None
     car: club_rounds.Car | None = None
+
+    @field_validator("ticket")
+    @classmethod
+    def storable_ticket(cls, value: str) -> str:
+        if storable(value) != value:
+            raise ValueError("ticket contains characters that are not allowed")
+        return value
 
 
 def _can_score(seat, now):

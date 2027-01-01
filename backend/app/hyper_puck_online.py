@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 
 from app.game_control import GameSuspended, game_available, init_game_control
 from app.hyper_puck_store import decode_json, store
+from app.safe_text import same_secret
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, model_validator
@@ -1346,7 +1347,7 @@ class Hub:
 
     def _auth(self, player_id: str, token: str | None) -> Player:
         p = self.players.get(player_id)
-        if p is None or not token or not secrets.compare_digest(p.token, token):
+        if p is None or not token or not same_secret(p.token, token):
             raise HTTPException(status_code=403, detail="Unknown player or bad token")
         return p
 
@@ -1356,7 +1357,7 @@ class Hub:
         with self.lock:
             now = time.time()
             p = self.players.get(player_id)
-            if p is not None and p.match_id and token and secrets.compare_digest(p.token, token):
+            if p is not None and p.match_id and token and same_secret(p.token, token):
                 found = self._memory_match(p.match_id, now)
                 if found is not None:
                     owner, match = found
@@ -1443,11 +1444,11 @@ class Hub:
     def _memory_player(self, owner: "Hub", match: Match, player_id: str, token: str | None) -> Player:
         for p in match.players:
             if p.player_id == player_id:
-                if not token or not secrets.compare_digest(p.token, token):
+                if not token or not same_secret(p.token, token):
                     raise HTTPException(status_code=403, detail="Unknown player or bad token")
                 return p
         local = self.players.get(player_id)
-        if local is not None and (not token or not secrets.compare_digest(local.token, token)):
+        if local is not None and (not token or not same_secret(local.token, token)):
             raise HTTPException(status_code=403, detail="Unknown player or bad token")
         raise HTTPException(status_code=404, detail="Match not found")
 
