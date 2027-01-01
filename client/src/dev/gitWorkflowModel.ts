@@ -607,7 +607,7 @@ function agentAction(state: AgentActionState, reason: string): AgentAction {
  * 2. Blocked: an open PR has failed checks on its head, or GitHub reports a conflict (only when known).
  * 3. Waiting for Maintainer: an open PR carries approval:contributor.
  * 4. Waiting for CI: checks on the head are queued or running.
- * 5. Agent Working: an agent holds a live lifecycle claim, or the author is implementing or verifying before a draft exists.
+ * 5. Agent Working: an agent holds a live lifecycle claim, the author is implementing or verifying before a draft exists, or a draft has no lapsed claim.
  * 6. Waiting for Agent: work remains but no agent holds it (draft to finish or fix, review, merge, post-merge check, expired claim).
  * 7. Otherwise No action needed (for example merged and verified, feedback fixed). */
 export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAction {
@@ -638,10 +638,9 @@ export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAc
     const phase = row.pre_ready?.author_phase;
     return agentAction("agent_working", phase === "local_verification" ? "Author verifying locally" : "Author implementing");
   }
-  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
-
   const attention = states.find((item) => item.state === "expired" || item.state === "recovery_needed");
   if (attention) return agentAction("waiting_for_agent", `${workflowJobLabel(attention.claim.job_type)}: ${CLAIM_LABELS[attention.state].toLowerCase()}`);
+  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
   if (merged) {
     const verified = row.claims.some((claim) => claim.job_type === "post_merge_verification" && effectiveClaimState(claim, now) === "completed");
     if (verified && row.feedback_status !== "fixed") return agentAction("done", "Merged and verified");
