@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from app import db, mcp_oauth
 from app.main import app
 
+pytestmark = pytest.mark.reuse_schema
+
 ORIGIN = "https://testserver"
 RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -78,14 +80,13 @@ def github(monkeypatch):
 
 
 @pytest.fixture()
-def client(disposable_database, monkeypatch, github):
+def client(disposable_database, api_database, monkeypatch, github):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("FEEDBACK_MCP_PUBLIC_ORIGIN", raising=False)
     monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
     monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
-    db.init_db()
-    with db.get_connection() as connection:
+    with api_database(seed_contributors=True) as connection:
         connection.execute(
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
             "mcp_oauth_codes, mcp_oauth_refresh_tokens RESTART IDENTITY CASCADE"

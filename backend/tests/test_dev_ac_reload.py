@@ -5,6 +5,8 @@ from app.db import get_connection
 from tests.test_dev_mode import DEV_EMAIL, _bearer, _sign_in, client  # noqa: F401 - fixture
 
 
+pytestmark = pytest.mark.reuse_schema
+
 def _allow(monkeypatch, value=DEV_EMAIL):
     monkeypatch.setenv("DEV_AC_RELOAD_EMAILS", value)
 
