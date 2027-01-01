@@ -117,9 +117,10 @@ Google and Facebook sign-in need these environment variables on the API:
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `DEV_MODE_EMAILS` | Comma-separated emails that get Developer mode. Works only with a Google sign-in whose email Google has verified; leave empty to turn it off |
+| `DEV_MASTER_EMAILS` | External comma-separated verified Google addresses with recovery access and permission to edit the developer list |
+| `DEV_MODE_EMAILS` | Additional verified Google developers. Seeded from the environment and managed in Dev Secrets |
 | `DEV_MAINTAINER_GITHUB_IDS` | Server-only JSON mapping from lowercase verified Developer emails to pinned GitHub user IDs, e.g. `{"maintainer@example.org":"12345"}`. **PR Dashboard → Cancelled → Close as obsolete** also requires an active maintainer record. Leave unset to disable dashboard closure. The MCP tool `close_obsolete_feedback` uses GitHub OAuth independently. |
-| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be in `DEV_MODE_EMAILS`; leave empty to turn it off |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be a developer; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
 
@@ -348,3 +349,50 @@ remove the GitHub secret and delete outstanding artifacts.
 ## Developer model gateway
 
 Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.
+
+### Developer → Dev Secrets
+
+Open **Developer → Dev Secrets** on the web. The initial list contains 13 application
+settings plus two view-only names (`DEV_SECRETS_MASTER_KEY` and `CRON_SECRET`).
+Generated database and hosting variables stay outside the list.
+Set a verified recovery email in `DEV_MASTER_EMAILS` before deployment.
+
+| Identity | Permitted actions |
+| --- | --- |
+| Verified Google user in `DEV_MODE_EMAILS` | Register names and edit unprotected settings |
+| Verified Google user in external `DEV_MASTER_EMAILS` | Also set protected values, change eligible protection levels, manage developer access and confirm removal |
+| Active GitHub maintainer with MCP write access | Register names, check status and update unprotected settings |
+
+Use **Add** to register a name. Protection defaults to on. Use **Edit** for the value.
+Protected values use authenticated encryption. Unprotected values are readable by developers
+and stored as plain text. Credentials and permission lists must stay protected. Changing
+protection requires a replacement value. **Remove** clears the stored value, enables
+environment fallback and stops imports until a master registers the name again.
+Review the environment copy before removing a setting, especially `DEV_MODE_EMAILS`.
+History records actions without values.
+
+For an implementing agent with maintainer authorization, call `register_setting` with
+`key`, `actor` and `is_protected`. For a protected key, ask a master developer to enter
+the value in Dev Secrets. Never send secrets in MCP arguments. For non-secret settings,
+use `get_setting_status` with `key` to obtain the current version, then
+`set_unprotected_setting` with `key`, `actor`, `version` and `value`.
+MCP responses contain no setting values.
+
+- Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
+  32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
+  requires re-encrypting stored overrides. With no key the editor is read-only and the app uses
+  the original environment. A mismatched key blocks access to encrypted overrides.
+- For local Docker Compose, supply local-only settings in the ignored `.env.dev-secrets.local` file
+  with owner-only permissions, then recreate the app container. Keep deployment keys and databases
+  separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
+  `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
+
+Startup imports only listed, eligible application settings from `app.runtime_config.DYNAMIC`
+that have no stored value. Existing ciphertext survives the upgrade. Custom names require
+manual values. Keep database connections, master emails, the encryption key and the Vercel
+cron secret external. Coordinate changes to webhook credentials with their senders.
+Verify sign-in and retain a recovery path before removing a provider setting from Vercel.
+
+Saved values take effect on the next request. Refresh reloads the list. No server restart is
+needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does
+not update deployment settings, browser builds or third-party services.

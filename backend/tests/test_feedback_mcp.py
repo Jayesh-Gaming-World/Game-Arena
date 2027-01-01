@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from app import db, mcp_oauth
 from app.main import app
 
+pytestmark = pytest.mark.reuse_schema
+
 ORIGIN = "https://testserver"
 RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -35,6 +37,7 @@ EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
     "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
+    "register_setting", "get_setting_status", "set_unprotected_setting",
     "claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
     "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
     "dismiss_distributed_review_verdict", "reserve_distributed_merge", "renew_distributed_merge", "reserve_maintainer_merge", "reconcile_distributed_merge",
@@ -77,14 +80,13 @@ def github(monkeypatch):
 
 
 @pytest.fixture()
-def client(disposable_database, monkeypatch, github):
+def client(disposable_database, api_database, monkeypatch, github):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("FEEDBACK_MCP_PUBLIC_ORIGIN", raising=False)
     monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
     monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
-    db.init_db()
-    with db.get_connection() as connection:
+    with api_database(seed_contributors=True) as connection:
         connection.execute(
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
             "mcp_oauth_codes, mcp_oauth_refresh_tokens RESTART IDENTITY CASCADE"
@@ -1032,3 +1034,37 @@ def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(
             assert result["structuredContent"]["mode"] == "shadow_only"
         if not writer_access:
             assert call(client, token, "get_agent_management_policy", actor="chatgpt", environment="local")["isError"] is True
+
+
+def test_maintainer_settings_do_not_grant_secret_access(client, github, monkeypatch):
+    from app import runtime_config
+    monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", base64.b64encode(b"x" * 32).decode())
+    _, tokens = sign_in(client, github)
+    token = tokens["access_token"]
+    actor = "chatgpt"
+    key = "MATCH_LABEL"
+    secret = "NEW_PROVIDER_KEY"
+    with db.get_connection() as conn:
+        conn.execute("TRUNCATE dev_secret_history, dev_secret_values")
+    try:
+        for name, protected in [(key, False), (secret, True)]:
+            result = call(client, token, "register_setting", key=name, actor=actor, is_protected=protected)
+            assert not result["isError"], result
+            assert result["structuredContent"]["is_protected"] is protected
+        assert call(client, token, "register_setting", key="DEV_MODE_EMAILS", actor=actor, is_protected=False)["isError"]
+        for name in [secret, "DEV_MODE_EMAILS"]:
+            denied = call(client, token, "set_unprotected_setting", key=name, actor=actor, version=0, value="never-echo")
+            assert denied["isError"] and "never-echo" not in str(denied)
+        args = dict(key=key, actor=actor, version=0, value="Weekend")
+        assert not call(client, token, "set_unprotected_setting", **args)["isError"]
+        assert runtime_config.getenv(key) == "Weekend"
+        assert call(client, token, "set_unprotected_setting", **args)["isError"]
+        metadata = call(client, token, "get_setting_status", key=key)["structuredContent"]
+        assert metadata == {"name": key, "is_protected": False, "configured": True, "version": 1}
+        github.update(login="second-writer", id=102)
+        _, other = sign_in(client, github)
+        assert call(client, other["access_token"], "set_unprotected_setting", **dict(args, version=1))["isError"]
+        assert call(client, other["access_token"], "get_setting_status", key=key)["isError"]
+    finally:
+        with db.get_connection() as conn:
+            conn.execute("TRUNCATE dev_secret_history, dev_secret_values")

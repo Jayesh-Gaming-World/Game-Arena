@@ -17,12 +17,12 @@ from __future__ import annotations
 
 import hmac
 import logging
-import os
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.retention import RetentionConfigError, run_retention_cleanup
+from app.runtime_config import getenv
 
 router = APIRouter()
 
@@ -47,7 +47,7 @@ def cron_secret_matches(authorization: str | None, secret: str) -> bool:
 
 @router.get(CLEANUP_PATH, include_in_schema=False)
 def scheduled_retention_cleanup(request: Request) -> JSONResponse:
-    secret = os.environ.get(CRON_SECRET_ENV, "").strip()
+    secret = getenv(CRON_SECRET_ENV, "").strip()
     if not secret:
         return _reply(503, {"detail": "Scheduled cleanup is not configured"})
     if not cron_secret_matches(request.headers.get("authorization"), secret):

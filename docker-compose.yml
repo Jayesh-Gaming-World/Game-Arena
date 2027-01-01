@@ -19,6 +19,9 @@ services:
       args:
         ARENA_SHA: ${ARENA_SHA:-}
         ARENA_DIRTY: ${ARENA_DIRTY:-0}
+    env_file:
+      - path: ./.env.dev-secrets.local
+        required: false
     ports:
       - "8000:8000"
     environment:

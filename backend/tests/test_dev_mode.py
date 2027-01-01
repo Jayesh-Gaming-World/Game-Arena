@@ -5,8 +5,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import api_security, auth
-from app.db import get_connection, init_db
+from app.db import get_connection
 from app.main import app
+
+pytestmark = pytest.mark.reuse_schema
 
 DEV_EMAIL = "dev@example.com"
 FEEDBACK_KEYS = {
@@ -18,24 +20,25 @@ FEEDBACK_KEYS = {
 }
 
 
-def _clear():
-    with get_connection() as connection:
-        connection.execute(
-            "TRUNCATE login_limits, sessions, user_identities, users, private_feedback, feedback, wallets "
-            "RESTART IDENTITY CASCADE"
-        )
-        connection.commit()
+def _clear(connection):
+    connection.execute(
+        "TRUNCATE login_limits, sessions, user_identities, users, private_feedback, feedback, wallets "
+        "RESTART IDENTITY CASCADE"
+    )
 
 
 @pytest.fixture
-def client(disposable_database, monkeypatch):
+def client(disposable_database, api_database, monkeypatch):
     monkeypatch.setenv("DEV_MODE_EMAILS", f" Someone@Else.test , {DEV_EMAIL.upper()} ,,")
     monkeypatch.setattr(auth, "google_client_id", lambda: "google-test-id")
-    init_db()
-    _clear()
-    with TestClient(app) as test_client:
-        yield test_client
-    _clear()
+    with api_database(seed_contributors=True) as connection:
+        _clear(connection)
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        with get_connection() as connection:
+            _clear(connection)
 
 
 def _identity(email, verified):

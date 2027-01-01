@@ -146,9 +146,13 @@ returns `403` with `contributor_revoked`.
 
 These are two separate lists and must stay separate:
 
-- **`DEV_MODE_EMAILS`**: comma-separated, verified sign-in emails of trusted
-  active team members. Only these accounts get **Developer UI** access
-  (feedback triage, Private Contributors management, game controls).
+- **Developer UI** accepts verified Google addresses in either external `DEV_MASTER_EMAILS`
+  or encrypted `DEV_MODE_EMAILS`. Addresses are case insensitive and duplicates count once.
+  Set at least one master externally before rollout. Keep the old list through the first
+  encrypted import. Verify master sign-in and the imported list, then retire the old
+  environment copy. Only masters can read and change the list in Dev Secrets. Clearing it
+  preserves master access. Removing a master requires an external change and redeploy.
+  Remove the address from both lists to revoke all developer access.
 - **`approved_contributors`**: GitHub logins allowed to **open pull requests
   and use the Feedback MCP**. Being an approved Private Contributor never
   grants Developer UI access.
@@ -488,7 +492,13 @@ git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PU
 
 This is the reference for learning what each environment variable does and where it is used.
 It lists names only: never put actual values, especially secrets, in documentation or commits.
-After changing a Vercel variable, redeploy for the change to take effect.
+After changing an external Vercel variable, redeploy for the change to take effect.
+Keep database settings, `DEV_SECRETS_MASTER_KEY`, `DEV_MASTER_EMAILS` and Vercel's
+`CRON_SECRET` external. Give each environment its own backed-up, base64-encoded
+32-byte key. Deploy with the existing variables present and check **Developer → Dev Secrets**
+for **Imported** or **Override** before removing any application defaults. Startup skips
+existing records. Rotate those values in Dev Secrets and coordinate credential changes
+with any external senders. Settings marked **View only** still require external configuration.
 Add a row here when code starts reading a new variable; `tools/environment-variables.test.mjs` checks this table.
 
 Temporary workflow variables exist only during a GitHub Actions job and are not stored in repository settings.
@@ -497,9 +507,10 @@ Standard operating-system and runtime variables such as `PATH`, `HOME`, `TMPDIR`
 | Name | What it's for | Where it's set | Files that read it | Where to get or regenerate it | Secret? |
 | --- | --- | --- | --- | --- | --- |
 | `DATABASE_URL` | Connection string for the main Postgres database, which stores games, accounts and feedback. | Auto-set by the Neon integration (Vercel Production); local only; GitHub Actions workflow (temporary disposable database) | [`.github/workflows/isolated-preview.yml`](../.github/workflows/isolated-preview.yml)<br>[`.github/workflows/multiplayer-browser.yml`](../.github/workflows/multiplayer-browser.yml)<br>[`backend/app/db.py`](../backend/app/db.py)<br>[`backend/tests/test_verify_restore.py`](../backend/tests/test_verify_restore.py)<br>[`backend/tools/verify_restore.py`](../backend/tools/verify_restore.py)<br>[`tools/check_db_guard.py`](../tools/check_db_guard.py)<br>[`tools/run-backend.sh`](../tools/run-backend.sh) | Neon console → Connect. Rotate the database role password in Neon, then sync the integration and redeploy. Locally, Docker Compose supplies its own database. | Yes |
-| `DEV_MODE_EMAILS` | Comma-separated verified email addresses allowed to use the Developer UI. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Maintainer chooses trusted team members' verified sign-in emails and updates Vercel. | Private (personal data) |
-| `DEV_MAINTAINER_GITHUB_IDS` | JSON object mapping lowercase verified emails in `DEV_MODE_EMAILS` to GitHub numeric IDs as strings. Only active maintainers with a matching pinned ID can close cancelled work as obsolete on the dashboard. Unset disables that dashboard action. MCP uses GitHub OAuth separately. | Vercel Production | [`backend/app/pr_obsolete.py`](../backend/app/pr_obsolete.py) | Verify both identities before adding a mapping. | Private (personal data) |
-| `DEV_AC_RELOAD_EMAILS` | Comma-separated developers allowed to grant Arena Coins through Developer → Reload AC. Each must also be in `DEV_MODE_EMAILS`. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Maintainer selects a subset of the Developer UI users and updates Vercel. | Private (personal data) |
+| `DEV_MASTER_EMAILS` | Comma-separated verified Google emails with developer access and permission to manage the developer list. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Configure trusted recovery addresses externally and redeploy. | Private (personal data) |
+| `DEV_MODE_EMAILS` | Additional verified Google developers. | Vercel Production bootstrap, then encrypted database | [`backend/app/auth.py`](../backend/app/auth.py) | Masters edit the imported list in Dev Secrets. | Private (personal data) |
+| `DEV_MAINTAINER_GITHUB_IDS` | JSON object mapping lowercase verified developer emails to GitHub numeric IDs as strings. Only active maintainers with a matching pinned ID can close cancelled work as obsolete on the dashboard. Unset disables that dashboard action. MCP uses GitHub OAuth separately. | Vercel Production | [`backend/app/pr_obsolete.py`](../backend/app/pr_obsolete.py) | Verify both identities before adding a mapping. | Private (personal data) |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated developers allowed to grant Arena Coins through Developer → Reload AC. Each must also be a developer. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Maintainer selects a subset of the Developer UI users and updates Vercel. | Private (personal data) |
 | `GOOGLE_CLIENT_ID` | Identifies Game Arena when players sign in with Google. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Google Cloud Console → APIs & Services → Credentials → OAuth client. | No |
 | `FACEBOOK_APP_ID` | Identifies Game Arena when players sign in with Facebook. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Meta for Developers → the app → App settings → Basic. | No |
 | `FACEBOOK_APP_SECRET` | Proves to Facebook that the server is the registered app. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Meta for Developers → the app → App settings → Basic; reset the app secret there to rotate it. | Yes |
@@ -563,6 +574,8 @@ Standard operating-system and runtime variables such as `PATH`, `HOME`, `TMPDIR`
 | `GROK_READY_WEBHOOK_SECRET` | Authenticates the notification sent to the agent when a ready pull request's CI run passes. | GitHub Actions secret | [`.github/workflows/lobby-smoke.yml`](../.github/workflows/lobby-smoke.yml) | Get or regenerate the receiving webhook's secret in the agent platform, update both sides, and save it in GitHub repository Settings → Secrets and variables → Actions → Secrets. | Yes |
 | `SECRET` | Temporary workflow copy of `GROK_FAILFAST_WEBHOOK_SECRET` or `GROK_READY_WEBHOOK_SECRET` used to send a notification. | GitHub Actions workflow (temporary) | [`.github/actions/notify-failure/action.yml`](../.github/actions/notify-failure/action.yml)<br>[`.github/workflows/browser-tests.yml`](../.github/workflows/browser-tests.yml)<br>[`.github/workflows/lobby-smoke.yml`](../.github/workflows/lobby-smoke.yml) | Rotate the corresponding GitHub Actions secret. | Yes |
 | `CODE_REVIEW_GITHUB_TOKEN` | Optional server credential for the Developer Code Review dashboard’s read-only GitHub requests. The dashboard falls back to `GITHUB_TOKEN` if this variable is unset. | Vercel Production (optional); local server (optional) | [`backend/app/dev_code_review.py`](../backend/app/dev_code_review.py) | Use a credential authorized to read pull requests and check results for the upstream repository. | Yes |
+| `DEV_SECRETS_MASTER_KEY` | Encrypts runtime overrides. Use a separate, stable base64-encoded random 32-byte key per environment. Keep outside the database and never commit it. | Server only | [Dev Secrets](../backend/app/dev_secrets.py) | Generate with a secret manager and back it up securely before editing settings. | Secret |
+| `DEV_SECRETS_ENV` | Select local, production or preview on self-hosted servers. Defaults to local. Hosted Vercel environments use VERCEL_ENV instead. | Server only | [Dev Secrets](../backend/app/dev_secrets.py) | Set independently per deployment. | Non-secret |
 | `GITHUB_TOKEN` | Token for calling the GitHub API. In workflows, GitHub creates a short-lived token automatically; the backend can use a token to read CI runs. | Auto-set by GitHub Actions; Vercel Production (optional; not currently set) | [`.github/workflows/browser-tests.yml`](../.github/workflows/browser-tests.yml)<br>[`.github/workflows/enforce-rules-review.yml`](../.github/workflows/enforce-rules-review.yml)<br>[`.github/workflows/lobby-smoke.yml`](../.github/workflows/lobby-smoke.yml)<br>[`.github/workflows/multiplayer-browser.yml`](../.github/workflows/multiplayer-browser.yml)<br>[`.github/workflows/pr-owner-labels.yml`](../.github/workflows/pr-owner-labels.yml)<br>[`backend/app/dev_test_suites.py`](../backend/app/dev_test_suites.py)<br>[`tools/ci-priority-lane.mjs`](../tools/ci-priority-lane.mjs)<br>[`tools/github-api-retry.mjs`](../tools/github-api-retry.mjs)<br>[`tools/maintainer-approval-label.mjs`](../tools/maintainer-approval-label.mjs)<br>[`tools/maintainer_approvers.mjs`](../tools/maintainer_approvers.mjs)<br>[`tools/pr-owner-labels.mjs`](../tools/pr-owner-labels.mjs)<br>[`tools/report-ci-test-suite.mjs`](../tools/report-ci-test-suite.mjs)<br>[`tools/rules-sha.mjs`](../tools/rules-sha.mjs) | GitHub Actions supplies its own token for each job. For the backend or local use, create a fine-grained GitHub token limited to this repository and revoke it in GitHub Settings → Developer settings. | Yes |
 | `GH_TOKEN` | Token used by GitHub command-line and automation scripts; workflows pass GitHub's short-lived token under this name. | GitHub Actions workflow (temporary); agent-side; local only | [`.github/workflows/browser-tests.yml`](../.github/workflows/browser-tests.yml)<br>[`.github/workflows/enforce-rules-review.yml`](../.github/workflows/enforce-rules-review.yml)<br>[`.github/workflows/lobby-smoke.yml`](../.github/workflows/lobby-smoke.yml)<br>[`.github/workflows/multiplayer-browser.yml`](../.github/workflows/multiplayer-browser.yml)<br>[`tools/ci-find-candidate.mjs`](../tools/ci-find-candidate.mjs)<br>[`tools/ci-priority-lane.mjs`](../tools/ci-priority-lane.mjs)<br>[`tools/github-api-retry.mjs`](../tools/github-api-retry.mjs)<br>[`tools/maintainer_approvers.mjs`](../tools/maintainer_approvers.mjs)<br>[`tools/report-ci-test-suite.mjs`](../tools/report-ci-test-suite.mjs)<br>[`tools/rules-sha.mjs`](../tools/rules-sha.mjs) | Automatic in GitHub Actions. Locally, sign in with the GitHub CLI or pass a fine-grained token to a single command through the environment. | Yes |
 | `GAME_ARENA_GITHUB_PUSH_TOKEN` | Fine-grained GitHub token that the maintainer's agents use to push branches and open pull requests as the maintainer. | Agent-side | None; used by agents when running Git and GitHub commands. | GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens; limit it to this repository, then replace the agent's stored secret and revoke the old token. See [section 6.3](#63-cloud-git-push-and-conflict-resolution). | Yes |
@@ -742,7 +755,7 @@ The application connects to Postgres only through `DATABASE_URL`.
    `/api/dev/contributors*`.
 5. Create the GitHub OAuth App for the MCP and set the MCP environment
    variables in Vercel.
-6. Set `DEV_MODE_EMAILS` for trusted team members only, and seed the owner
+6. Set `DEV_MASTER_EMAILS` for recovery and `DEV_MODE_EMAILS` for trusted team members only, and seed the owner
    and initial contributors in `approved_contributors`. Add the Developer UI
    **Private Contributors** page.
 7. Import the repo into Vercel and add `vercel.json` with

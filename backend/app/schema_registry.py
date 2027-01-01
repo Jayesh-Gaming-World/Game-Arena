@@ -66,6 +66,9 @@ def initialize_feature_schemas() -> None:
     from app.contributors import init_contributors
 
     init_contributors()
+    from app.dev_secrets import init_dev_secrets
+
+    init_dev_secrets()
     from app.pr_lifecycle import init_pr_lifecycle
 
     init_pr_lifecycle()
