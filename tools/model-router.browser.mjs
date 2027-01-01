@@ -73,7 +73,7 @@ try {
     await get("#at").selectOption("8");
     await get("#prompt").fill("Summarize new feedback.");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    if (process.env.ROUTER_SCREENSHOTS) await page.screenshot({path:"router-"+width+".png",fullPage:true});
+    if (process.argv.includes("--screenshots")) await page.screenshot({path:"router-"+width+".png",fullPage:true});
     await get("#send").click();
     await get("#schedule-list article").waitFor();
     assert.equal(state.schedules[0].at,8);
