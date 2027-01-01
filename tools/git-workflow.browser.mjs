@@ -240,6 +240,8 @@ async function exercise(browser, mobile) {
   const press = target => mobile ? target.tap() : target.click();
   const errors = [];
   const writes = [];
+  const obsoleteWrites = [];
+  let obsoleteClosed = false;
   const queueOverrides = [];
   const roleWrites = [];
   const repairWrites = [];
@@ -414,6 +416,13 @@ async function exercise(browser, mobile) {
         ? { ...r, repair_delegation_enabled: input.enabled } : r) };
       return route.fulfill({ json: { pr_number: 245, enabled: input.enabled, updated_at: time(0) } });
     }
+    if (path === "/api/dev/git-workflow/dashboard/431/close-obsolete" && request.method() === "POST") {
+      assert.ok((await request.allHeaders()).cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      obsoleteWrites.push(request.postDataJSON());
+      if (obsoleteWrites.length === 1) return route.fulfill({status:409, json:{detail:"Could not verify this PR."}});
+      obsoleteClosed = true;
+      return route.fulfill({json:{id:423, status:"closed"}});
+    }
     if (path.startsWith("/api/dev/") && request.method() !== "GET") {
       writes.push({ path, method: request.method() });
       return route.fulfill({ status: 405, json: { detail: "Read-only fixture" } });
@@ -434,6 +443,12 @@ async function exercise(browser, mobile) {
         if (reviewError) return route.fulfill({status:503,json:{detail:"Temporary outage"}});
         return route.fulfill({json:reviewSnapshot()});
       }
+      if (/^\/api\/dev\/git-workflow\/dashboard\/(431|432)\/history$/.test(path)) {
+        return route.fulfill({json:{older:null, events:obsoleteClosed && path.includes("/431/") ? [{
+          cursor:"55", stage:"change", round_no:1, rounds:1, login:"maintainer", state:"cancelled", at:time(0),
+          action:"closed_obsolete", detail:"Replaced in main_workflow.", duration:null,
+        }] : []}});
+      }
       if (path === "/api/dev/git-workflow/dashboard/429/history") {
         return route.fulfill({json:{older:null, events: [4,3,2,1].map(n => ({
           cursor:String(n), stage:"draft", round_no:n, rounds:4, login:"builder", state:"draft",
@@ -446,6 +461,12 @@ async function exercise(browser, mobile) {
         assert.equal(request.method(), "GET");
         const selected = url.searchParams.get("state");
         const rows = [
+          { state: "cancelled", feedback_id: 423, pr_number: 431, message: "Retire a legacy label",
+            feedback_status: obsoleteClosed ? "closed" : "in_progress", can_close_obsolete: !obsoleteClosed,
+            head_sha: "e".repeat(40), updated_at: time(-5), duration_seconds: null },
+          { state: "cancelled", feedback_id: 424, pr_number: 432, message: "Feedback with another active PR",
+            feedback_status: "in_progress", can_close_obsolete: false, head_sha: "f".repeat(40),
+            updated_at: time(-5), duration_seconds: null },
           { state: "change_requested", feedback_status: "in_progress", feedback_id: 421, pr_number: 429, message: "Group main CI checks in one run",
             github_login: "builder", actor: "chatgpt", performer_role: "maintainer", dropped_count: 1,
             reason: "convert_to_draft", updated_at: time(-5), duration_seconds: 81,
@@ -458,7 +479,7 @@ async function exercise(browser, mobile) {
             duration_seconds: 30, updated_at: time(-30) },
           { state: "open", feedback_status: "open", feedback_id: 422, pr_number: null,
             message: "Unassigned report", duration_seconds: null, updated_at: time(-60) },
-          { state: "cancelled", feedback_status: "closed", feedback_id: 423, pr_number: 431,
+          { state: "closed", feedback_status: "closed", feedback_id: 425, pr_number: 433,
             message: "Superseded work", duration_seconds: null, updated_at: time(-120) },
         ];
         const filtered = rows.filter(row => {
@@ -467,8 +488,8 @@ async function exercise(browser, mobile) {
           return !selected || row.state === selected;
         });
         return route.fulfill({json:{server_time: time(0),
-          counts: {change_requested:1,draft_in_progress:1,validation_in_progress:1,open:1,cancelled:1},
-          feedback_counts: {open:1,pending:3,closed:1,in_progress:2,fixed:1},
+          counts: {change_requested:1,draft_in_progress:1,validation_in_progress:1,open:1,cancelled:2,closed:1},
+          feedback_counts: {open:1,pending:obsoleteClosed ? 4 : 5,closed:obsoleteClosed ? 2 : 1,in_progress:obsoleteClosed ? 3 : 4,fixed:1},
           total: filtered.length, rows: filtered}});
       }
       if (path === "/api/dev/git-workflow") {
@@ -525,6 +546,7 @@ async function exercise(browser, mobile) {
   const stage = name => monitor.getByRole("button", { name, exact: true });
   const inspect = id => monitor.getByRole("button", { name: "Inspect feedback #" + id, exact: true });
   const status = (id, value) => row(id).locator('[data-claim-status="' + value + '"]');
+  const agentState = id => row(id).locator("[data-agent-action]").first().getAttribute("data-agent-action");
   const button = name => monitor.getByRole("button", { name, exact: true });
   const filter = name => monitor.getByRole("combobox", { name, exact: true });
   const feedbackId = monitor.getByLabel("Feedback ID", { exact: true });
@@ -671,10 +693,11 @@ async function exercise(browser, mobile) {
     const dash = page.locator("#dev-pr-dashboard");
     await dash.locator("article").first().waitFor();
     const dashboardFilter = state => dash.locator(`button[data-state="${state}"]`);
-    await dash.getByText("Pending · 3").waitFor();
+    await dash.getByText("Pending · 5").waitFor();
     assert.equal(await dashboardFilter("pending").getAttribute("aria-pressed"), "true");
     assert.equal(await dashboardFilter("cancelled").count(), 0);
-    assert.equal(await dash.locator("article").count(), 3);
+    assert.equal(await dash.locator("article").count(), 5);
+    assert.equal(await dash.locator("section button").count(),13);
     await dash.getByText(/@dev · astra · contributor/).waitFor();
     await dash.getByText("Verify the production fix").waitFor();
     assert.equal(await dash.getByText("Agent Working", {exact:true}).count(), 2);
@@ -715,7 +738,37 @@ async function exercise(browser, mobile) {
     await press(dash.locator('[data-state="validation_requested"]'));
     await dash.getByText("No items in this state.").waitFor();
     await press(dash.getByRole("button",{name:"Show all"}));
-    await dash.getByText("All work · 5").waitFor();
+    await dash.getByText("All work · 7").waitFor();
+    await press(dashboardFilter("pending"));
+    await dash.getByText("Pending · 5").waitFor();
+    await press(dash.locator(".prdash-item").filter({hasText:"PR #432"}));
+    const closeObsolete = dash.getByRole("button", {name:"Close as obsolete"});
+    assert.equal(await closeObsolete.count(), 0);
+    await press(dash.locator(".prdash-item").filter({hasText:"PR #431"}));
+    await press(closeObsolete);
+    const reason = dash.getByLabel("Reason for closure");
+    const confirmClosure = dash.getByRole("button", {name:"Confirm closure"});
+    await reason.fill("  ");
+    assert.ok(await confirmClosure.isDisabled());
+    await press(dash.getByRole("button", {name:"Cancel", exact:true}));
+    assert.equal(obsoleteWrites.length, 0);
+    await press(closeObsolete);
+    await reason.fill("  Replaced in main_workflow.  ");
+    await assertLayout(page, dash, label+" obsolete confirmation");
+    await press(confirmClosure);
+    await dash.getByRole("alert").filter({hasText:"Could not verify this PR."}).waitFor();
+    assert.equal(await reason.inputValue(), "  Replaced in main_workflow.  ");
+    await press(confirmClosure);
+    await dash.getByText("Pending · 4").waitFor();
+    assert.equal(await dash.getByText("Retire a legacy label").count(), 0);
+    await press(dashboardFilter("closed"));
+    await dash.getByText("Closed · 2").waitFor();
+    await press(dash.locator(".prdash-item").filter({hasText:"PR #431"}));
+    await dash.getByText("Feedback · Closed", {exact:true}).waitFor();
+    assert.equal(await closeObsolete.count(), 0);
+    await dash.getByText("Closed as obsolete · Replaced in main_workflow.").waitFor();
+    const expectedClosure = {feedback_id:423, head_sha:"e".repeat(40), reason:"Replaced in main_workflow."};
+    assert.deepEqual(obsoleteWrites, [expectedClosure, expectedClosure]);
     await press(dash.getByRole("button",{name:"Back to Developer"}));
     await nav.waitFor();
     await press(page.locator("#developer-tool-contributors"));
@@ -1192,6 +1245,22 @@ async function exercise(browser, mobile) {
     assert.equal(await row(206).getAttribute("data-stage"), "unknown", label + " stale PR state is not inferred from a lease");
     await press(button("Clear filters"));
     await count(activeCount);
+    // Feedback #405: same draft with its checks finished, first with a live claim, then a lapsed one.
+    const beforeDraftClaim = state;
+    for (const [lease, expected] of [[1200, "agent_working"], [252, "waiting_for_agent"]]) {
+      state = { ...beforeDraftClaim, rows: beforeDraftClaim.rows.map(r => r.feedback_id !== 207 ? r : { ...r,
+        conflict: false, failed_checks: 0, running_checks: 0, queued_checks: 0,
+        claims: r.claims.map(c => ({ ...c, lease_expires_at: time(lease), active_action: null })) }) };
+      await refresh();
+      await row(207).locator('[data-agent-action="' + expected + '"]').first().waitFor({ timeout: 5000 })
+        .catch(async () => assert.equal(await agentState(207), expected, label + " draft claim lease " + lease));
+      if (expected === "waiting_for_agent") {
+        await row(207).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: "git-workflow-" + label + "-lapsed-draft.png", animations: "disabled", caret: "hide" });
+      }
+    }
+    state = beforeDraftClaim;
+    await refresh();
     await assertAllCollapsed("after clearing filters again");
     await expand(204);
     await details.getByText(/Action remains locked\. Verify fork state before any retry\./i).waitFor();

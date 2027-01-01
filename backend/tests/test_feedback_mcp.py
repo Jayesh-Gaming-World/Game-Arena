@@ -44,7 +44,7 @@ EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
-    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action",
+    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action", "close_obsolete_feedback",
     # Bot action catalog admin tools are visible to the live database Owner.
     "add_action_category", "update_admin_action_request",
 }
@@ -517,6 +517,56 @@ def test_tools_end_to_end(client, github):
     assert "reporter" not in str(rule) and "Moved the bat hitbox." not in str(rule)
     assert call(client,token,"triage_feedback",id=first,learning=None)["isError"] is False
     assert not call(client,token,"get_review_knowledge",q="Stabilize the bat collision check.")["structuredContent"]["rules"]
+
+
+def test_close_obsolete_feedback_is_maintainer_only(client, github, monkeypatch):
+    from app import pr_obsolete
+
+    name = "close_obsolete_feedback"
+    args = dict(pr_number=431, feedback_id=423, actor="ChatGPT", head_sha="A" * 40,
+                reason="  Superseded by the label migration.  ")
+    calls = []
+
+    def close(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 3:
+            raise PermissionError("Maintainer identity changed.")
+        if len(calls) == 2:
+            raise pr_obsolete.ObsoleteError("The PR reopened.")
+        return {"id": 423, "status": "closed"}
+
+    monkeypatch.setattr(pr_obsolete, "close_obsolete", close)
+    for uid, login in [(202, "second-writer"), (303, "readerdev")]:
+        github["id"] = uid
+        _, tokens = sign_in(client, github, login)
+        token = tokens["access_token"]
+        assert name not in {t["name"] for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
+        denied = call(client, token, name, **args)
+        assert denied["isError"] and "structuredContent" not in denied
+        assert ("maintainer" if login == "second-writer" else "Insufficient scope") in denied["content"][0]["text"]
+
+    github["id"] = 101
+    _, owner = sign_in(client, github)
+    token = owner["access_token"]
+    tool = next(t for t in rpc(client, token, "tools/list").json()["result"]["tools"] if t["name"] == name)
+    assert tool["annotations"]["destructiveHint"] and not tool["annotations"]["readOnlyHint"]
+    assert set(tool["inputSchema"]["required"]) == set(args)
+    assert tool["securitySchemes"][0]["scopes"] == ["feedback:write"]
+    for key in args:
+        assert call(client, token, name, **{k: v for k, v in args.items() if k != key})["isError"]
+    for invalid in ({"actor": "  "}, {"head_sha": "x" * 40}, {"pr_number": True},
+                    {"feedback_id": 0}, {"reason": "  "}, {"reason": "x" * 501}, {"login": "forged"}):
+        assert call(client, token, name, **(args | invalid))["isError"]
+    assert not calls
+    assert call(client, token, name, **args)["structuredContent"] == {"id": 423, "status": "closed"}
+    identity = calls[0].pop("identity")
+    assert identity.login == "jayeshvenkat" and identity.user_id == "101"
+    assert calls == [args | dict(actor="chatgpt", head_sha="a" * 40,
+                                 reason=args["reason"].strip())]
+    failed = call(client, token, name, **args)
+    assert failed["isError"] and failed["content"][0]["text"] == "The PR reopened."
+    revoked = call(client, token, name, **args)
+    assert revoked["isError"] and "maintainer" in revoked["content"][0]["text"]
 
 
 def test_repair_delegations_require_active_owner(client, github):

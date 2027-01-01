@@ -313,6 +313,20 @@ TOOLS = [
             **LEARNING_PROPERTIES,
         }, ("id", "status", "pr_details")), WRITE, read_only=False,
     ),
+    _tool(
+        "close_obsolete_feedback", "Close as obsolete",
+        "Maintainers only. Close the feedback for a cancelled PR after confirming on GitHub "
+        "that the exact head is closed and unmerged. Supply the cancellation reason for the "
+        "audit log. Merged PRs still require post-merge verification.",
+        _schema({
+            "pr_number": pr_lifecycle.PR_NUMBER,
+            "feedback_id": pr_lifecycle.PR_NUMBER,
+            "head_sha": {**pr_lifecycle.PROOF["head_sha"], "description": "Exact cancelled PR head SHA."},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 500,
+                       "description": "Why the feedback is obsolete. Do not include secrets."},
+            "actor": {**ACTOR_PROPERTY, "minLength": 1, "description": "Acting maintainer's actor slug."},
+        }, ("pr_number", "feedback_id", "head_sha", "reason", "actor")), WRITE, read_only=False,
+    ),
 ]
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],
@@ -322,7 +336,7 @@ TOOLS.extend(
 )
 LIFECYCLE_TOOL_NAMES = frozenset(item["name"] for item in pr_lifecycle.TOOL_DEFINITIONS)
 BOT_COLLABORATION_TOOL_NAMES = frozenset(item["name"] for item in bot_collaboration.TOOL_DEFINITIONS)
-MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps", "list_repair_delegations", "cancel_pr_action", *pr_inbox.MAINTAINER_TOOLS))
+MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps", "list_repair_delegations", "cancel_pr_action", "close_obsolete_feedback", *pr_inbox.MAINTAINER_TOOLS))
 SETTING_NAME = {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,95}$"}
 SETTING_TOOLS = [
     _tool("get_setting_status", "Check application setting",
@@ -483,8 +497,8 @@ def _ci_queue_tool_allowed(name: str, identity: Identity) -> bool:
     return True
 
 
-def _validate_ci_queue_arguments(value: object, schema: dict, path: str = "arguments") -> None:
-    """Enforce the nested queue tool schema before passing arguments to the core."""
+def _validate_tool_arguments(value: object, schema: dict, path: str = "arguments") -> None:
+    """Enforce the nested tool schema before passing arguments to the core."""
     types = schema["type"]
     types = [types] if isinstance(types, str) else types
     checks = {"object": dict, "array": list, "string": str, "integer": int,
@@ -499,12 +513,12 @@ def _validate_ci_queue_arguments(value: object, schema: dict, path: str = "argum
         if unknown or missing:
             raise ToolError(f"{path}: unknown or missing arguments.")
         for key, item in value.items():
-            _validate_ci_queue_arguments(item, schema["properties"][key], f"{path}.{key}")
+            _validate_tool_arguments(item, schema["properties"][key], f"{path}.{key}")
     elif isinstance(value, list):
         if len(value) > schema.get("maxItems", len(value)):
             raise ToolError(f"{path}: too many items.")
         for index, item in enumerate(value):
-            _validate_ci_queue_arguments(item, schema["items"], f"{path}[{index}]")
+            _validate_tool_arguments(item, schema["items"], f"{path}[{index}]")
     elif isinstance(value, str):
         if not schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", len(value)):
             raise ToolError(f"{path}: invalid length.")
@@ -584,6 +598,24 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
             return pr_workflow.dispatch(name, arguments, identity)
         except pr_lifecycle.LifecycleError as error:
             raise ToolError(str(error)) from error
+    if name == "close_obsolete_feedback":
+        if not bot_collaboration.is_maintainer(identity):
+            raise ToolError("This tool requires the authenticated maintainer.")
+        _validate_tool_arguments(arguments, schema)
+        reason = arguments["reason"].strip()
+        if not reason:
+            raise ToolError("A reason is required.")
+        from app import pr_obsolete
+        try:
+            return pr_obsolete.close_obsolete(
+                identity=identity, actor=pr_lifecycle._actor(arguments["actor"]),
+                pr_number=arguments["pr_number"], feedback_id=arguments["feedback_id"],
+                head_sha=pr_lifecycle._sha(arguments["head_sha"]), reason=reason,
+            )
+        except PermissionError as error:
+            raise ToolError("This tool requires the authenticated maintainer.") from error
+        except (pr_lifecycle.LifecycleError, pr_obsolete.ObsoleteError) as error:
+            raise ToolError(str(error)) from error
     if name == "list_maintainer_apps":
         if not bot_collaboration.is_maintainer(identity):
             raise ToolError("This tool requires the authenticated maintainer.")
@@ -634,7 +666,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         # The core rechecks authorization and authenticated bot ownership as well.
         if not _ci_queue_tool_allowed(name, identity):
             raise ToolError("This tool requires an authorized CI queue staff role.")
-        _validate_ci_queue_arguments(arguments, schema)
+        _validate_tool_arguments(arguments, schema)
         if name == "ci_queue_heartbeat" and "is_queue_owner" in arguments:
             if ci_queue.queue_role(identity) != "owner":
                 raise ToolError("Only the authenticated maintainer may designate a queue owner.")

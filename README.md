@@ -119,6 +119,7 @@ Google and Facebook sign-in need these environment variables on the API:
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `DEV_MASTER_EMAILS` | External comma-separated verified Google addresses with recovery access and permission to edit the developer list |
 | `DEV_MODE_EMAILS` | Additional verified Google developers. Seeded from the environment and managed in Dev Secrets |
+| `DEV_MAINTAINER_GITHUB_IDS` | Server-only JSON mapping from lowercase verified Developer emails to pinned GitHub user IDs, e.g. `{"maintainer@example.org":"12345"}`. **PR Dashboard → Cancelled → Close as obsolete** also requires an active maintainer record. Leave unset to disable dashboard closure. The MCP tool `close_obsolete_feedback` uses GitHub OAuth independently. |
 | `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be a developer; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
