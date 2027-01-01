@@ -34,6 +34,8 @@ function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecre
   const [name, setName] = useState(entry?.name ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const developerList = entry?.name === "DEV_MODE_EMAILS" && entry.editable && !entry.sensitive;
   const masked = entry?.sensitive !== false;
   const duplicate = !entry && data.entries.some(item => item.name === name);
   const valid = /^[A-Z][A-Z0-9_]{0,95}$/.test(name);
@@ -42,14 +44,20 @@ function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecre
     event.preventDefault();
     if (busy || !valid || duplicate) return;
     const input = event.currentTarget.elements.namedItem("value") as HTMLInputElement;
-    if (!input.value.trim() || input.value.length > 8192) {
+    const value = developerList ? input.value.trim() : input.value;
+    if (developerList && !value && !confirmClear) {
+      setConfirmClear(true);
+      setError("");
+      return;
+    }
+    if ((!developerList && !value.trim()) || value.length > 8192) {
       setError("Enter a nonempty value of up to 8,192 characters.");
       return;
     }
     setBusy(true);
     setError("");
     // Never store credentials in React state, persistent storage or error messages.
-    const body = JSON.stringify({ value: input.value, version: entry?.version ?? 0 });
+    const body = JSON.stringify({ value, version: entry?.version ?? 0 });
     if (masked) input.value = "";
     try {
       const result = await apiRequest<{ name: string; version: number }>(apiBase, path + "/" + name, {
@@ -77,8 +85,9 @@ function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecre
     </label>
     {!entry && <small>{duplicate ? "Already listed. Use Edit to change its value."
       : "Start with a letter. Use up to 96 uppercase letters, digits or underscores."}</small>}
-    <label>{entry?.configured && masked ? "Replacement value" : "Value"}
-      <input type={masked ? "password" : "text"} name="value" required autoFocus={!!entry}
+    <label>{developerList ? "Developer emails" : entry?.configured && masked ? "Replacement value" : "Value"}
+      <input type={masked ? "password" : "text"} name="value" required={!developerList} autoFocus={!!entry}
+        onChange={() => setConfirmClear(false)}
         disabled={busy} autoComplete={masked ? "new-password" : "off"} spellCheck={false} autoCapitalize="none"
         defaultValue={masked ? "" : entry?.value ?? ""}
         onPaste={e => {
@@ -88,14 +97,20 @@ function Editor({ apiBase, token, entry, data, onDone, onCancel }: Pick<DevSecre
           }
         }} />
     </label>
+    {developerList ? <>
+      <small>Enter verified Google emails separated by commas. Only master developers can edit this list.
+        Changes apply to {data.environment} on the next request. DEV_MASTER_EMAILS stays active.</small>
+      {confirmClear && <div role="alert">Remove access for all developers outside DEV_MASTER_EMAILS?</div>}
+    </> : <>
     <small>{masked ? "Secret values stay hidden after saving." : "Developers can see this value."}
       {" "}Changes apply to {data.environment} only.</small>
     <small>Game Arena uses saved settings on the next request. If another service sends this credential, update it there too.</small>
+    </>}
     {error && <div role="alert">{error}</div>}
     <div className="devsec-row">
       <button className="devfb-btn" type="button" disabled={busy} onClick={onCancel}>Cancel</button>
       <button className="devfb-btn devfb-primary" disabled={busy || !valid || duplicate} type="submit">
-        {busy ? "Saving…" : "Save variable"}
+        {busy ? "Saving…" : confirmClear ? "Confirm removal" : "Save variable"}
       </button>
     </div>
   </form>;
@@ -166,7 +181,7 @@ export function DevSecretsPage({ apiBase, token, onBack, onClose }: DevSecretsPr
               <div>
                 <code>{item.name}</code>
                 <small>{sources[item.source]} · {!item.configured ? "Not configured" :
-                  item.sensitive ? "••••••••" : item.value}</small>
+                  item.sensitive ? "••••••••" : item.name === "DEV_MODE_EMAILS" && !item.value ? "Empty list" : item.value}</small>
               </div>
               {data.writable && item.editable ? <button className="devfb-btn" aria-label={"Edit " + item.name}
                 onClick={() => setEditing(item)}>Edit</button> : <small>{item.editable ? "Read only" : "View only"}</small>}

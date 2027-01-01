@@ -293,6 +293,8 @@ async function exercise(browser, mobile) {
   let secretConflict = true;
   const secretWrites = [];
   const inventory = { environment: "local", writable: true, entries: [
+    { name: "DEV_MASTER_EMAILS", sensitive: true, configured: true, editable: false, source: "environment", value: null, version: 0 },
+    { name: "DEV_MODE_EMAILS", sensitive: true, configured: true, editable: false, source: "imported", value: null, version: 1 },
     { name: "GITHUB_TOKEN", sensitive: true, configured: true, editable: true, source: "imported", value: null, version: 1 },
     { name: "GOOGLE_CLIENT_ID", sensitive: false, configured: true, editable: true, source: "imported", value: "fixture.apps.googleusercontent.com", version: 1 },
     { name: "DATABASE_URL", sensitive: true, configured: true, editable: false, source: "environment", value: null, version: 0 },
@@ -324,13 +326,15 @@ async function exercise(browser, mobile) {
       const { version, value } = request.postDataJSON();
       secretWrites.push({ name, version });
       const publicId = name === "GOOGLE_CLIENT_ID";
-      assert.equal(value, publicId ? "updated.apps.googleusercontent.com" : "dummy-value");
+      const emails = name === "DEV_MODE_EMAILS";
+      if (emails) assert.equal(value, version === 1 ? "one@example.org,two@example.org" : "");
+      else assert.equal(value, publicId ? "updated.apps.googleusercontent.com" : "dummy-value");
       if (secretConflict) {
         secretConflict = false;
         return route.fulfill({ status: 409, json: { detail: "dummy-value" } });
       }
       inventory.entries = inventory.entries.filter(e => e.name !== name);
-      if (publicId) inventory.entries.unshift({ name, sensitive: false, configured: true, editable: true,
+      if (publicId || emails) inventory.entries.unshift({ name, sensitive: false, configured: true, editable: true,
         source: "override", value, version: version + 1 });
       else inventory.entries.unshift({ name, sensitive: true, configured: true, editable: true,
         source: "override", value: null, version: version + 1 });
@@ -518,8 +522,14 @@ async function exercise(browser, mobile) {
     const value = secrets.locator('input[type="password"]');
     await secrets.getByText("Environment · 8000").waitFor();
     await secrets.locator("li").filter({hasText: "DATABASE_URL"}).getByText("View only").waitFor();
-    await secrets.getByText("Environment · ••••••••").waitFor();
-    await secrets.getByText("Imported · ••••••••").waitFor();
+    for (const name of ["DEV_MASTER_EMAILS", "DEV_MODE_EMAILS", "DATABASE_URL", "GITHUB_TOKEN"]) {
+      const row = secrets.locator("li").filter({hasText: name});
+      await row.getByText(/••••••••/).waitFor();
+      if (name.startsWith("DEV_")) {
+        await row.getByText("View only").waitFor();
+        assert.equal(await row.getByRole("button").count(), 0);
+      }
+    }
     await secrets.getByText("Imported · fixture.apps.googleusercontent.com").waitFor();
     await secrets.getByText("Imported · system").waitFor();
     assert.equal(await secrets.getByRole("button", { name: "Edit PORT" }).count(), 0);
@@ -566,6 +576,26 @@ async function exercise(browser, mobile) {
     await press(save);
     await secrets.getByText("Override · updated.apps.googleusercontent.com").waitFor();
     assert.deepEqual(secretWrites.at(-1), { name: "GOOGLE_CLIENT_ID", version: 1 });
+    Object.assign(inventory.entries.find(e => e.name === "DEV_MODE_EMAILS"),
+      { sensitive: false, editable: true, value: "one@example.org" });
+    await press(secrets.getByRole("button", { name: "Refresh" }));
+    const editEmails = secrets.getByRole("button", { name: "Edit DEV_MODE_EMAILS" });
+    await editEmails.waitFor();
+    assert.equal(await secrets.getByRole("button", { name: "Edit DEV_MASTER_EMAILS" }).count(), 0);
+    await press(editEmails);
+    const emails = secrets.getByLabel("Developer emails");
+    assert.equal(await emails.inputValue(), "one@example.org");
+    await emails.fill("one@example.org,two@example.org");
+    await press(save);
+    await secrets.getByText("Override · one@example.org,two@example.org").waitFor();
+    await press(editEmails);
+    await emails.fill("");
+    await press(save);
+    await secrets.getByRole("alert").waitFor();
+    assert.deepEqual(secretWrites.at(-1), { name: "DEV_MODE_EMAILS", version: 1 });
+    await press(secrets.getByRole("button", { name: "Confirm removal" }));
+    await secrets.getByText("Override · Empty list").waitFor();
+    assert.deepEqual(secretWrites.at(-1), { name: "DEV_MODE_EMAILS", version: 2 });
     secretAccess = false;
     const deniedAccess = page.waitForResponse(r => r.url().endsWith("/api/dev/secrets/access"));
     await press(secrets.getByRole("button", {name:"Back to Developer tools"}));

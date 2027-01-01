@@ -117,8 +117,9 @@ Google and Facebook sign-in need these environment variables on the API:
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `DEV_MODE_EMAILS` | Comma-separated emails that get Developer mode. Works only with a Google sign-in whose email Google has verified; leave empty to turn it off |
-| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be in `DEV_MODE_EMAILS`; leave empty to turn it off |
+| `DEV_MASTER_EMAILS` | External comma-separated verified Google addresses with recovery access and permission to edit the developer list |
+| `DEV_MODE_EMAILS` | Additional verified Google developers. Seeded from the environment and managed in Dev Secrets |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be a developer; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
 
@@ -355,8 +356,10 @@ Configured credentials show a mask. **Edit** accepts a replacement without retri
 **Add** creates an encrypted custom setting. History shows the last 100 changes by name, actor and time.
 Coordinate changes to webhook and CI credentials with their senders.
 
-- Every verified Google account in `DEV_MODE_EMAILS` can view Dev Secrets and add or replace
-  editable settings when encryption is configured. Grant Developer access only to trusted users.
+- Verified Google accounts in either list can use Dev Secrets and edit ordinary settings when
+  encryption is configured. Only members of `DEV_MASTER_EMAILS` can see and edit the managed
+  addresses. Set at least one recovery address externally. No master is inferred from existing
+  developers. Clearing the managed list leaves all masters in place. Grant Developer access only to trusted users.
   New audit records identify the signed-in Game Arena user as `developer:<user ID>`.
 - Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
   32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
@@ -373,7 +376,7 @@ MCP, feedback, CI and retention settings. Existing imports and edits survive res
 Verify **Imported** or **Override** for each setting before retiring its environment copy.
 Keep a recovery path for sign-in settings. A wrong Google client ID can lock out developers.
 
-**View only** covers database connections, the master key, `DEV_MODE_EMAILS`, environment
+**View only** covers database connections, the master key, `DEV_MASTER_EMAILS`, environment
 selection, host settings and platform metadata. On Vercel, keep `CRON_SECRET` external so the
 scheduler and server use the same value. Changing external settings requires a redeploy.
 

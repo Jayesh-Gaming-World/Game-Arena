@@ -21,6 +21,7 @@ SETTING = "GITHUB_TOKEN"
 def vault(client, monkeypatch):
     # Wait for background startup before setting up the pre-import environment.
     assert client.get(ACCESS).status_code == 401
+    monkeypatch.delenv("DEV_MASTER_EMAILS", raising=False)
     monkeypatch.delenv("VERCEL_ENV", raising=False)
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("DEV_SECRETS_ENV", "local")
@@ -68,6 +69,7 @@ def test_anonymous_access_denied(client):
     ("facebook", DEV_EMAIL, True),
 ])
 def test_access_requires_verified_allowlisted_google_email(client, monkeypatch, provider, email, verified):
+    monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
     headers = _bearer(_sign_in(client, monkeypatch, provider=provider, email=email, verified=verified))
     assert_denied(client, headers, 403)
 
@@ -122,7 +124,7 @@ def test_existing_variables_masking_versions_and_audit(client, dev, monkeypatch)
 
 def test_rejection_never_echoes_input(client, dev, caplog):
     for name in ("PATH", "DATABASE_URL", "DEV_SECRETS_MASTER_KEY", "DEV_SECRETS_ENV",
-                 "TEST_DATABASE_URL", "DEV_MODE_EMAILS", "VERCEL_ENV", "ARENA_LOCAL_DEV"):
+                 "TEST_DATABASE_URL", "DEV_MASTER_EMAILS", "VERCEL_ENV", "ARENA_LOCAL_DEV"):
         assert save(client, dev, name).status_code == 422
     for payload in ({"version": 1}, {"value": VALUE, "version": True},
                     {"value": VALUE, "version": 0, "extra": VALUE},
@@ -216,7 +218,7 @@ def test_vercel_view_only_and_masked_imports(client, dev, monkeypatch):
     assert rows[SETTING]["source"] == "imported" and rows[SETTING]["value"] is None
     monkeypatch.delenv(SETTING)
     assert runtime_config.getenv(SETTING) == VALUE
-    for name in ("DEV_MODE_EMAILS", "DEV_SECRETS_MASTER_KEY", "DATABASE_URL", "VERCEL_ENV",
+    for name in ("DEV_MASTER_EMAILS", "DEV_SECRETS_MASTER_KEY", "DATABASE_URL", "VERCEL_ENV",
                  "VERCEL", "POSTGRES_URL", "CRON_SECRET", "PORT", "VERCEL_GIT_COMMIT_SHA"):
         assert not rows[name]["editable"] and rows[name]["version"] == 0
         assert save(client, dev, name).status_code == 422
@@ -230,6 +232,7 @@ def test_vercel_view_only_and_masked_imports(client, dev, monkeypatch):
 def test_import_waits_for_key_and_rejects_mixed_keys(client, dev, monkeypatch):
     from app.dev_secrets import init_dev_secrets
 
+    monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
     key = os.environ["DEV_SECRETS_MASTER_KEY"]
     monkeypatch.delenv("DEV_SECRETS_MASTER_KEY")
     init_dev_secrets()
@@ -248,3 +251,44 @@ def test_managed_settings_reject_invalid_values(client, dev):
                           ("DEV_AC_RELOAD_EMAILS", "invalid"), ("FEEDBACK_MCP_READERS", "bad/name")):
         assert save(client, dev, name, invalid).status_code == 422
     assert save(client, dev, "FEEDBACK_MCP_READERS", "first, second").status_code == 200
+
+
+def test_only_external_masters_manage_access(client, dev, monkeypatch):
+    from app import auth
+    from app.dev_secrets import init_dev_secrets
+
+    name = "DEV_MODE_EMAILS"
+    master = "recovery@example.org"
+    monkeypatch.setenv("DEV_MASTER_EMAILS", f" {master.upper()}, {master} ")
+    monkeypatch.setenv(name, DEV_EMAIL)
+    init_dev_secrets()
+    owner = _bearer(_sign_in(client, monkeypatch, identity=dict(_identity(master, True), display_name="Owner")))
+    assert auth.developer_emails() == {master, DEV_EMAIL}
+    row = entries(client.get(PATH, headers=dev))[name]
+    assert not row["editable"] and row["sensitive"] and row["value"] is None
+    assert save(client, dev, name, DEV_EMAIL, 1).status_code == 403
+    assert save(client, dev, "CUSTOM_KEY").status_code == 200
+    rows = entries(client.get(PATH, headers=owner))
+    assert rows[name]["editable"] and rows[name]["value"] == DEV_EMAIL
+    assert not rows["DEV_MASTER_EMAILS"]["editable"] and rows["DEV_MASTER_EMAILS"]["value"] is None
+    assert save(client, owner, "DEV_MASTER_EMAILS", DEV_EMAIL).status_code == 422
+    assert save(client, owner, name, "bad-address", 1).status_code == 422
+    assert save(client, owner, name, f" {master}, {DEV_EMAIL.upper()}, {DEV_EMAIL}", 1).status_code == 200
+    assert runtime_config.getenv(name) == f"{DEV_EMAIL},{master}"
+    assert save(client, owner, name, "", 1).status_code == 409
+    assert save(client, owner, name, "", 2).status_code == 200
+    init_dev_secrets()
+    assert auth.developer_emails() == {master}
+    assert_denied(client, dev, 403)
+    assert entries(client.get(PATH, headers=owner))[name]["value"] == ""
+    monkeypatch.delenv("DEV_SECRETS_MASTER_KEY")
+    assert_denied(client, dev, 403)
+    assert client.get(ACCESS, headers=owner).status_code == 200
+
+
+def test_no_implicit_master_or_stale_privileges(client, dev, monkeypatch):
+    assert save(client, dev, "DEV_MODE_EMAILS", DEV_EMAIL).status_code == 403
+    monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
+    assert save(client, dev, "DEV_MODE_EMAILS", DEV_EMAIL).status_code == 200
+    monkeypatch.delenv("DEV_MASTER_EMAILS")
+    assert save(client, dev, "DEV_MODE_EMAILS", "", 1).status_code == 403

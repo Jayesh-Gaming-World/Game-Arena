@@ -146,9 +146,13 @@ returns `403` with `contributor_revoked`.
 
 These are two separate lists and must stay separate:
 
-- **`DEV_MODE_EMAILS`**: comma-separated, verified sign-in emails of trusted
-  active team members. Only these accounts get **Developer UI** access
-  (feedback triage, Private Contributors management, game controls).
+- **Developer UI** accepts verified Google addresses in either external `DEV_MASTER_EMAILS`
+  or encrypted `DEV_MODE_EMAILS`. Addresses are case insensitive and duplicates count once.
+  Set at least one master externally before rollout. Keep the old list through the first
+  encrypted import. Verify master sign-in and the imported list, then retire the old
+  environment copy. Only masters can read and change the list in Dev Secrets. Clearing it
+  preserves master access. Removing a master requires an external change and redeploy.
+  Remove the address from both lists to revoke all developer access.
 - **`approved_contributors`**: GitHub logins allowed to **open pull requests
   and use the Feedback MCP**. Being an approved Private Contributor never
   grants Developer UI access.
@@ -489,7 +493,7 @@ git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PU
 This is the reference for learning what each environment variable does and where it is used.
 It lists names only: never put actual values, especially secrets, in documentation or commits.
 After changing an external Vercel variable, redeploy for the change to take effect.
-Keep database settings, `DEV_SECRETS_MASTER_KEY`, `DEV_MODE_EMAILS` and Vercel's
+Keep database settings, `DEV_SECRETS_MASTER_KEY`, `DEV_MASTER_EMAILS` and Vercel's
 `CRON_SECRET` external. Give each environment its own backed-up, base64-encoded
 32-byte key. Deploy with the existing variables present and check **Developer → Dev Secrets**
 for **Imported** or **Override** before removing any application defaults. Startup skips
@@ -503,8 +507,9 @@ Standard operating-system and runtime variables such as `PATH`, `HOME`, `TMPDIR`
 | Name | What it's for | Where it's set | Files that read it | Where to get or regenerate it | Secret? |
 | --- | --- | --- | --- | --- | --- |
 | `DATABASE_URL` | Connection string for the main Postgres database, which stores games, accounts and feedback. | Auto-set by the Neon integration (Vercel Production); local only; GitHub Actions workflow (temporary disposable database) | [`.github/workflows/isolated-preview.yml`](../.github/workflows/isolated-preview.yml)<br>[`.github/workflows/multiplayer-browser.yml`](../.github/workflows/multiplayer-browser.yml)<br>[`backend/app/db.py`](../backend/app/db.py)<br>[`backend/tests/test_verify_restore.py`](../backend/tests/test_verify_restore.py)<br>[`backend/tools/verify_restore.py`](../backend/tools/verify_restore.py)<br>[`tools/check_db_guard.py`](../tools/check_db_guard.py)<br>[`tools/run-backend.sh`](../tools/run-backend.sh) | Neon console → Connect. Rotate the database role password in Neon, then sync the integration and redeploy. Locally, Docker Compose supplies its own database. | Yes |
-| `DEV_MODE_EMAILS` | Comma-separated verified Google emails allowed to use the Developer UI, including Add/Edit in Dev Secrets when encryption is configured. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Maintainer chooses trusted team members' verified sign-in emails and updates Vercel. | Private (personal data) |
-| `DEV_AC_RELOAD_EMAILS` | Comma-separated developers allowed to grant Arena Coins through Developer → Reload AC. Each must also be in `DEV_MODE_EMAILS`. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Maintainer selects a subset of the Developer UI users and updates Vercel. | Private (personal data) |
+| `DEV_MASTER_EMAILS` | Comma-separated verified Google emails with developer access and permission to manage the developer list. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Configure trusted recovery addresses externally and redeploy. | Private (personal data) |
+| `DEV_MODE_EMAILS` | Additional verified Google developers. | Vercel Production bootstrap, then encrypted database | [`backend/app/auth.py`](../backend/app/auth.py) | Masters edit the imported list in Dev Secrets. | Private (personal data) |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated developers allowed to grant Arena Coins through Developer → Reload AC. Each must also be a developer. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Maintainer selects a subset of the Developer UI users and updates Vercel. | Private (personal data) |
 | `GOOGLE_CLIENT_ID` | Identifies Game Arena when players sign in with Google. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Google Cloud Console → APIs & Services → Credentials → OAuth client. | No |
 | `FACEBOOK_APP_ID` | Identifies Game Arena when players sign in with Facebook. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Meta for Developers → the app → App settings → Basic. | No |
 | `FACEBOOK_APP_SECRET` | Proves to Facebook that the server is the registered app. | Vercel Production | [`backend/app/auth.py`](../backend/app/auth.py) | Meta for Developers → the app → App settings → Basic; reset the app secret there to rotate it. | Yes |
@@ -749,7 +754,7 @@ The application connects to Postgres only through `DATABASE_URL`.
    `/api/dev/contributors*`.
 5. Create the GitHub OAuth App for the MCP and set the MCP environment
    variables in Vercel.
-6. Set `DEV_MODE_EMAILS` for trusted team members only, and seed the owner
+6. Set `DEV_MASTER_EMAILS` for recovery and `DEV_MODE_EMAILS` for trusted team members only, and seed the owner
    and initial contributors in `approved_contributors`. Add the Developer UI
    **Private Contributors** page.
 7. Import the repo into Vercel and add `vercel.json` with

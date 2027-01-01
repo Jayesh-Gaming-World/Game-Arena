@@ -151,7 +151,15 @@ class RuntimeSettings:
 
 def read_override(name):
     """Runtime lookup. Credentials stay on the server and out of process environment."""
-    if not os.getenv("DEV_SECRETS_MASTER_KEY") or not config.is_editable(name):
+    if not config.is_editable(name):
+        return None
+    if not os.getenv("DEV_SECRETS_MASTER_KEY"):
+        if name == "DEV_MODE_EMAILS" and os.getenv(name):
+            # The legacy environment list is a bootstrap source only until the first import.
+            with get_connection() as conn:
+                if conn.execute("SELECT 1 FROM dev_secret_values WHERE environment=%s AND name=%s",
+                                (_environment(), name)).fetchone():
+                    return ""
         return None
     env = _environment()
     snapshot = _request_rows.get()
@@ -166,12 +174,15 @@ def read_override(name):
 
 
 def _validate(name, value):
+    if name == "DEV_MODE_EMAILS" and value == "":
+        return  # An explicit empty override revokes all managed access.
     if not value.strip() or "\x00" in value:
         raise HTTPException(422, "Provide a nonempty setting.")
     if name not in config.DYNAMIC:
         return
-    if name in {"DEV_AC_RELOAD_EMAILS", "FEEDBACK_MCP_READERS", "FEEDBACK_MCP_WRITERS", "CI_QUEUE_TEAM_LOGINS"}:
-        pattern = (r"[^@,\s]+@[^@,\s]+" if name == "DEV_AC_RELOAD_EMAILS"
+    email_list = name in {"DEV_MODE_EMAILS", "DEV_AC_RELOAD_EMAILS"}
+    if email_list or name in {"FEEDBACK_MCP_READERS", "FEEDBACK_MCP_WRITERS", "CI_QUEUE_TEAM_LOGINS"}:
+        pattern = (r"[^@,\s]+@[^@,\s]+" if email_list
                    else r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
         if not all(re.fullmatch(pattern, item.strip()) for item in value.split(",")):
             raise HTTPException(422, "Provide a comma-separated list of valid accounts.")
@@ -203,8 +214,9 @@ def access(authorization: str | None = Header(default=None)):
 
 @router.get("")
 def inventory(authorization: str | None = Header(default=None)):
-    auth.require_developer(authorization)
+    developer = auth.require_developer(authorization)
     with get_connection() as conn:
+        master = auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True)
         env, key = _environment(), _key()
         rows = conn.execute("""
             SELECT v.name,v.version,v.key_id,v.sealed,h.action FROM dev_secret_values v
@@ -219,7 +231,8 @@ def inventory(authorization: str | None = Header(default=None)):
     writable = bool(key and all(row["key_id"] == hashlib.sha256(key).digest() for row in rows))
     entries = []
     for name in sorted(config.NAMES | stored.keys()):
-        sensitive = config.is_sensitive(name)
+        managed_list = name == "DEV_MODE_EMAILS"
+        sensitive = config.is_sensitive(name) and not (managed_list and master and writable)
         row = stored.get(name)
         present = bool(os.getenv(name))
         source = "environment" if present else "unset"
@@ -229,7 +242,8 @@ def inventory(authorization: str | None = Header(default=None)):
             if not sensitive:
                 value = _decrypt(row, env, name, key) if writable else None
         entries.append(dict(name=name, sensitive=sensitive, configured=bool(row or present),
-                            editable=config.is_editable(name), version=row["version"] if row else 0,
+                            editable=config.is_editable(name) and (not managed_list or master),
+                            version=row["version"] if row else 0,
                             source=source, value=value))
     return dict(environment=env, writable=writable, entries=entries, history=history)
 
@@ -237,7 +251,7 @@ def inventory(authorization: str | None = Header(default=None)):
 class Edit(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: int = Field(ge=0, lt=2**63-1)
-    value: SecretStr = Field(min_length=1, max_length=8192)
+    value: SecretStr = Field(max_length=8192)
 
 
 @router.put("/{name}")
@@ -246,12 +260,17 @@ def save(name: Annotated[str, Path(pattern=NAME)], edit: Edit, authorization: st
     actor = f"developer:{developer['id']}"
     with get_connection() as conn:
         env, key = _environment(), _key()
+        if name == "DEV_MODE_EMAILS" and not auth.is_dev_user(
+                conn, developer["id"], developer["provider"], master_only=True):
+            raise HTTPException(403, "Master developer access required.")
         if not key:
             raise HTTPException(503, "Configure the external encryption key before editing.")
         if not config.is_editable(name):
             raise HTTPException(422, "This setting is managed outside Dev Secrets.")
         value = edit.value.get_secret_value()
         _validate(name, value)
+        if name == "DEV_MODE_EMAILS":
+            value = ",".join(sorted(auth.parse_emails(value)))
         try:
             data = value.encode()
         except UnicodeError:

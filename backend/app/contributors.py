@@ -1,7 +1,7 @@
 """Approved contributors allowlist: Postgres storage, public read API, and trusted-dev admin API.
 
 Adding a GitHub username here grants PR contribution and Feedback MCP access only.
-Developer UI access remains strictly gated by the trusted DEV_MODE_EMAILS list in app.auth.
+Developer UI access remains strictly gated by the verified developer lists in app.auth.
 """
 from __future__ import annotations
 

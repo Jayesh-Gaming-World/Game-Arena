@@ -259,15 +259,28 @@ def verify_apple(id_token: str) -> dict[str, Any]:
     }
 
 
+def parse_emails(value: str) -> frozenset[str]:
+    return frozenset(item.strip().lower() for item in value.split(",") if item.strip())
+
+
+def master_emails() -> frozenset[str]:
+    return parse_emails(os.getenv("DEV_MASTER_EMAILS", ""))
+
+
 def developer_emails() -> frozenset[str]:
-    """Emails allowed into Developer mode, from the comma-separated DEV_MODE_EMAILS."""
-    entries = (entry.strip().lower() for entry in os.environ.get("DEV_MODE_EMAILS", "").split(","))
-    return frozenset(entry for entry in entries if entry)
+    try:
+        managed = parse_emails(_env("DEV_MODE_EMAILS"))
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        # Never restore a revoked legacy address if the stored list cannot be decrypted.
+        managed = frozenset()
+    return master_emails() | managed
 
 
-def is_dev_user(connection: Any, user_id: int, provider: str) -> bool:
-    """True only for a Google session whose verified Google email is on the developer list."""
-    allowed = developer_emails()
+def is_dev_user(connection: Any, user_id: int, provider: str, *, master_only: bool = False) -> bool:
+    """Only verified Google identities qualify, including for external recovery access."""
+    allowed = master_emails() if master_only else developer_emails()
     if not allowed or provider != "google":
         return False
     rows = connection.execute(
