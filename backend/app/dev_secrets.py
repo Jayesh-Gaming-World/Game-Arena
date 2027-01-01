@@ -111,23 +111,41 @@ def _environment():
     return env
 
 
-def _key():
+def _key(name="DEV_SECRETS_MASTER_KEY"):
     try:
-        raw = base64.b64decode(os.getenv("DEV_SECRETS_MASTER_KEY", ""), altchars=b"-_", validate=True)
+        raw = base64.b64decode(os.getenv(name, ""), altchars=b"-_", validate=True)
     except ValueError:
         return None
     return raw if len(raw) == 32 else None
+
+
+def _active_key(rows):
+    """Select from the external keys using the same snapshot as the encrypted rows."""
+    primary = _key()
+    if not primary or not rows:
+        return primary
+    ids = {bytes(row["key_id"]) for row in rows if row["key_id"] is not None}
+    if not ids:
+        return primary
+    for key in (primary, _key("DEV_SECRETS_NEXT_KEY")):
+        if key and ids == {hashlib.sha256(key).digest()}:
+            return key
+    return None  # Mixed or unknown key IDs must never accept a write.
 
 
 def _aad(env, name, version):
     return f"game-arena:v1:{env}:{name}:{version}".encode()
 
 
+def _seal(key, data, aad):
+    nonce = secrets.token_bytes(12)
+    return nonce + AESGCM(key).encrypt(nonce, data, aad)
+
+
 def _write(conn, env, key, name, data, version, actor, action, protected=True):
     sealed = key_id = plain = None
     if protected:
-        nonce = secrets.token_bytes(12)
-        sealed = nonce + AESGCM(key).encrypt(nonce, data, _aad(env, name, version))
+        sealed = _seal(key, data, _aad(env, name, version))
         key_id = hashlib.sha256(key).digest()
     else:
         plain = data.decode()
@@ -149,7 +167,8 @@ def _import_environment(conn, only=None):
     rows = conn.execute("""
         SELECT name, version, listed, key_id, is_protected, unprotected_value IS NOT NULL AS has_plain FROM dev_secret_values WHERE environment=%s
     """, (env,)).fetchall()
-    if any(r["key_id"] is not None and r["key_id"] != hashlib.sha256(key).digest() for r in rows):
+    key = _active_key(rows)
+    if not key:
         return
     for row in rows:
         name = row["name"]
@@ -165,6 +184,10 @@ def _import_environment(conn, only=None):
 def _read_value(row, env, name, key):
     if not row["is_protected"]:
         return row["unprotected_value"]
+    return _decrypt(row, env, name, key)
+
+
+def _decrypt(row, env, name, key):
     if key:
         blob = bytes(row["sealed"])
         try:
@@ -180,7 +203,7 @@ _request_rows = ContextVar("runtime_setting_rows", default=None)
 def _load_rows(env):
     with get_connection() as conn:
         rows = conn.execute("""
-            SELECT name,sealed,version,is_protected,unprotected_value FROM dev_secret_values
+            SELECT name,sealed,version,key_id,is_protected,unprotected_value FROM dev_secret_values
             WHERE environment=%s AND (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AND name=ANY(%s)
         """, (env, sorted(config.DYNAMIC))).fetchall()
     return {r["name"]: r for r in rows}
@@ -221,12 +244,12 @@ def read_override(name):
     snapshot = _request_rows.get()
     if snapshot is not None and name in config.DYNAMIC:
         row = snapshot.get(name)
-        return _read_value(row, env, name, _key()) if row else None
+        return _read_value(row, env, name, _active_key([row])) if row else None
     with get_connection() as conn:
         row = conn.execute("""
-            SELECT sealed,version,is_protected,unprotected_value FROM dev_secret_values WHERE environment=%s AND (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AND name=%s
+            SELECT sealed,version,key_id,is_protected,unprotected_value FROM dev_secret_values WHERE environment=%s AND (sealed IS NOT NULL OR unprotected_value IS NOT NULL) AND name=%s
         """, (env, name)).fetchone()
-    return _read_value(row, env, name, _key()) if row else None
+    return _read_value(row, env, name, _active_key([row])) if row else None
 
 
 def _validate(name, value):
@@ -273,7 +296,7 @@ def inventory(authorization: str | None = Header(default=None)):
     developer = auth.require_developer(authorization)
     with get_connection() as conn:
         master = auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True)
-        env, key = _environment(), _key()
+        env = _environment()
         rows = conn.execute("""
             SELECT v.name,v.version,v.key_id,v.sealed,v.listed,v.is_protected,v.unprotected_value,h.action FROM dev_secret_values v
             LEFT JOIN dev_secret_history h USING (environment,name,version)
@@ -284,7 +307,8 @@ def inventory(authorization: str | None = Header(default=None)):
             SELECT name,action,actor,at FROM dev_secret_history
             WHERE environment=%s AND name=ANY(%s) ORDER BY at DESC LIMIT 100
         """, (env, sorted(listed))).fetchall()
-    writable = bool(key and all(r["key_id"] is None or r["key_id"] == hashlib.sha256(key).digest() for r in rows))
+    key = _active_key(rows)
+    writable = bool(key)
     entries = []
     for name, row in sorted(listed.items()):
         managed_list = name == "DEV_MODE_EMAILS"
@@ -303,16 +327,22 @@ def inventory(authorization: str | None = Header(default=None)):
                             can_change_protection=master and _managed(name) and not _must_protect(name),
                             removable=master and _managed(name), version=row["version"],
                             source=source, value=value))
-    return dict(environment=env, writable=writable, can_manage=True, master=master, entries=entries, history=history)
+    result = dict(environment=env, writable=writable, can_manage=True, master=master, entries=entries, history=history)
+    if master:
+        result["rotation"] = _rotation(env, [r for r in rows if r["sealed"] is not None])
+    return result
 
 
-def _lock_settings(conn, env, key):
-    if not key:
+def _lock_settings(conn, env):
+    if not _key():
         raise HTTPException(503, "Configure the external encryption key before editing.")
     conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
-    if conn.execute("SELECT 1 FROM dev_secret_values WHERE environment=%s AND key_id<>%s LIMIT 1",
-                    (env, hashlib.sha256(key).digest())).fetchone():
+    rows = conn.execute("SELECT DISTINCT key_id FROM dev_secret_values WHERE environment=%s AND key_id IS NOT NULL",
+                        (env,)).fetchall()
+    key = _active_key(rows)
+    if not key:
         raise HTTPException(503, "The configured encryption key does not match this environment.")
+    return key
 
 
 def _must_protect(name):
@@ -326,8 +356,7 @@ def _manage(conn, name):
     if not _managed(name):
         raise HTTPException(422, "This setting is managed outside Dev Secrets.")
     env = _environment()
-    _lock_settings(conn, env, _key())
-    return env
+    return env, _lock_settings(conn, env)
 
 
 class Registration(BaseModel):
@@ -336,7 +365,7 @@ class Registration(BaseModel):
 
 
 def register_name(conn, name, protected, master, actor):
-    env = _manage(conn, name)
+    env, key = _manage(conn, name)
     if not protected and _must_protect(name):
         raise HTTPException(422, "This name requires protection.")
     existing = conn.execute("""
@@ -376,6 +405,75 @@ def setting_status(conn, name):
     return row
 
 
+def _rotation(env, rows):
+    current = _active_key(rows)
+    staged = _key("DEV_SECRETS_NEXT_KEY")
+    token = None
+    if not current:
+        status = "blocked"
+    elif not rows:
+        status = "empty"
+    elif not os.getenv("DEV_SECRETS_NEXT_KEY"):
+        status = "needs_key"
+    elif not staged or staged == _key():
+        status = "blocked"
+    elif current == staged:
+        status = "complete"
+    else:
+        status = "ready"
+        # Bind confirmation to this environment, staged key and exact inventory.
+        digest = hashlib.sha256(env.encode() + hashlib.sha256(staged).digest())
+        for row in sorted(rows, key=lambda r: r["name"]):
+            digest.update(_aad(env, row["name"], row["version"]))
+            digest.update(hashlib.sha256(row["sealed"]).digest())
+        token = digest.hexdigest()
+    return {"status": status, "token": token}
+
+
+class Rotation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.post("/rotate")
+def rotate(request: Rotation, authorization: str | None = Header(default=None)):
+    developer = auth.require_developer(authorization)
+    env = _environment()
+    with get_connection() as conn:
+        if not auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True):
+            raise HTTPException(403, "Master developer access required.")
+        # Same lock as edits and startup import. Plain SELECTs can still read the old snapshot.
+        conn.execute("LOCK TABLE dev_secret_values IN SHARE ROW EXCLUSIVE MODE")
+        rows = conn.execute("""
+            SELECT name,version,sealed,key_id FROM dev_secret_values WHERE environment=%s AND sealed IS NOT NULL
+        """, (env,)).fetchall()
+        expected = _rotation(env, rows)["token"]
+        if not expected or not secrets.compare_digest(expected, request.token):
+            raise HTTPException(409, "Rotation unavailable or settings changed. Refresh before retrying.")
+        old, new = _key(), _key("DEV_SECRETS_NEXT_KEY")
+        new_id = hashlib.sha256(new).digest()
+        try:
+            for row in rows:
+                name = row["name"]
+                data = _decrypt(row, env, name, old).encode()
+                sealed = _seal(new, data, _aad(env, name, row["version"]))
+                saved = conn.execute("""
+                    UPDATE dev_secret_values SET sealed=%s,key_id=%s
+                    WHERE environment=%s AND name=%s RETURNING sealed,version,key_id
+                """, (sealed, new_id, env, name)).fetchone()
+                if (not saved or saved["key_id"] != new_id or
+                        not secrets.compare_digest(data, _decrypt(saved, env, name, new).encode())):
+                    raise ValueError()
+        except (HTTPException, ValueError):
+            raise HTTPException(409, "Rotation verification failed. No values were changed.") from None
+        conn.execute("""
+            INSERT INTO dev_secret_history(environment,name,version,actor,action)
+            SELECT %s,'DEV_SECRETS_MASTER_KEY',COALESCE(MAX(version),0)+1,%s,'rotate'
+            FROM dev_secret_history WHERE environment=%s AND name='DEV_SECRETS_MASTER_KEY'
+        """, (env, f"developer:{developer['id']}", env))
+    return {"count": len(rows)}
+
+
 @router.post("/{name}")
 def add_name(name: Annotated[str, Path(pattern=NAME)], registration: Registration,
              authorization: str | None = Header(default=None)):
@@ -391,6 +489,15 @@ class Removal(BaseModel):
     confirm: Literal[True]
 
 
+def _retain_rotation_marker(conn, env, key):
+    # Until promotion, the last sealed row identifies the staged key for new writes.
+    # The caller holds the settings lock. Rejecting here rolls back the entire edit.
+    if key != _key() and not conn.execute(
+        "SELECT 1 FROM dev_secret_values WHERE environment=%s AND sealed IS NOT NULL LIMIT 1", (env,)
+    ).fetchone():
+        raise HTTPException(409, "Promote the rotated key before clearing the last encrypted value.")
+
+
 @router.delete("/{name}")
 def remove_name(name: Annotated[str, Path(pattern=NAME)], removal: Removal,
                 authorization: str | None = Header(default=None)):
@@ -398,13 +505,14 @@ def remove_name(name: Annotated[str, Path(pattern=NAME)], removal: Removal,
     with get_connection() as conn:
         if not auth.is_dev_user(conn, developer["id"], developer["provider"], master_only=True):
             raise HTTPException(403, "Master developer access required.")
-        env = _manage(conn, name)
+        env, key = _manage(conn, name)
         removed = conn.execute("""
             UPDATE dev_secret_values SET listed=FALSE, unprotected_value=NULL, sealed=NULL, key_id=NULL, version=version+1
             WHERE environment=%s AND name=%s AND listed AND version=%s RETURNING name
         """, (env, name, removal.version)).fetchone()
         if not removed:
             raise HTTPException(409, "Setting changed. Refresh and try again.")
+        _retain_rotation_marker(conn, env, key)
         conn.execute("""
             INSERT INTO dev_secret_history(environment,name,version,actor,action)
             VALUES (%s,%s,%s,%s,'remove')
@@ -420,7 +528,7 @@ class Edit(BaseModel):
 
 
 def edit_setting(conn, name, edit, master, actor):
-    env = _manage(conn, name)
+    env, key = _manage(conn, name)
     row = setting_status(conn, name)
     protected = row["is_protected"] if edit.is_protected is None else edit.is_protected
     if not master and (row["is_protected"] or protected or _must_protect(name)):
@@ -441,7 +549,9 @@ def edit_setting(conn, name, edit, master, actor):
     action = "edit" if row["configured"] or os.getenv(name) else "add"
     if protected != row["is_protected"]:
         action = "protect" if protected else "unprotect"
-    _write(conn, env, _key(), name, data, version, actor, action, protected)
+    _write(conn, env, key, name, data, version, actor, action, protected)
+    if not protected:
+        _retain_rotation_marker(conn, env, key)
     return {"name": name, "version": version}
 
 

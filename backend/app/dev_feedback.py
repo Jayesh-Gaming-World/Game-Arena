@@ -196,10 +196,42 @@ def workflow_dashboard(
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     authorization: str | None = Header(default=None),
 ) -> dict:
-    require_developer(authorization)
+    developer = require_developer(authorization)
     from app.dev_git_workflow import dashboard
+    from app.pr_obsolete import dashboard_maintainer
 
-    return dashboard(state, limit, offset)
+    page = dashboard(state, limit, offset)
+    with get_connection() as conn:
+        allowed = dashboard_maintainer(conn, developer) is not None
+    for row in page["rows"]:
+        row["can_close_obsolete"] = allowed and row["state"] == "cancelled" and row["feedback_status"] == "in_progress"
+        if not row["can_close_obsolete"]:
+            row.pop("head_sha", None)
+    return page
+
+
+class ObsoleteClosure(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    feedback_id: int = Field(ge=1, le=2_147_483_647)
+    head_sha: str = Field(pattern=r"^[a-f0-9]{40}$")
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/git-workflow/dashboard/{pr_number}/close-obsolete")
+def close_obsolete_feedback(
+    pr_number: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    payload: ObsoleteClosure,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    developer = require_developer(authorization)
+    from app.pr_obsolete import ObsoleteError, close_obsolete
+
+    try:
+        return close_obsolete(developer=developer, actor="human", pr_number=pr_number, **payload.model_dump())
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except ObsoleteError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @router.get("/git-workflow/dashboard/{pr_number}/history")

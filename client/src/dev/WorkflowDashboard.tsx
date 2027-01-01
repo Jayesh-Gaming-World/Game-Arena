@@ -14,6 +14,7 @@ type Event = {
   role: string; duration: number | null; outcome: string | null;
 };
 type Work = {
+  feedback_status: string; head_sha: string | null; can_close_obsolete: boolean;
   feedback_id: number; message: string; pr_number: number | null; state: string;
   github_login: string | null; actor: string | null; performer_role: string | null;
   started_at: string | null; lease_expires_at: string | null; next_check_at: string | null;
@@ -29,7 +30,7 @@ const labels: Record<string, string> = {
   backfill_v1: "Imported into workflow", backfill_github_opened_draft: "Opened as Draft",
   backfill_github_opened_ready: "Opened as Ready", backfill_github_ready_for_review: "Marked ready for review",
   backfill_github_convert_to_draft: "Moved to Draft", feedback_unassigned: "Feedback needs a fixer",
-  feedback_fixed: "Feedback already marked fixed",
+  feedback_fixed: "Feedback already marked fixed", closed_obsolete: "Closed as obsolete",
 };
 const label = (key: string) => labels[key] ?? words(key).replace(/^./, c => c.toUpperCase());
 const time = (value: string) => new Date(value).toLocaleString(undefined, {
@@ -99,7 +100,7 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
           <strong>Round {round}</strong>
           <ol>{events.map(event => <li key={event.cursor}>
             <time dateTime={event.at}>{time(event.at)}</time>
-            <span>{label(event.action)}{event.detail && " · " + words(event.detail)}
+            <span>{label(event.action)}{event.detail && " · " + (event.action === "closed_obsolete" ? event.detail : words(event.detail))}
               <small>{label(event.state)}{event.outcome && " · " + words(event.outcome)}</small></span>
             <span>{event.action.startsWith("backfill_github_") ? "GitHub · @" + event.login : identity(event.login, event.actor, event.role)}</span>
             <span>{event.duration !== null ? durationLabel(event.duration) : "—"}
@@ -115,7 +116,54 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
   </div>;
 }
 
-function Item({ row, now, apiBase, token }: Access & { row: Work; now: string }) {
+function CloseObsolete({ row, apiBase, token, onClosed }: Access & { row: Work; onClosed: () => void }) {
+  const [reason, setReason] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit() {
+    if (!reason?.trim() || saving || closed) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ id: number; status: string }>(apiBase,
+        `/api/dev/git-workflow/dashboard/${row.pr_number}/close-obsolete`, {
+          method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" },
+          body: JSON.stringify({ feedback_id: row.feedback_id, head_sha: row.head_sha, reason: reason.trim() }),
+        });
+      if (result.id !== row.feedback_id || result.status !== "closed") throw new Error();
+      setClosed(true);
+      onClosed();
+    } catch (e) {
+      setError(isApiError(e) && [400, 403, 409].includes(e.status) ? e.detail :
+        "Could not confirm closure. Refresh the dashboard before trying again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (closed) return <p role="status">Feedback #{row.feedback_id} closed as obsolete.</p>;
+  if (reason === null) return <button type="button" className="devfb-btn" onClick={() => setReason("")}>Close as obsolete</button>;
+  return <form className="prdash-obsolete" onSubmit={e => { e.preventDefault(); void submit(); }}>
+    <strong>Close feedback #{row.feedback_id} as obsolete?</strong>
+    <small>PR #{row.pr_number} will stay cancelled. The reason will be recorded in the work history.</small>
+    <label>Reason for closure
+      <textarea required maxLength={500} rows={3} value={reason} disabled={saving}
+        onChange={e => setReason(e.target.value)} />
+    </label>
+    {error && <span role="alert" className="prdash-drop">{error}</span>}
+    <div className="prdash-line">
+      <button type="button" disabled={saving} className="devfb-btn" onClick={() => { setReason(null); setError(""); }}>Cancel</button>
+      <button type="submit" disabled={saving || !reason.trim()} className="devfb-btn devfb-danger">
+        {saving ? "Closing…" : "Confirm closure"}
+      </button>
+    </div>
+  </form>;
+}
+
+function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now: string; onClosed: () => void }) {
+  const canClose = row.state === "cancelled" && row.can_close_obsolete && row.feedback_status === "in_progress" && row.pr_number && row.head_sha;
   const [expanded, setExpanded] = useState(false);
   const waiting = row.next_check_at && Date.parse(row.next_check_at) > Date.parse(now);
   const finished = ["closed", "cancelled"].includes(row.state);
@@ -129,10 +177,11 @@ function Item({ row, now, apiBase, token }: Access & { row: Work; now: string })
       </span>
       <span>
         <strong data-state={row.state}>{label(row.state)}</strong>
+        {row.state === "cancelled" && row.feedback_status && <small>Feedback · {label(row.feedback_status)}</small>}
         <small>{time(row.updated_at)}</small>
       </span>
       <span>
-        <strong>{blocked && row.reason ? label(row.reason) : actions[row.state]}</strong>
+        <strong>{canClose ? "Review for closure" : blocked && row.reason ? label(row.reason) : actions[row.state]}</strong>
         {row.lease_expires_at ? <small>Lease ends {time(row.lease_expires_at)}</small> :
           waiting && row.next_check_at ? <small>Next check {time(row.next_check_at)}</small> : null}
       </span>
@@ -143,7 +192,8 @@ function Item({ row, now, apiBase, token }: Access & { row: Work; now: string })
         {!!row.dropped_count && <small className="prdash-drop">Dropped attempts · {row.dropped_count}</small>}
       </span>
     </button>
-    {expanded && (row.pr_number ? <History apiBase={apiBase} token={token} number={row.pr_number} updated={row.updated_at} /> :
+    {expanded && canClose && <CloseObsolete key={row.head_sha} row={row} apiBase={apiBase} token={token} onClosed={onClosed} />}
+    {expanded && (row.pr_number ? <History key={row.feedback_status} apiBase={apiBase} token={token} number={row.pr_number} updated={row.updated_at} /> :
       <p>No PR history yet. {row.message}</p>)}
   </article>;
 }
@@ -225,7 +275,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
       </div>
       {data && data.rows.length === 0 && <p>No items in this state.</p>}
       {!!data?.rows.length && <div className="prdash-columns"><span>PR & feedback</span><span>Status</span><span>Next action</span><span>Agent</span></div>}
-      {data?.rows.map(row => <Item apiBase={apiBase} token={token} key={row.feedback_id + "-" + row.pr_number} row={row} now={data.server_time} />)}
+      {data?.rows.map(row => <Item apiBase={apiBase} token={token} key={row.feedback_id + "-" + row.pr_number} row={row} now={data.server_time} onClosed={() => refresh(r => r + 1)} />)}
       {data && data.total > limit && <nav className="prdash-line" aria-label="Pages">
         <button className="devfb-btn" disabled={!offset} onClick={() => setOffset(offset - limit)}>Previous</button>
         <span>{offset + 1}–{offset + data.rows.length} of {data.total}</span>

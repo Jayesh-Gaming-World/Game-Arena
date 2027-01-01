@@ -26,6 +26,7 @@ SESSION_DAYS = 30
 SESSION_COOKIE = "mb_session"
 # The web app gets this instead of a token. The real session stays in the HttpOnly cookie.
 WEB_SESSION_MARKER = "cookie-session"
+IDENTITY_LOCK_NAMESPACE = 277
 # Session token from the HttpOnly cookie on this request, used when no bearer token is sent.
 session_cookie_token: ContextVar[str | None] = ContextVar("session_cookie_token", default=None)
 APPLE_JWKS = PyJWKClient("https://appleid.apple.com/auth/keys")
@@ -481,22 +482,39 @@ def _guest_id_for_transfer(value: str | None) -> str | None:
         return None
 
 
+def _find_identity(connection: Any, provider: Provider, provider_user_id: str) -> dict[str, Any] | None:
+    return connection.execute(
+        """
+        SELECT users.id, users.display_name
+        FROM user_identities
+        JOIN users ON users.id = user_identities.user_id
+        WHERE user_identities.provider = %s
+          AND user_identities.provider_user_id = %s
+        """,
+        (provider, provider_user_id),
+    ).fetchone()
+
+
+def _lock_identity_creation(connection: Any, provider: Provider, provider_user_id: str) -> None:
+    """Let one request at a time create this account. Postgres releases it with the transaction."""
+    connection.execute(
+        "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
+        (IDENTITY_LOCK_NAMESPACE, f"{provider}:{provider_user_id}"),
+    )
+
+
 def _upsert_identity(
     provider: Provider,
     identity: dict[str, Any],
     guest_id: str | None = None,
 ) -> tuple[int, str, bool, int]:
     with get_connection() as connection:
-        existing = connection.execute(
-            """
-            SELECT users.id, users.display_name
-            FROM user_identities
-            JOIN users ON users.id = user_identities.user_id
-            WHERE user_identities.provider = %s
-              AND user_identities.provider_user_id = %s
-            """,
-            (provider, identity["provider_user_id"]),
-        ).fetchone()
+        existing = _find_identity(connection, provider, identity["provider_user_id"])
+        if existing is None:
+            # A double tap or second tab may be creating this account right now.
+            # Wait for it, then look again so only one request creates it.
+            _lock_identity_creation(connection, provider, identity["provider_user_id"])
+            existing = _find_identity(connection, provider, identity["provider_user_id"])
         email = identity.get("email")
         email_verified = bool(email) and bool(identity.get("email_verified"))
         # The provider profile name is private: it is only returned in the account export.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan two exhaustive pytest file shards; combine their exact-run reports."""
+"""Plan up to three exhaustive pytest file shards; combine their exact-run reports."""
 import argparse
 import json
 import math
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+MAX_SHARDS = 3
 ROOT = Path(__file__).resolve().parents[1]
 TEST_PATH = re.compile(r"backend/(?:[A-Za-z0-9_-]+/)*(?:test_[A-Za-z0-9_-]+|[A-Za-z0-9_-]+_test)\.py\Z")
 CACHE_TESTS = ("backend/tests/test_cache_headers.py", "backend/tests/test_static_assets.py")
@@ -47,10 +48,10 @@ def plan(root, scope, web, weights):
             # New files get a conservative per-test estimate (at least one).
             weight = max(1, len(re.findall(r"^\s*(?:async\s+)?def\s+test_", (root / path).read_text(encoding="utf-8"), re.M)))
         estimates[path] = weight
-    shards = [[], []]
-    totals = [0.0, 0.0]
+    shards = [[] for _ in range(MAX_SHARDS)]
+    totals = [0.0] * MAX_SHARDS
     for path in sorted(selected, key=lambda p: (-estimates[p], p)):
-        index = min(range(2), key=lambda i: (totals[i], i))
+        index = min(range(MAX_SHARDS), key=lambda i: (totals[i], i))
         shards[index].append(path)
         totals[index] += estimates[path]
     result = [{"shard": i + 1, "paths": " ".join(sorted(paths))} for i, paths in enumerate(shards) if paths]
@@ -62,13 +63,13 @@ def plan(root, scope, web, weights):
 
 def combine(matrix, report_dir, output, prefix=""):
     expected = matrix["include"]
-    if not expected or len(expected) > 2:
+    if not expected or len(expected) > MAX_SHARDS:
         raise ValueError("Invalid expected shard count")
     root = ET.Element("testsuites")
     seen = set()
     for item in expected:
         shard = item["shard"]
-        if shard not in (1, 2) or shard in seen:
+        if type(shard) is not int or not 1 <= shard <= len(expected) or shard in seen:
             raise ValueError("Invalid or duplicate shard")
         seen.add(shard)
         report = report_dir / f"{prefix}shard-{shard}" / "backend-results.xml"

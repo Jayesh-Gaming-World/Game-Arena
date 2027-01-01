@@ -36,7 +36,7 @@ which the script already installs.
 
 Feedback #399 retains the required check name `security` as a fail-closed
 aggregate. `security-prepare` selects tests, runs the database guard, and
-publishes the exact-run web artifact once. `security-backend` uses at most two
+publishes the exact-run web artifact once. `security-backend` uses at most three
 independent runners, each with its own disposable PostgreSQL service and its
 own xdist workers. The planner partitions selected test files without overlap,
 using measured per-file testcase duration estimates. An unknown selection
@@ -49,8 +49,8 @@ reports fail the gate. Empty backend scope is allowed only when no web tests
 are required. Main and manual runs retain the entire suite.
 
 The measured baseline was 8m48s on main (run 52719860137; 404s pytest,
-38s Node, ~37s web build). The initial timing snapshot comes from the isolated
-1,518-test run on commit d18740e8. Re-measure main and a scoped PR after the
+38s Node, ~37s web build). The current weights sum JUnit testcase durations per file across
+1,802 tests in [PR #464](https://github.com/Jayesh-Gaming-World/Game-Arena/actions/runs/53099935196). Re-measure main and a scoped PR after the
 change, including queue wait, slowest shard, aggregation, and total runner
 minutes. A faster critical path is the goal; the estimate is not a benchmark.
 If the extra runners hurt overall throughput, revert the sharding change
@@ -238,12 +238,12 @@ Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most two backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 4 |
-| **Total** | | **5** | **4** |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most three backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 5 |
+| **Total** | | **5** | **5** |
 
 During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
 `game-performance` and `watchdog` start together. The shard phase waits for
-prepare, `ci-admission`, game-performance and watchdog to finish; two backend jobs
+prepare, `ci-admission`, game-performance and watchdog to finish. Three backend jobs
 and one Node job can then coexist with at most one enforce-rules or production
 alias job. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On

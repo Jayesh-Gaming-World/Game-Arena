@@ -21,6 +21,8 @@ from fastapi.testclient import TestClient
 from app import auth, db
 from app.main import app
 
+pytestmark = pytest.mark.reuse_schema
+
 SQL_PAYLOADS = [
     "' OR '1'='1",
     "' OR 1=1 --",
@@ -63,16 +65,14 @@ DEV_EMAIL = "dev@example.com"
 
 
 @pytest.fixture()
-def client(disposable_database, monkeypatch) -> TestClient:
+def client(disposable_database, api_database, monkeypatch) -> TestClient:
     monkeypatch.setenv("DEV_MODE_EMAILS", DEV_EMAIL)
     monkeypatch.setenv("FEEDBACK_REVIEW_TOKEN", "hostile-input-review-token")
-    db.init_db()
-    with db.get_connection() as connection:
+    with api_database() as connection:
         connection.execute(
             "TRUNCATE login_limits, scores, score_posts, feedback, private_feedback, wallet_badges, wallets, "
             "sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
-        connection.commit()
     with TestClient(app) as test_client:
         test_client.headers["X-Feedback-Session"] = str(uuid4())
         yield test_client
@@ -159,10 +159,12 @@ def test_hostile_score_names_are_rejected_and_not_stored(client: TestClient, pay
 
 @pytest.mark.parametrize("name", SQL_WORD_NAMES)
 def test_sql_keyword_names_are_stored_as_literal_text(client: TestClient, name: str) -> None:
+    assert not client.cookies
     created = _score(client, name, score=7)
     assert created.status_code == 201, created.text
     _assert_safe_json(created)
     assert created.json()["player_name"] == name
+    assert created.json()["id"] == 1  # RESTART IDENTITY must hold across parameter cases.
 
     fetched = client.get(f"/api/scores/{created.json()['id']}")
     assert fetched.status_code == 200
