@@ -65,3 +65,23 @@ def test_throttle_blocks_metadata_until_reset_without_caching_evidence(upstream,
     now[0] += 31
     assert review._fetch_pr(448) == {}
     assert len(calls) == 3
+
+
+def test_pr_size_limits_follow_live_managed_token(upstream, monkeypatch):
+    from app import bot_collaboration, dev_secrets
+
+    calls, replies = upstream
+    settings = {}
+    monkeypatch.setattr(dev_secrets, "read_override", settings.get)
+    large = {"body": "a" * bot_collaboration.MAX_GITHUB_BYTES}
+    replies.extend([httpx.Response(200, json=large), httpx.Response(200, json=large),
+                    httpx.Response(200, content=b"a" * (review.MAX_BYTES + 1))])
+    with pytest.raises(review.DistributedReviewError, match="size limit"):
+        review._fetch_pr(448)
+    settings["GITHUB_TOKEN"] = "managed-test-token"
+    assert review._fetch_pr(448) == large
+    with pytest.raises(review.DistributedReviewError, match="size limit"):
+        review._fetch_pr(448)
+    assert "authorization" not in calls[0].headers
+    assert calls[1].headers["authorization"] == "Bearer managed-test-token"
+    assert len(calls) == 3

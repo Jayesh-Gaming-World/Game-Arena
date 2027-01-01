@@ -519,9 +519,10 @@ def _renew_lookup(identity, args, *, merging=False):
 
 def _github_get(path: str, params: dict | None = None) -> Any:
     """Fixed internal endpoint only: bounded HTTPS reads, no redirects or caller credentials."""
-    limit = bot_collaboration.MAX_GITHUB_BYTES if re.fullmatch(r"/pulls/[0-9]+", path) else MAX_BYTES
+    anonymous_limit = bot_collaboration.MAX_GITHUB_BYTES if re.fullmatch(r"/pulls/[0-9]+", path) else None
     try:
-        return github_verification.read(f"repos/{REPOSITORY}{path}", params=params, limit=limit)
+        return github_verification.read(f"repos/{REPOSITORY}{path}", params=params, limit=MAX_BYTES,
+                                        anonymous_limit=anonymous_limit)
     except github_verification.VerificationError as error:
         raise DistributedReviewError(str(error)) from error
 

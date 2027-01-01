@@ -46,13 +46,15 @@ def _delay(response):
         return 60
 
 
-def read(path, *, limit, params=None, missing_ok=False):
+def read(path, *, limit, params=None, missing_ok=False, anonymous_limit=None):
     """Only internal API paths, no redirects, no credential downgrade on error."""
     token = getenv("GITHUB_TOKEN", "").strip()
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "game-arena-distributed-review"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    elif anonymous_limit is not None:
+        limit = min(limit, anonymous_limit)
     with httpx.Client(timeout=httpx.Timeout(5, connect=2), follow_redirects=False) as client:
         for attempt in range(2):
             _check_limit(bool(token))
