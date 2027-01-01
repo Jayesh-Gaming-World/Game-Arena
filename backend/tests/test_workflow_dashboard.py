@@ -37,6 +37,7 @@ def test_dashboard_is_developer_only(client, dev, monkeypatch):
         assert client.get(PATH, headers=dev, params=invalid).status_code == 422
     empty = page(client, dev)
     assert empty["total"] == 0 and empty["rows"] == [] and not any(empty["counts"].values())
+    assert empty["feedback_counts"] == {"open": 0, "in_progress": 0, "fixed": 0, "pending": 0, "closed": 0}
     assert set(empty["counts"]) == {
         "open", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
         "review_requested", "review_in_progress", "merge_requested", "merge_in_progress",
@@ -69,6 +70,9 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
     assert result["total"] == 2 and sum(result["counts"].values()) == 6
     assert result["counts"]["closed"] == result["counts"]["review_requested"] == 1
     assert result["counts"]["validation_requested"] == 2
+    assert result["feedback_counts"] == {"open": 1, "in_progress": 2, "fixed": 1, "pending": 3, "closed": 1}
+    assert [r["feedback_id"] for r in page(client, dev, state="feedback_open")["rows"]] == [prequeue]
+    assert [r["feedback_id"] for r in page(client, dev, state="feedback_closed")["rows"]] == [906]
     second = page(client, dev, limit=1, state="open", offset=1)
     assert second["counts"] == result["counts"]
     rows = result["rows"] + second["rows"]
@@ -77,6 +81,26 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
     assert next(row for row in rows if row["github_login"] == "dashboard-test-builder")["performer_role"] == "maintainer"
     beyond = page(client, dev, state="review_requested", offset=1)
     assert beyond["total"] == 1 and beyond["rows"] == []
+
+
+def test_pending_pages_once_per_report_and_keeps_all_pr_stage_rows(client, dev):
+    active = report(120)
+    fixed = report(121, status="fixed")
+    report(122, status="open")
+    with get_connection() as conn:
+        now = conn.execute("SELECT now() AS n").fetchone()["n"]
+        for number, updated in [(120, now), (123, now - timedelta(hours=1))]:
+            pr_workflow._create(conn, dict(pr_number=number, feedback_id=active, owner_login=LOGIN,
+                                           owner_actor=ACTOR, head_sha=HEAD), "review_requested", updated)
+    pages = [page(client, dev, state="pending", limit=1, offset=i) for i in range(3)]
+    assert all(p["total"] == p["feedback_counts"]["pending"] == 2 for p in pages)
+    assert [len(p["rows"]) for p in pages] == [1, 1, 0]
+    assert {(r["feedback_id"], r["feedback_status"], r["pr_number"]) for p in pages for r in p["rows"]} == {
+        (active, "in_progress", 120), (fixed, "fixed", None),
+    }
+    reviews = page(client, dev, state="review_requested")
+    assert reviews["total"] == reviews["counts"]["review_requested"] == 2
+    assert [r["pr_number"] for r in reviews["rows"]] == [120, 123]
 
 
 def test_dashboard_projects_expiry_and_preserves_previous_duration(client, dev):

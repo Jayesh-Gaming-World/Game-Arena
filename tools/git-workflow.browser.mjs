@@ -446,16 +446,29 @@ async function exercise(browser, mobile) {
         assert.equal(request.method(), "GET");
         const selected = url.searchParams.get("state");
         const rows = [
-          { state: "change_requested", feedback_id: 421, pr_number: 429, message: "Group main CI checks in one run",
+          { state: "change_requested", feedback_status: "in_progress", feedback_id: 421, pr_number: 429, message: "Group main CI checks in one run",
             github_login: "builder", actor: "chatgpt", performer_role: "maintainer", dropped_count: 1,
             reason: "convert_to_draft", updated_at: time(-5), duration_seconds: 81,
             timeline: [{ state: "draft", action: "backfill_github_opened_draft", at: time(-500), role: "system", duration: null }] },
-          { state: "draft_in_progress", feedback_id: 419, pr_number: 427, message: "Confirm the feedback actor",
+          { state: "draft_in_progress", feedback_status: "in_progress", feedback_id: 419, pr_number: 427, message: "Confirm the feedback actor",
             github_login: "dev", actor: "astra", performer_role: "contributor", started_at: time(-60),
             lease_expires_at: time(240), duration_seconds: 60, updated_at: time(-10), timeline: [] },
+          { state: "validation_in_progress", feedback_status: "fixed", feedback_id: 420, pr_number: 428,
+            message: "Verify the production fix", started_at: time(-30), lease_expires_at: time(270),
+            duration_seconds: 30, updated_at: time(-30) },
+          { state: "open", feedback_status: "open", feedback_id: 422, pr_number: null,
+            message: "Unassigned report", duration_seconds: null, updated_at: time(-60) },
+          { state: "cancelled", feedback_status: "closed", feedback_id: 423, pr_number: 431,
+            message: "Superseded work", duration_seconds: null, updated_at: time(-120) },
         ];
-        const filtered = rows.filter(row => !selected || row.state === selected);
-        return route.fulfill({json:{server_time: time(0), counts: {change_requested:1,draft_in_progress:1},
+        const filtered = rows.filter(row => {
+          if (selected === "pending") return ["in_progress", "fixed"].includes(row.feedback_status);
+          if (selected?.startsWith("feedback_")) return selected === "feedback_" + row.feedback_status;
+          return !selected || row.state === selected;
+        });
+        return route.fulfill({json:{server_time: time(0),
+          counts: {change_requested:1,draft_in_progress:1,validation_in_progress:1,open:1,cancelled:1},
+          feedback_counts: {open:1,pending:3,closed:1,in_progress:2,fixed:1},
           total: filtered.length, rows: filtered}});
       }
       if (path === "/api/dev/git-workflow") {
@@ -657,16 +670,34 @@ async function exercise(browser, mobile) {
     await press(page.locator("#developer-tool-pr-dashboard"));
     const dash = page.locator("#dev-pr-dashboard");
     await dash.locator("article").first().waitFor();
-    assert.equal(await dash.locator("section button").count(),12);
+    const filter = state => dash.locator(`button[data-state="${state}"]`);
+    await dash.getByText("Pending · 3").waitFor();
+    assert.equal(await filter("pending").getAttribute("aria-pressed"), "true");
+    assert.equal(await filter("cancelled").count(), 0);
+    assert.equal(await dash.locator("article").count(), 3);
     await dash.getByText(/@dev · astra · contributor/).waitFor();
-    await dash.getByText("Draft in progress · 1").waitFor();
-    await dash.getByText("Agent Working", {exact:true}).waitFor();
-    if (!mobile) {
-      await page.waitForResponse(r => new URL(r.url()).pathname === "/api/dev/git-workflow/dashboard",
-        {timeout: 7500});
-      assert.equal(await dash.locator('[data-state="draft_in_progress"][aria-pressed=true]').count(), 1);
+    await dash.getByText("Verify the production fix").waitFor();
+    assert.equal(await dash.getByText("Agent Working", {exact:true}).count(), 2);
+    assert.equal(await dash.locator(".prdash-queues button[data-state]").count(), 10);
+    for (const stage of ["draft", "review", "change", "merge", "validation"]) {
+      const left = await filter(stage + "_requested").boundingBox();
+      const right = await filter(stage + "_in_progress").boundingBox();
+      assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 1, stage + " paired queue row");
     }
-    await press(dash.getByRole("button", {name:/Change Requested/}));
+    await assertLayout(page, dash, label + " pending dashboard");
+    await page.screenshot({path:"dashboard-pending-"+label+".png",animations:"disabled"});
+    if (!mobile) {
+      await page.waitForResponse(r => new URL(r.url()).pathname === "/api/dev/git-workflow/dashboard" &&
+        new URL(r.url()).searchParams.get("state") === "pending", {timeout: 20000});
+      assert.equal(await filter("pending").getAttribute("aria-pressed"), "true");
+    }
+    await press(filter("open"));
+    await dash.getByText("Unassigned report").waitFor();
+    assert.equal(await dash.locator("article").count(), 1);
+    await press(filter("closed"));
+    await dash.getByText("Superseded work").waitFor();
+    assert.equal(await dash.locator("article").count(), 1);
+    await press(filter("change_requested"));
     await dash.getByText("Change Requested · 1").waitFor();
     assert.equal(await dash.locator("article").count(),1);
     await dash.getByText("Awaiting Agent", {exact:true}).waitFor();
@@ -684,7 +715,7 @@ async function exercise(browser, mobile) {
     await press(dash.locator('[data-state="validation_requested"]'));
     await dash.getByText("No items in this state.").waitFor();
     await press(dash.getByRole("button",{name:"Show all"}));
-    await dash.getByText("All work · 2").waitFor();
+    await dash.getByText("All work · 5").waitFor();
     await press(dash.getByRole("button",{name:"Back to Developer"}));
     await nav.waitFor();
     await press(page.locator("#developer-tool-contributors"));
