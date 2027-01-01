@@ -85,7 +85,15 @@ class MaintainerCiTests(TestCase):
                 self.blocked()
         self.jobs[10] = jobs + [dict(jobs[0], name="future-suite", conclusion="skipped")]
         self.blocked()
-        self.jobs[10] = jobs + [dict(jobs[0], name="security-backend (3)")]
+        third = dict(jobs[0], name="security-backend (3)")
+        self.jobs[10] = jobs + [third]
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        for conclusion in ("skipped", "failure", "cancelled"):
+            with patch.dict(third, conclusion=conclusion):
+                self.blocked()
+        self.jobs[10] = [j for j in jobs if j["name"] != SHARDS[1]] + [third]
+        self.blocked()
+        self.jobs[10] = jobs + [third, dict(jobs[0], name="security-backend (4)")]
         self.blocked()
 
     def test_job_evidence_is_bound_and_unique(self):

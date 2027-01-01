@@ -330,7 +330,7 @@ jobs:
           if-no-files-found: error
       - run: python3 tools/check_db_guard.py
 
-  # Two file-balanced shards, each with its own PostgreSQL service and xdist workers.
+  # Up to three duration-balanced shards, each with its own PostgreSQL service and xdist workers.
   security-backend:
     name: security-backend (${{ matrix.shard }})
     needs: [security-prepare, ci-admission, game-performance, watchdog]
@@ -345,7 +345,7 @@ jobs:
       needs.security-prepare.outputs.backend_required == 'true'
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix: ${{ fromJSON(needs.security-prepare.outputs.backend_matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
