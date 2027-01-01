@@ -19,8 +19,11 @@ def client(disposable_database, monkeypatch):
     monkeypatch.setenv("CI_TEST_METRICS_SECRET", "ci-metrics-test-value")
     db.init_db()
     with db.get_connection() as connection:
+        # Other tests can leave rows in the older feedback table, which the search also reads,
+        # or leave a game suspended.
+        connection.execute("UPDATE game_control SET status = 'active'")
         connection.execute(
-            "TRUNCATE private_feedback, club_queue, presence_writes, active_player_sessions, login_limits RESTART IDENTITY"
+            "TRUNCATE feedback, private_feedback, club_queue, presence_writes, active_player_sessions, login_limits RESTART IDENTITY"
         )
         connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'octocat'")
         connection.commit()
