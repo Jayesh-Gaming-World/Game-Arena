@@ -292,7 +292,7 @@ async function exercise(browser, mobile) {
   let secretAccess = true;
   let secretConflict = true;
   const secretWrites = [];
-  const external = ["DEV_SECRETS_MASTER_KEY", "CRON_SECRET", "BOT_COLLAB_MAINTAINER_GITHUB_ID"];
+  const external = ["DEV_SECRETS_MASTER_KEY", "CRON_SECRET"];
   const inventory = { environment: "local", writable: true, master: false, entries: [
     ...external.map(name => ({ name, configured: true, sensitive: true, editable: false,
       removable: false, source: "environment", value: null, version: 0 })),
@@ -544,7 +544,7 @@ async function exercise(browser, mobile) {
     const add = secrets.getByRole("button", { name: "+ Add" });
     const save = secrets.getByRole("button", { name: "Save variable" });
     const value = secrets.locator('input[type="password"]');
-    await secrets.getByText("Variables · 16").waitFor();
+    await secrets.getByText("Variables · 15").waitFor();
     await press(add);
     const protection = secrets.getByLabel("Value protection");
     await protection.selectOption("public");
