@@ -31,23 +31,3 @@ export async function savePreferences(name: string, apiBase: string): Promise<vo
     AsyncStorage.setItem(API_KEY, apiBase),
   ]);
 }
-
-const SHOT_QUEUE_KEY = "mini-basketball-pending-shots";
-
-export async function loadPendingShots<T>(): Promise<T[]> {
-  try {
-    const raw = await AsyncStorage.getItem(SHOT_QUEUE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function savePendingShots(shots: unknown[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(SHOT_QUEUE_KEY, JSON.stringify(shots));
-  } catch {
-    // Progress still syncs from memory if local storage is unavailable.
-  }
-}

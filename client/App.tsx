@@ -82,21 +82,19 @@ import {
   type CookieChoice,
 } from "./src/session";
 import { sameAccountDataIdentity, type AccountDataIdentity } from "./src/accountData";
-import { clearPlayerPreferences, rememberGuestChoice, loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
+import { clearPlayerPreferences, rememberGuestChoice, loadPreferences, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
   CURRENCY_NAME,
   loadWallet,
   newShotEventId,
   recordPlay,
-  recordShot,
   loadBullseyeChallenges,
   loadGalaxyChallenges,
   loadTurboChallenges,
   loadBowlingChallenges,
   walletHeaders,
   type DailyChallenge,
-  type ShotEvent,
   type WalletState,
 } from "./src/wallet";
 import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
@@ -564,8 +562,6 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [acInfoOpen, apiBase, sessionToken, guestId]);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
-  const shotQueueRef = useRef<ShotEvent[]>([]);
-  const flushingShotsRef = useRef(false);
   const handledShotRef = useRef(-1);
   const [courtLoading, setCourtLoading] = useState(true);
 
@@ -991,7 +987,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, paused, resultOpen, courtLoading, hoops, hoopsHeld, hoopsReady]);
+  }, [apiBase, name, sessionToken, profile?.progress_scope, guestId, guestVisit, screen, paused, resultOpen, courtLoading, hoops, hoopsHeld, hoopsReady]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -1010,18 +1006,6 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     void refreshWallet();
   }, [apiBase, authReady, loginOpen, sessionToken, guestVisit, guestId, backgroundStartup]);
-
-  useEffect(() => {
-    if (!walletReady) {
-      return;
-    }
-    void loadPendingShots<ShotEvent>().then((pending) => {
-      const known = new Set(shotQueueRef.current.map((shot) => shot.event_id));
-      shotQueueRef.current = [...pending.filter((shot) => shot && !known.has(shot.event_id)), ...shotQueueRef.current];
-      void flushShotQueue();
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [walletReady, apiBase]);
 
   useEffect(() => {
     if (!authReady || !loginOpen) return;
@@ -1134,38 +1118,12 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   async function flushShotQueue() {
-    if (flushingShotsRef.current) {
-      return;
-    }
-    flushingShotsRef.current = true;
-    try {
-      while (shotQueueRef.current.length > 0) {
-        const shot = shotQueueRef.current[0];
-        try {
-          applyWallet(await recordShot(apiBase, shot));
-        } catch {
-          // Keep the shot queued (for example while offline) and retry on the next shot or refresh.
-          break;
-        }
-        shotQueueRef.current = shotQueueRef.current.filter((item) => item.event_id !== shot.event_id);
-        await savePendingShots(shotQueueRef.current);
-      }
-    } finally {
-      flushingShotsRef.current = false;
-    }
+    await progressQueue.current?.flush();
   }
 
   function queueShot(made: boolean, sessionFinished: boolean) {
-    const token = sessionTokenRef.current;
-    const guestId = guestIdRef.current;
-    if (!token && !guestId) {
-      return;
-    }
-    shotQueueRef.current = [
-      ...shotQueueRef.current,
-      { event_id: newShotEventId(), made, session_finished: sessionFinished, token, guestId },
-    ];
-    void savePendingShots(shotQueueRef.current).then(() => flushShotQueue());
+    // The queue stores each shot for the player who made it and sends it only as that player.
+    reportQueuedProgress({ game: "shot", data: { event_id: newShotEventId(), made, session_finished: sessionFinished } });
   }
 
   const [syncNotice, setSyncNotice] = useState("");
@@ -1191,7 +1149,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   useEffect(() => {
     setSyncNotice("");
     if (!owner || !authReady) return;
-    const apply = { bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
+    const apply = { shot: applyWallet, bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
       turbo: applyTurboWallet, bowling: applyBowlingWallet,
       penalty: (next: WalletState) => applyQueuedSideWallet("penalty", next),
       cricket: (next: WalletState) => applyQueuedSideWallet("cricket", next),
