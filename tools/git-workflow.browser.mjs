@@ -512,6 +512,7 @@ async function exercise(browser, mobile) {
   const stage = name => monitor.getByRole("button", { name, exact: true });
   const inspect = id => monitor.getByRole("button", { name: "Inspect feedback #" + id, exact: true });
   const status = (id, value) => row(id).locator('[data-claim-status="' + value + '"]');
+  const agentState = id => row(id).locator("[data-agent-action]").first().getAttribute("data-agent-action");
   const button = name => monitor.getByRole("button", { name, exact: true });
   const filter = name => monitor.getByRole("combobox", { name, exact: true });
   const feedbackId = monitor.getByLabel("Feedback ID", { exact: true });
@@ -1161,6 +1162,22 @@ async function exercise(browser, mobile) {
     assert.equal(await row(206).getAttribute("data-stage"), "unknown", label + " stale PR state is not inferred from a lease");
     await press(button("Clear filters"));
     await count(activeCount);
+    // Feedback #405: same draft with its checks finished, first with a live claim, then a lapsed one.
+    const beforeDraftClaim = state;
+    for (const [lease, expected] of [[1200, "agent_working"], [252, "waiting_for_agent"]]) {
+      state = { ...beforeDraftClaim, rows: beforeDraftClaim.rows.map(r => r.feedback_id !== 207 ? r : { ...r,
+        conflict: false, failed_checks: 0, running_checks: 0, queued_checks: 0,
+        claims: r.claims.map(c => ({ ...c, lease_expires_at: time(lease), active_action: null })) }) };
+      await refresh();
+      await row(207).locator('[data-agent-action="' + expected + '"]').first().waitFor({ timeout: 5000 })
+        .catch(async () => assert.equal(await agentState(207), expected, label + " draft claim lease " + lease));
+      if (expected === "waiting_for_agent") {
+        await row(207).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: "git-workflow-" + label + "-lapsed-draft.png", animations: "disabled", caret: "hide" });
+      }
+    }
+    state = beforeDraftClaim;
+    await refresh();
     await assertAllCollapsed("after clearing filters again");
     await expand(204);
     await details.getByText(/Action remains locked\. Verify fork state before any retry\./i).waitFor();
