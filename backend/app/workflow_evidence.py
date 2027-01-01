@@ -1,6 +1,5 @@
 """Live read-only PR evidence for lifecycle handoffs. Never accept caller verdicts."""
 import json
-import os
 from pathlib import Path
 import re
 from urllib.parse import quote
@@ -10,6 +9,7 @@ import httpx
 from app import distributed_review as review, maintainer_ci, maintainer_merge
 from app.db import get_connection
 from app.pr_lifecycle import LifecycleError
+from app.runtime_config import getenv
 
 _APPROVERS = Path(__file__).resolve().parents[2] / "tools" / "maintainer-approvers.json"
 _LOGIN = re.compile(r"[a-z0-9][a-z0-9-]{0,38}")
@@ -20,7 +20,7 @@ _MERGE_APP = "game-arena-vs-merge-bot[bot]"
 def _metadata(path):
     """Fetch only validated GitHub metadata paths. Never forward credentials on redirects."""
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    token = os.getenv("GITHUB_TOKEN", "").strip()
+    token = getenv("GITHUB_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:

@@ -27,6 +27,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.db import get_connection
 from app.pr_lifecycle import ACTION_GRACE_SECONDS, REPOSITORY, LifecycleError, _review_url, get_repair_delegations
+from app.runtime_config import getenv
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_COMMITS_URL = f"https://api.github.com/repos/{REPOSITORY}/commits"
@@ -658,7 +659,7 @@ def init_workflow_monitor() -> None:
 
 
 def _webhook_secret() -> str:
-    return os.environ.get("GIT_WORKFLOW_WEBHOOK_SECRET", "")
+    return getenv("GIT_WORKFLOW_WEBHOOK_SECRET", "")
 
 
 def _record_webhook_hint(event_at: datetime) -> None:
@@ -721,7 +722,7 @@ def _event_time(payload: object) -> datetime | None:
 async def receive_workflow_webhook(request: Request) -> Response:
     # Disabled by default. Only a maintainer-configured, separately signed
     # GitHub delivery can affect cache freshness; no browser token is accepted.
-    secret = _webhook_secret()
+    secret = await run_in_threadpool(_webhook_secret)
     if not secret:
         raise HTTPException(404, "Not found.")
     signature = request.headers.get("x-hub-signature-256", "")
