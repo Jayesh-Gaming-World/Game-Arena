@@ -180,6 +180,8 @@ details[open] > summary:after { transform: rotate(90deg); }
 #local-requests pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--bg); padding: .6rem; }
 #local-requests button { background: var(--bg); }
 
+#profile-progress, #registration progress { width: 100%; height: .45rem; accent-color: var(--gold); }
+#registration { overflow-wrap: anywhere; }
 #profile-picker { display: block; width: 100%; margin-top: .25rem; }
 #agent-settings > .stack { padding-inline: .35rem; }
 #profile-editor { border: 1px solid var(--line); }

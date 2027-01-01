@@ -171,6 +171,7 @@ function models() {
   else refreshControls();
 }
 model.onchange = () => {
+  queueMicrotask(registerSelected);
   unattended.checked = false;
   byId("agent-status").textContent = "";
   if (messages.length) clearConversation();
@@ -955,10 +956,12 @@ function configureAgent() {
 agentMode.onchange = () => {
   refreshControls();
   if (agentMode.checked && !profile) configureAgent();
+  registerSelected();
 };
 byId("sidebar-agent").onchange = event => {
   agentMode.checked = event.target.checked;
   refreshControls();
+  registerSelected();
 };
 byId("configure-agent").onclick = configureAgent;
 byId("authorize-agent").onclick = () => connectArena(true);
@@ -1042,6 +1045,7 @@ function changeProfile(event) {
   }
   if (messages.length) clearConversation();
   selectProfile(next);
+  registerSelected();
   if (!profile || event.target === profilePicker) configureAgent();
 }
 profilePicker.onchange = promptProfile.onchange = changeProfile;
@@ -1122,6 +1126,7 @@ byId("profile-delete").onclick = () => runSettings(async () => {
   await readJson(await post("/local/agent/profiles",{actor:profile.actor,revision:profile.revision,delete:true}));
   router.profiles = router.profiles.filter(p => p.actor !== profile.actor);
   selectProfile("");
+  byId("registration").hidden = true;
   profileStatus.textContent = "Profile deleted";
   renderSchedules();
 });
@@ -1145,13 +1150,39 @@ function agentOptions() {
   return {actor:profile.actor,profile_revision:profile.revision,unattended_writes:schedule.checked && unattended.checked};
 }
 
+function registerSelected() {
+  const banner = byId("registration");
+  banner.hidden = true;
+  if (!agentMode.checked || !profile || profileDirty || !model.value || pending || settingsBusy) return;
+  if (router.registered_models?.[profile.actor] !== model.value) {
+    if (router.registered_models?.[profile.actor]) {
+      banner.hidden = false;
+      banner.querySelector("small").textContent = "Register this profile for the selected model first.";
+    }
+    return;
+  }
+  checkAgent({register:true,profile_revision:profile.revision});
+}
+
 function checkAgent(options) {
   runSettings(async () => {
     const status = byId("agent-status");
-    status.textContent = "Checking access…";
+    const banner = byId("registration");
+    const label = banner.querySelector("small");
+    const progress = banner.querySelector("progress");
+    const registering = Boolean(options.register);
+    banner.hidden = !registering;
+    progress.hidden = byId("profile-progress").hidden = !registering;
+    status.textContent = registering ? "Registering " + actor.value + "…" : "Checking access…";
+    label.textContent = status.textContent;
     try {
       const info = await readJson(await post("/local/agent/status",{...identity(),...options}));
       const arena = info.arena || {};
+      if (registering) {
+        if (!arena.registered) throw new Error(arena.error || "Registration was not confirmed.");
+        router.registered_models = {...router.registered_models,[info.actor]:info.model};
+        label.textContent = "Registered · " + info.actor + " · " + info.model;
+      }
       status.textContent = [
         "GitHub · " + (info.login || "Offline") + (info.repo_access ? " · Repository access" : ""),
         "Workspace · " + (info.ready ? info.workspace : "Not set up") + (info.workspace_write ? " · Writable" : ""),
@@ -1163,6 +1194,9 @@ function checkAgent(options) {
       ].filter(Boolean).join("\n");
     } catch (error) {
       status.textContent = error.message;
+      if (registering) label.textContent = error.message;
+    } finally {
+      progress.hidden = byId("profile-progress").hidden = true;
     }
   });
 }

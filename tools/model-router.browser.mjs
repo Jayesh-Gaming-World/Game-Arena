@@ -11,6 +11,7 @@ try {
   for (const width of [1280,390,844]) {
     const page = await browser.newPage({viewport:{width,height:width === 844 ? 390 : 844},hasTouch:width < 1000});
     const errors = [];
+    let registrations = 0;
     const counts = {input_tokens:1800,output_tokens:250,cached_input_tokens:300};
     const totals = {session:counts,today:counts,week:counts,lifetime:counts};
     let probes = 0;
@@ -80,6 +81,15 @@ try {
         return route.fulfill({json:saved});
       }
       if (url.pathname === "/local/agent/status") {
+        if (input.register) {
+          assert.equal(input.actor,"test-agent");
+          assert.equal(input.model,"Luna");
+          assert.equal(input.profile_revision,2);
+          registrations++;
+          await new Promise(resolve => setTimeout(resolve,350));
+          if (registrations === 2) return route.fulfill({status:403,json:{detail:"Sign in again."}});
+          return route.fulfill({json:{actor:input.actor,model:input.model,arena:{registered:true}}});
+        }
         assert.deepEqual(input,{actor:"test-agent",model:"gemini/demo",...(input.setup ? {setup:true} : {})});
         return route.fulfill({json:{login:"tester",arena:{maintainer:true,login:"tester",registered:true,roles:["build"]}}});
       }
@@ -322,6 +332,15 @@ try {
     assert.equal(await get("#mode-files").inputValue(),"auto");
     assert.equal(await get("#budget").inputValue(),"23000");
     assert.ok(!await get("#unattended").isChecked());
+    state.registered_models = {"test-agent":"Luna"};
+    await page.reload();
+    await get("#meter b").first().waitFor({state:"attached"});
+    assert.equal(registrations,0);
+    await get("#sidebar-agent").check();
+    await get("#profile-progress").waitFor();
+    await get("#registration small").getByText(/Registered/).waitFor({state:"attached"});
+    assert.equal(registrations,1);
+    assert.ok(await get("#profile-progress").isHidden());
     await get("#profile-picker").selectOption("");
     await get("#actor").fill("secondary");
     await get("#enable-files").uncheck();
@@ -332,6 +351,10 @@ try {
     assert.deepEqual(state.profiles[1].local_tools,["terminal_run"]);
     await get("#profile-picker").selectOption("test-agent");
     assert.equal(await get("#budget").inputValue(),"23000");
+    await get("#profile-progress").waitFor();
+    await get("#agent-status").getByText("Sign in again.").waitFor();
+    assert.equal(registrations,2);
+    assert.ok(await get("#profile-progress").isHidden());
     await get("#profile-picker").selectOption("secondary");
     page.once("dialog", dialog => dialog.accept());
     await get("#profile-delete").click();

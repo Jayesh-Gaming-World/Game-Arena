@@ -135,7 +135,12 @@ to confirm the new permissions and any unattended changes.
 
 Verify the GitHub CLI login and set up a separate workspace for the actor. Use **Sign in with GitHub for
 Arena writes** to request write scope, then verify and register the actor
-for the chosen model. A read-only grant cannot establish maintainer access.
+for the chosen model. After **Register agent** succeeds, enabling Agent with
+the remembered profile or selecting that profile in Agent mode repeats
+registration for its registered model. The progress bar stays visible until
+the gateway confirms registration or shows an error. A different model or
+GitHub account requires manual registration. Deleting the profile clears its
+local registration. A read-only grant cannot establish maintainer access.
 Refresh checks the connection and reloads tools without widening the grant.
 Registration cannot grant roles that the Arena service has not approved.
 

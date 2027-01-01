@@ -120,6 +120,7 @@
                   <button id="setup-agent" class="quiet" type="button">Set up workspace</button>
                 </div>
                 <small>Use the local GitHub CLI account and a separate Game Arena checkout.</small>
+                <progress id="profile-progress" aria-label="Registering agent" hidden></progress>
                 <div id="agent-status" role="status"></div>
                 <button id="authorize-agent" class="quiet" type="button">Sign in with GitHub for Arena writes</button>
                 <button id="register-agent" type="button">Register agent</button>
@@ -179,6 +180,10 @@
         </div>
       </section>
       <form id="prompt-form">
+        <div id="registration" role="status" hidden>
+          <progress aria-label="Registering agent" hidden></progress>
+          <small></small>
+        </div>
         <div class="row prompt-head">
           <label class="row"><input type="checkbox" id="agent-mode"> Agent</label>
           <select id="prompt-profile" aria-label="Development agent profile" hidden></select>

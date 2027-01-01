@@ -29,6 +29,7 @@ class IdentityRequest(BaseModel):
     actor: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=32)
     register_agent: StrictBool = Field(False, alias="register")
     setup: StrictBool = False
+    profile_revision: StrictInt | None = Field(default=None, gt=0, le=2**53 - 1)
 
 
 class DeleteProfile(BaseModel):
@@ -134,6 +135,8 @@ class AgentRuntime:
         @app.post("/local/agent/status")
         async def status(request: Request):
             cfg = await read(request, IdentityRequest)
+            if cfg.profile_revision is not None and (not cfg.register_agent or cfg.setup):
+                raise HTTPException(422, "Select a saved profile to register.")
             if cfg.model not in await model_list([cfg.model]):
                 raise HTTPException(400, "Select an available model.")
             workspace = self.workspace(cfg.actor)
@@ -145,6 +148,10 @@ class AgentRuntime:
             try:
                 if cfg.register_agent:
                     with self.exclusive(cfg.actor):
+                        if cfg.profile_revision is not None:
+                            self.store.profile(cfg.actor, cfg.profile_revision)
+                            if not self.store.registered(cfg.actor, cfg.model, identity.get("login")):
+                                raise HTTPException(403, "Register this actor and model with your current account first.")
                         info = await agent.connect(register=True)
                         if info.get("registered"):
                             self.store.registered(cfg.actor, cfg.model, info.get("login"), save=True)

@@ -135,3 +135,45 @@ def test_profile_revision_invalidates_approval_and_schedule(tmp_path):
         assert "Profile unavailable" in router.store.schedules()[0]["error"]
 
     asyncio.run(run())
+
+
+def test_reregister_only_matching_saved_identity(tmp_path, monkeypatch):
+    from app.gateway_agent_arena import ArenaAgent
+
+    path = tmp_path / "test.json"
+    store = Router(path).store
+    for key in ("openai", "gemini"):
+        Providers(path.with_suffix(".providers.json")).save(dict(id=key, model="one", api_key="test"))
+    calls = []
+    login = "tester"
+
+    async def identity(self):
+        return {"login": login}
+
+    async def connect(self, register=False):
+        calls.append(register)
+        return {"login": login, "registered": register}
+
+    monkeypatch.setattr(Workspace, "identity", identity)
+    monkeypatch.setattr(ArenaAgent, "connect", connect)
+    with TestClient(create_gateway(8765, path), base_url=ORIGIN) as client:
+        h = headers(client)
+        saved = client.post(PATH, headers=h, json=BASE).raise_for_status().json()
+        url = "/local/agent/status"
+        manual = dict(actor="solver", model="openai/one", register=True)
+        auto = dict(manual, profile_revision=saved["revision"])
+
+        def check(data):
+            return client.post(url, headers=h, json=data).status_code
+
+        assert check(auto) == 403
+        assert check(manual) == 200
+        assert store.registered_models() == {"solver": "openai/one"}
+        assert check(auto) == 200
+        assert check(dict(auto, model="gemini/one")) == 403
+        assert check(dict(auto, profile_revision=auto["profile_revision"] + 1)) == 409
+        login = "different"
+        assert check(auto) == 403
+        assert calls == [True, True]
+        store.edit_profile("solver", saved["revision"])
+        assert store.registered_models() == {}

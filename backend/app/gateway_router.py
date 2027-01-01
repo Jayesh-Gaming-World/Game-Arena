@@ -146,7 +146,8 @@ class Router:
             browser_request(request)
             return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
                         schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent(),
-                        local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles())
+                        local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles(),
+                        registered_models=self.store.registered_models())
 
         @app.post("/local/{kind}")
         async def configure(kind: str, request: Request):

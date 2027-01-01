@@ -150,6 +150,7 @@ class RouterStore:
                     return profile.model_dump()
                 db.execute("DELETE FROM agent_profiles WHERE actor=?", (actor,))
             if profile is None:
+                db.execute("DELETE FROM registrations WHERE actor=?", (actor,))
                 return {"ok": True}
             try:
                 settings = profile.model_dump_json(exclude={"actor", "revision"})
@@ -158,6 +159,10 @@ class RouterStore:
             except sqlite3.IntegrityError:
                 raise HTTPException(409, "Profile already exists. Select it to edit.") from None
             return {**profile.model_dump(), "revision": rev}
+
+    def registered_models(self):
+        with closing(self.connect()) as db:
+            return dict(db.execute("SELECT actor,model FROM registrations"))
 
     def registered(self, actor, model, login, *, save=False):
         with closing(self.connect()) as db:
