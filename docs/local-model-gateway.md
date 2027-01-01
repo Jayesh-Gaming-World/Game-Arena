@@ -18,8 +18,8 @@ ChatGPT** and authorize plan usage. Pick an available model and send a message.
 Select **Create gateway key** on the local page to copy the OpenClaw provider
 configuration. Merge its provider entry into your OpenClaw settings and select
 the shown provider and model. Run OpenClaw and the CLI on the same host.
-Generating another key, signing in again, disconnecting or restarting the CLI
-invalidates the previous OpenClaw key.
+Generating another legacy key, signing in again, disconnecting or restarting the CLI
+invalidates the previous legacy key.
 
 Use `--routes routes.json` to map task names to available model IDs.
 For example, `{"review":"YOUR_AVAILABLE_MODEL_ID"}` exposes the `review`
@@ -69,3 +69,54 @@ as an error without switching billing paths.
 
 Disconnect from the local page or revoke access in ChatGPT settings.
 Hosted Game Arena usage requires separate OpenAI approval.
+
+## Model Router Chat
+
+Use the sidebar button to hide all settings or expand each group independently.
+The browser and CLI must use the same loopback address. For a second instance
+with independent accounts and jobs, use a separate local user or config home.
+Instances using the same home share settings even if their ports differ.
+
+* **Upstream models.** ChatGPT Web uses the current plan sign-in. For an API
+  model, save its exact model ID and an API key under ChatGPT API, Anthropic,
+  Gemini or Grok. Custom API accepts an OpenAI-compatible streaming Chat
+  Completions base URL over HTTPS or loopback HTTP, for example
+  `http://127.0.0.1:11434/v1`. Each API provider has one editable profile.
+  API calls can incur separate charges. Switching models clears the chat.
+* **Downstream apps.** Select OpenClaw or add an app, check its allowed models,
+  and create its key. Copy the configuration when shown. Save models keeps
+  that key. Rotation or removal revokes it for future requests and socket
+  turns. These named keys survive restarts and authorize the model IDs
+  selected for the app, including future sign-ins for those models. Review
+  them before sharing the machine or switching accounts. The original
+  temporary key remains under Legacy OpenClaw key for Web models only.
+* **Tools.** Connect Game Arena separately through GitHub. It starts selected
+  after authorization. Check or uncheck each server for local browser chat.
+  Add trusted Streamable HTTP MCP servers by endpoint and optional bearer token.
+  Enabled tools can send arguments to that server and return private content
+  to the chosen model. Custom servers declare their own read-only annotations.
+  A green indicator shows an authorized Arena connection or successful tool
+  discovery for an enabled custom server. External chat clients supply and
+  execute their own tools.
+
+Check **Schedule**, select a minute of every hour or an hour of every day,
+and save. The CLI uses the host clock, including local time changes. It runs
+the saved prompt, model and optional approved Game Arena reads without the
+chat transcript or custom tools. Close the browser freely. Keep the CLI
+running and the computer awake. Missed runs are skipped. A repeated local
+minute is claimed only once. Expand schedules to check the most recent
+result or error, pause, resume or remove a job. Removing a job discards
+its saved prompt and result. A run already sent cannot be recalled.
+
+**Token usage** sums reported input and output once per upstream completion
+across browser, scheduler, HTTP and socket requests. Cached input is part
+of input. The provider filter changes the displayed totals only. Session
+starts with this gateway process or Web sign-in reset, today uses local
+midnight, and weeks start Monday. Lifetime begins with local recording.
+A provider that omits usage contributes no tokens to the counters.
+
+The CLI stores private user-only files next to `chatgpt.json`. API and MCP
+credentials are in `chatgpt.providers.json` and `chatgpt.mcp.json`.
+The local `chatgpt.router.sqlite3` database stores hashed app keys, daily
+totals, scheduled prompts and latest results. These files use filesystem
+permissions, without additional encryption. Avoid secrets in saved prompts.

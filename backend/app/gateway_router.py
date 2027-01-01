@@ -1,0 +1,155 @@
+"""Local configuration, tool-call orchestration and browser-independent turns."""
+from contextlib import aclosing
+import json
+
+from fastapi import HTTPException, Request
+
+from app.gateway_inference import ChatRequest, GatewayInferenceError, Message, _sse, _DONE
+from app.gateway_providers import Providers
+from app.gateway_store import RouterStore
+from app.gateway_tools import ToolServers
+
+
+def event(frame):
+    return json.loads(frame.removeprefix("data: "))
+
+
+async def with_tools(body, ids, prepare, servers, scheduled):
+    definitions, invoke = await servers.discover(ids, scheduled)
+    if not definitions:
+        raise HTTPException(400, "No eligible read-only tools. Check the selected MCP servers.")
+    body = body.model_copy(update={"tools": definitions, "parallel_tool_calls": False})
+    first = await prepare(body)
+
+    async def loop():
+        remaining = 8
+        try:
+            for turn in range(5):
+                calls, text = {}, []
+                stream = first if turn == 0 else await prepare(body)
+                finished = False
+                async with aclosing(stream):
+                    async for frame in stream:
+                        if frame.strip() == _DONE.strip():
+                            break
+                        packet = event(frame)
+                        if packet.get("error"):
+                            yield frame
+                            return
+                        for choice in packet.get("choices", []):
+                            delta = choice["delta"]
+                            if delta.get("content"):
+                                text.append(delta["content"])
+                                yield frame
+                            for part in delta.get("tool_calls", []):
+                                item = calls.setdefault(part["index"], {"type": "function",
+                                    "function": {"arguments": ""}})
+                                if part.get("id"):
+                                    item["id"] = part["id"]
+                                function = part.get("function", {})
+                                if function.get("name"):
+                                    item["function"]["name"] = function["name"]
+                                item["function"]["arguments"] += function.get("arguments") or ""
+                                if len(calls) > remaining or len(item["function"]["arguments"]) > 250000:
+                                    raise ValueError
+                            finished |= choice.get("finish_reason") == "tool_calls"
+                if not calls:
+                    return
+                if not finished or turn == 4:
+                    raise ValueError
+                response = Message(role="assistant", content="".join(text), tool_calls=list(calls.values()))
+                body.messages.append(response)
+                for call in response.tool_calls:
+                    remaining -= 1
+                    args = json.loads(call.function.arguments)
+                    if not isinstance(args, dict):
+                        raise ValueError
+                    yield _sse({"tool_activity": call.function.name})
+                    result = await invoke(call.function.name, args)
+                    body.messages.append(Message(role="tool", tool_call_id=call.id, content=result))
+        except (ValueError, TypeError, KeyError, HTTPException, GatewayInferenceError):
+            yield _sse({"error": {"message": "Tool request failed or reached its limit. Check MCP connections."}})
+
+    async def completed():
+        async with aclosing(loop()) as stream:
+            async for frame in stream:
+                yield frame
+        yield _DONE
+    return completed()
+
+
+class Router:
+    def __init__(self, path):
+        self.store = RouterStore(path.with_suffix(".router.sqlite3"))
+        self.providers = Providers(path.with_suffix(".providers.json"))
+        self.tools = ToolServers(path.with_suffix(".mcp.json"))
+
+    def models(self):
+        return {row["id"] + "/" + row["model"]: row["id"] for row in self.providers.public()}
+
+    async def scheduled(self, job, prepare):
+        body = ChatRequest(model=job["model"], messages=[{"role": "user", "content": job["prompt"]}])
+        ids = job["tool_ids"]
+        stream = await with_tools(body, ids, prepare, self.tools, True) if ids else await prepare(body)
+        output = []
+        async with aclosing(stream):
+            async for frame in stream:
+                if frame.strip() == _DONE.strip():
+                    break
+                packet = event(frame)
+                if packet.get("error"):
+                    raise ValueError
+                for choice in packet.get("choices", []):
+                    output.append(choice["delta"].get("content") or "")
+        if not any(output):
+            raise ValueError
+        return "".join(output)
+
+    def install(self, app, origin, browser_request, read_body, model_list):
+        self.tools.install(app, origin, browser_request)
+
+        @app.post("/local/router")
+        async def snapshot(request: Request):
+            browser_request(request)
+            return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
+                        schedules=self.store.schedules(), usage=self.store.usage())
+
+        @app.post("/local/{kind}")
+        async def configure(kind: str, request: Request):
+            browser_request(request)
+            if kind not in {"apps", "schedules", "tools", "providers"}:
+                raise HTTPException(404)
+            try:
+                data = json.loads(await read_body(request))
+                if not isinstance(data, dict) or not isinstance(data.get("id", ""), str):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise HTTPException(422, "Invalid configuration.") from None
+            identity = data.get("id")
+            if data.get("delete") is True:
+                if not identity:
+                    raise HTTPException(422, "Choose an item to remove.")
+                if kind == "tools":
+                    self.tools.delete(identity)
+                elif kind == "providers":
+                    self.providers.delete(identity)
+                else:
+                    self.store.delete(kind, identity)
+                return {}
+            if kind == "providers":
+                self.providers.save(data)
+                return {"id": identity}
+            if kind == "tools":
+                return self.tools.save(data)
+            if kind == "apps":
+                models = data.get("models")
+                if not isinstance(models, list) or any(not isinstance(m, str) for m in models):
+                    raise HTTPException(422, "Choose models.")
+                if set(models) - set(await model_list(models)):
+                    raise HTTPException(422, "Choose available models.")
+                return self.store.app(data)
+            if not identity or "model" in data:
+                model = data.get("model")
+                if not isinstance(model, str) or model not in await model_list([model]):
+                    raise HTTPException(422, "Choose an available model.")
+            return self.store.schedule(data)
