@@ -23,6 +23,7 @@ class AgentConfig(BaseModel):
     permissions: dict[Literal["files", "github", "terminal", "docker", "arena"],
                       Literal["read", "ask", "auto"]] = Field(min_length=1)
     budget: StrictInt = Field(ge=1000, le=1000000)
+    local_tools: list[str] | None = Field(default=None, max_length=7)
     unattended_writes: StrictBool = False
 
 

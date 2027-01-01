@@ -127,6 +127,40 @@ Use the file tools to edit the isolated checkout. A turn can issue at most
 calls. A single completion may exceed the budget. Missing usage stops tool
 execution. Only models with compatible function calling can run tools.
 
+### localhost/mcp
+
+Open **Tools → localhost/mcp**, turn on **Enable**, check individual
+functions and choose **Save tools**. **Refresh** restores the saved selection.
+The server starts disabled. Browser chat needs Agent mode and a workspace
+created under **Development agent**. Its Read, Ask and Auto permissions
+further restrict the selection. Start with `files_list` and `files_read`.
+
+| Group | Functions | Scope |
+| --- | --- | --- |
+| Filesystem | `files_list`, `files_read`, `files_search`, `files_write` | Actor checkout only. Writes need a dedicated work branch. |
+| Terminal | `terminal_run` | Shell inside an offline disposable Docker snapshot. |
+| Docker | `docker_build`, `docker_test` | Build the web project or run one supported test file in isolation. |
+
+For an external client, expand **External MCP clients**, enter an existing
+workspace actor and choose **Create MCP key**. Copy the one-time value to
+the client's secret store. Use the HTTP endpoint displayed on the page
+(`http://127.0.0.1:9000/mcp` on port 9000) and a bearer authorization header.
+The key is separate from model keys. Replacing or revoking it invalidates
+the previous key. Only its digest is stored.
+
+The stateless endpoint accepts JSON-RPC POST requests. Initialize the
+connection, send the initialized notification and request `tools/list`.
+Refresh the client’s tool list after changes. Each external key holder can
+read selected workspace files. Every external write, command, build or
+test requires a one-time decision in the router within two minutes. Review
+the arguments before allowing it. Changing the selection cancels pending
+requests. A running command can finish. External clients cannot edit a
+PR-bound workspace or call GitHub or Game Arena through this endpoint.
+
+Saved agents use the intersection of tools selected at save time and tools
+currently enabled. Recreate older scheduled agents that need local tools
+to capture an explicit selection. Ordinary chat schedules are unchanged.
+
 ### Scheduled prompts
 
 Check **Schedule** and select Minute (every 1–59 minutes from save),

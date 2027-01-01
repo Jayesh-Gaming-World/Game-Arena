@@ -15,7 +15,12 @@ try {
     const totals = {session:counts,today:counts,week:counts,lifetime:counts};
     let probes = 0;
     let decision;
-    const state = {providers:[{id:"gemini",model:"demo"},{id:"grok",model:"offline"}],apps:[],schedules:[],
+    let externalDecision;
+    const local = {enabled:false,key_set:false,actor:"",endpoint:origin+"/mcp",selected:[],requests:[],
+      tools:[{group:"files",name:"files_write",description:"Write a file",mutating:true},
+             {group:"terminal",name:"terminal_run",description:"Run a command",mutating:true},
+             {group:"docker",name:"docker_test",description:"Run tests",mutating:true}]};
+    const state = {local_mcp:local,providers:[{id:"gemini",model:"demo"},{id:"grok",model:"offline"}],apps:[],schedules:[],
       tools:[{id:"arena",name:"Game Arena",enabled:true,connected:true,authorized:true,count:12,write:true}],
       usage:{web:totals,gemini:totals}};
     page.on("pageerror", e => errors.push(e));
@@ -36,6 +41,20 @@ try {
         return route.fulfill({json:{providers:[{id:"web",models:["Luna"]},{id:"gemini",models:["demo"]}]}});
       }
       if (url.pathname === "/local/tools/refresh") return route.fulfill({json:state.tools[0]});
+      if (url.pathname === "/local/mcp/config") {
+        Object.assign(local,input);
+        return route.fulfill({json:local});
+      }
+      if (url.pathname === "/local/mcp/key") {
+        local.key_set = !input.revoke;
+        local.actor = input.actor || "";
+        return route.fulfill({json:input.revoke ? {ok:true} : {key:"demo-mcp-key"}});
+      }
+      if (url.pathname === "/local/mcp/decision") {
+        externalDecision = input;
+        local.requests = [];
+        return route.fulfill({json:{ok:true}});
+      }
       if (url.pathname === "/local/agent/status") {
         assert.deepEqual(input,{actor:"test-agent",model:"gemini/demo"});
         return route.fulfill({json:{login:"tester",arena:{maintainer:true,login:"tester",registered:true,roles:["build"]}}});
@@ -51,7 +70,7 @@ try {
       if (url.pathname === "/local/chat") {
         if (input.agent) {
           assert.deepEqual(input.tool_ids,[]);
-          assert.deepEqual(input.agent,{actor:"test-agent",permissions:{files:"ask"},budget:20000,unattended_writes:false});
+          assert.deepEqual(input.agent,{actor:"test-agent",permissions:{files:"ask"},local_tools:["files_write"],budget:20000,unattended_writes:false});
           return route.fulfill({json:{approval:{id:"one",tool:"files",arguments:{file:"<b>demo</b>"}}}});
         }
         assert.deepEqual(input.tool_ids,["arena"]);
@@ -139,8 +158,37 @@ try {
     await get("#actor").fill("test-agent");
     await get("#verify-agent").click();
     await get("#agent-status").getByText(/Maintainer/).waitFor();
-    await get("#enable-files").check();
-    await get("#mode-files").selectOption("ask");
+    await get("#local-mcp > summary").click();
+    assert.equal(await get("#local-state").innerText(),"Off");
+    assert.deepEqual(await get("#local-tools legend").allTextContents(),["Filesystem","Terminal","Docker"]);
+    await get("#local-enabled").check();
+    await get("#local-tools input[value=files_write]").check();
+    await get("#local-save").click();
+    await get("#local-state.active").waitFor();
+    assert.deepEqual(local.selected,["files_write"]);
+    await get("#local-refresh").click();
+    await get("#local-saved").getByText("Refreshed").waitFor();
+    assert.ok(await get("#enable-files").isChecked());
+    assert.equal(await get("#mode-files").inputValue(),"ask");
+    await get("#local-external > summary").click();
+    await get("#local-actor").fill("test-agent");
+    await get("#local-create").click();
+    await get("#local-key").waitFor();
+    assert.equal(await get("#local-key").inputValue(),"demo-mcp-key");
+    await get("#local-hide").click();
+    assert.equal(await get("#local-key").inputValue(),"");
+    local.requests.push({id:"a",actor:"test-agent",tool:"files_write",arguments:{path:"<b>file</b>"}});
+    await get("#local-refresh").click();
+    await get("#local-requests summary").click();
+    assert.equal(await get("#local-requests b").count(),0);
+    await get("#local-requests").getByText("Deny").click();
+    await get("#local-requests").waitFor({state:"hidden"});
+    assert.deepEqual(externalDecision,{id:"a",allow:false});
+    page.once("dialog", dialog => dialog.accept());
+    await get("#local-revoke").click();
+    await get("#local-revoke").waitFor({state:"hidden"});
+    assert.equal(local.key_set,false);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await get("#back-to-prompt").click();
     await get("#prompt").fill("Check a file.");
     await get("#send").click();
@@ -162,6 +210,7 @@ try {
     await get("#schedule-list").getByText("Update the report.").waitFor();
     assert.equal(state.schedules[0].weekday,3);
     assert.equal(state.schedules[0].agent.unattended_writes,true);
+    assert.deepEqual(state.schedules[0].agent.local_tools,["files_write"]);
     assert.equal(await get("#unattended").isChecked(),false);
     assert.equal(probes,1);
     assert.deepEqual(errors,[]);

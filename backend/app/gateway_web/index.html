@@ -16,6 +16,7 @@
     <small class="push" id="gateway-address"></small>
   </header>
   <p id="settings-error" role="alert"></p>
+  <section id="local-requests" aria-label="External MCP approvals" aria-live="polite" hidden></section>
   <div class="workspace">
     <aside id="sidebar" aria-label="Gateway settings">
       <details open class="group" id="upstream">
@@ -71,6 +72,36 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="13" y="14" width="7" height="7" rx="1"/><path d="m17 2 5 5-5 5-5-5Z"/></svg>
           Tools · MCP
         </summary>
+        <details id="local-mcp" hidden>
+          <summary>localhost/mcp <small id="local-state">Off</small></summary>
+          <div class="stack">
+            <div class="row">
+              <label class="row"><input type="checkbox" id="local-enabled"> Enable</label>
+              <button id="local-refresh" type="button" class="mini push">↻ Refresh</button>
+            </div>
+            <small>For chat, turn on Agent and set up a workspace under Development agent. Only checked tools are available.</small>
+            <div id="local-tools"></div>
+            <button type="button" id="local-save">Save tools</button>
+            <small id="local-saved" role="status"></small>
+            <details id="local-external">
+              <summary>External MCP clients</summary>
+              <div class="stack">
+                <code id="local-endpoint"></code>
+                <small>Use a separate bearer key for one existing actor workspace. Clients can read selected files. Keep this page open to approve commands and writes.</small>
+                <label>Workspace actor<input id="local-actor" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+                <small id="local-key-status"></small>
+                <button type="button" id="local-create" class="quiet">Create MCP key</button>
+                <div id="local-secret" hidden>
+                  <label>Copy this key now. It appears once.
+                    <textarea id="local-key" rows="3" readonly spellcheck="false" autocomplete="off"></textarea>
+                  </label>
+                  <button type="button" id="local-hide" class="mini">Hide key</button>
+                </div>
+                <button type="button" id="local-revoke" class="quiet" hidden>Revoke MCP key</button>
+              </div>
+            </details>
+          </div>
+        </details>
         <details id="agent-settings">
           <summary>Development agent <small id="agent-state">Off</small></summary>
           <div class="stack">

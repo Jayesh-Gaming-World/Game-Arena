@@ -142,8 +142,10 @@ model.onchange = () => {
   for (const {check,mode} of permissions.values()) {
     check.checked = false;
     mode.value = "read";
+    delete mode.dataset.explicit;
     mode.disabled = true;
   }
+  syncLocalGroups();
   agentMode.checked = false;
   if (messages.length) clearConversation();
   refreshControls();
@@ -721,7 +723,10 @@ async function loadRouter() {
   if (request !== version) return;
   await probeProviders();
   if (request !== version) return;
+  const firstLoad = !router.local_mcp;
   router = next;
+  renderLocal();
+  if (firstLoad) syncLocalGroups();
   online = online.filter(p => p.id === "web" || router.providers.some(saved => saved.id === p.id));
   renderActivity();
   models();
@@ -746,6 +751,13 @@ async function poll() {
         models();
         renderApps();
       }
+    }
+    if (JSON.stringify(next.local_mcp) !== JSON.stringify(router.local_mcp)) {
+      const before = router.local_mcp;
+      router.local_mcp = next.local_mcp;
+      renderLocal(before);
+      if (before && (before.enabled !== next.local_mcp.enabled || JSON.stringify(before.selected) !== JSON.stringify(next.local_mcp.selected))) syncLocalGroups(before);
+      refreshControls();
     }
     if (JSON.stringify(next.activity) !== JSON.stringify(router.activity)) {
       router.activity = next.activity;
@@ -772,6 +784,9 @@ async function poll() {
   byId("session-usage").hidden = true;
 }
 setInterval(poll, 15000);
+setInterval(() => {
+  if (router.local_mcp?.enabled && router.local_mcp.key_set) poll();
+}, 3000);
 document.addEventListener("visibilitychange", poll);
 
 function connectArena(write) {
@@ -795,6 +810,7 @@ for (const [id,name] of Object.entries(toolGroups)) {
   mode.setAttribute("aria-label", name + " permission");
   for (const option of ["Read","Ask","Auto"]) mode.add(new Option(option,option.toLowerCase()));
   mode.disabled = true;
+  mode.addEventListener("change", () => { mode.dataset.explicit = "true"; });
   check.onchange = mode.onchange = () => {
     unattended.checked = false;
     mode.disabled = !check.checked;
@@ -858,7 +874,17 @@ function agentOptions() {
   if (permissions.arena && permissions.arena !== "read" && !router.tools.find(t => t.id === "arena")?.write) {
     throw new Error("Sign in with GitHub for Arena writes or select Read.");
   }
-  return {actor,permissions,budget:budget.valueAsNumber,unattended_writes:schedule.checked && unattended.checked};
+  const local = router.local_mcp;
+  const options = {actor,permissions,budget:budget.valueAsNumber,unattended_writes:schedule.checked && unattended.checked};
+  if (local) {
+    options.local_tools = local.enabled ? local.selected : [];
+    for (const id of Object.keys(localGroups)) {
+      if (permissions[id] && !local.tools.some(t => t.group === id && options.local_tools.includes(t.name))) {
+        throw new Error("Enable localhost/mcp and save a selection for " + localGroups[id] + ".");
+      }
+    }
+  }
+  return options;
 }
 
 function checkAgent(options) {
@@ -928,4 +954,154 @@ function requestDecision(request) {
   byId("reject").onclick = () => decide(false);
   panel.hidden = false;
   panel.scrollIntoView({block:"nearest"});
+}
+
+const localGroups = {files:"Filesystem",terminal:"Terminal",docker:"Docker"};
+const localPanel = byId("local-mcp");
+const localEnabled = byId("local-enabled");
+const localTools = byId("local-tools");
+const localActor = byId("local-actor");
+const localSaved = byId("local-saved");
+
+// Choosing tools does not turn agent mode on or opt into unattended execution.
+function syncLocalGroups(changed) {
+  const local = router.local_mcp;
+  if (!local) return;
+  unattended.checked = false;
+  for (const id of Object.keys(localGroups)) {
+    const group = local.tools.filter(t => t.group === id);
+    if (changed && local.enabled === changed.enabled &&
+        !group.some(t => local.selected.includes(t.name) !== changed.selected.includes(t.name))) continue;
+    const active = group.filter(t => local.enabled && local.selected.includes(t.name));
+    const {check,mode} = permissions.get(id);
+    check.checked = Boolean(active.length);
+    mode.disabled = !check.checked;
+    if (!mode.dataset.explicit) mode.value = active.some(t => t.mutating) ? "ask" : "read";
+  }
+}
+
+function hideLocalKey() {
+  byId("local-key").value = "";
+  byId("local-secret").hidden = true;
+}
+byId("local-hide").onclick = hideLocalKey;
+for (const panel of [localPanel,byId("local-external"),byId("tools")]) {
+  panel.addEventListener("toggle", () => { if (!panel.open) hideLocalKey(); });
+}
+byId("local-external").addEventListener("toggle", () => {
+  if (!localActor.value) localActor.value = actor.value;
+});
+
+function renderLocal(before) {
+  const local = router.local_mcp;
+  localPanel.hidden = !local;
+  renderLocalRequests(local?.requests || []);
+  if (!local) return;
+  if (before && before.enabled === local.enabled && before.key_set === local.key_set &&
+      before.actor === local.actor && JSON.stringify(before.selected) === JSON.stringify(local.selected) &&
+      JSON.stringify(before.tools) === JSON.stringify(local.tools)) return;
+  const status = byId("local-state");
+  status.textContent = local.enabled ? "Active · " + local.selected.length : "Off";
+  status.classList.toggle("active",local.enabled);
+  localEnabled.checked = local.enabled;
+  localSaved.textContent = "";
+  localTools.replaceChildren();
+  for (const [id,label] of Object.entries(localGroups)) {
+    const fields = element("fieldset");
+    fields.append(element("legend",label));
+    for (const tool of local.tools.filter(t => t.group === id)) {
+      const row = element("label","","row");
+      const check = element("input");
+      check.type = "checkbox";
+      check.value = tool.name;
+      check.checked = local.selected.includes(tool.name);
+      const hint = element("small",tool.description);
+      hint.id = "description-" + tool.name;
+      check.setAttribute("aria-describedby",hint.id);
+      row.append(check,tool.name);
+      fields.append(row,hint);
+    }
+    localTools.append(fields);
+  }
+  byId("local-endpoint").textContent = local.endpoint;
+  byId("local-create").textContent = local.key_set ? "Replace MCP key" : "Create MCP key";
+  byId("local-revoke").hidden = !local.key_set;
+  byId("local-key-status").textContent = local.key_set ? "Key assigned to " + local.actor : "No external key";
+  if (!local.key_set || (before && before.actor !== local.actor)) hideLocalKey();
+  if (!localActor.value) localActor.value = local.actor || actor.value;
+}
+localEnabled.onchange = localTools.onchange = () => { localSaved.textContent = "Unsaved changes"; };
+
+byId("local-save").onclick = () => runSettings(async () => {
+  const selected = [...localTools.querySelectorAll("input:checked")].map(t => t.value);
+  const previous = router.local_mcp;
+  const enabled = localEnabled.checked;
+  if (enabled && previous.key_set && (!previous.enabled || selected.some(t => !previous.selected.includes(t))) &&
+      !confirm("Give the external MCP key for " + previous.actor + " access to the selected tools?")) return;
+  ++version;
+  router.local_mcp = await readJson(await post("/local/mcp/config",{enabled,selected}));
+  renderLocal();
+  syncLocalGroups(previous);
+  localSaved.textContent = "Saved · " + selected.length + " selected";
+});
+byId("local-refresh").onclick = () => runSettings(async () => {
+  ++version;
+  const previous = router.local_mcp;
+  router.local_mcp = (await readJson(await post("/local/router"))).local_mcp;
+  renderLocal();
+  syncLocalGroups(previous);
+  localSaved.textContent = "Refreshed";
+});
+
+async function changeLocalKey(revoke) {
+  const name = localActor.value.trim();
+  if (!revoke && !name) throw new Error("Enter a workspace actor first.");
+  if (router.local_mcp.key_set && !confirm((revoke ? "Revoke" : "Replace") +
+      " the MCP key for " + router.local_mcp.actor + "? Connected clients will lose access.")) return;
+  hideLocalKey();
+  ++version;
+  const result = await readJson(await post("/local/mcp/key",revoke ? {revoke:true} : {actor:name}));
+  if (result.key) {
+    byId("local-key").value = result.key;
+    byId("local-secret").hidden = false;
+  }
+  router.local_mcp = (await readJson(await post("/local/router"))).local_mcp;
+  renderLocal();
+}
+byId("local-create").onclick = () => runSettings(() => changeLocalKey(false));
+byId("local-revoke").onclick = () => runSettings(() => changeLocalKey(true));
+
+function renderLocalRequests(requests) {
+  const box = byId("local-requests");
+  box.hidden = !requests.length;
+  if (!requests.length) {
+    box.replaceChildren();
+    return;
+  }
+  const request = requests[0];
+  if (box.firstChild?.dataset.request === request.id) return;
+  const row = element("div","","row");
+  row.dataset.request = request.id;
+  const details = element("details");
+  const summary = element("summary","Review arguments");
+  const args = element("pre",JSON.stringify(request.arguments,null,2));
+  const error = element("small","","error");
+  const decide = async allow => {
+    deny.disabled = approve.disabled = true;
+    try {
+      ++version;
+      await readJson(await post("/local/mcp/decision",{id:request.id,allow}));
+      box.hidden = true;
+      box.replaceChildren();
+      await poll();
+    } catch (e) {
+      error.textContent = e.message;
+      deny.disabled = approve.disabled = false;
+    }
+  };
+  const deny = button("Deny",() => decide(false));
+  const approve = button("Allow once",() => decide(true));
+  row.append(element("strong","External MCP request · " + request.actor + " · " + request.tool),deny);
+  details.append(summary,args,approve);
+  box.replaceChildren(row,details,error);
 }

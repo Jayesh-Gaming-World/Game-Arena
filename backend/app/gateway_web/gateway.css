@@ -163,3 +163,13 @@ details[open] > summary:after { transform: rotate(90deg); }
   .prompt-head:has(#agent-mode:checked) { flex-wrap: wrap; }
 }
 #online-providers .row { padding: .4rem .6rem; }
+
+#local-tools fieldset { min-width: 0; margin: 0; padding: .35rem 0; border: 0; }
+#local-tools legend { font-weight: 650; padding: 0; }
+#local-tools label { padding: .2rem 0; }
+#local-tools small { display: block; margin: 0 0 .25rem 1.6rem; }
+#local-saved:empty { display: none; }
+#local-requests { flex-shrink: 0; background: var(--soft); border-block: 1px solid var(--gold);
+  padding: .65rem 1rem; max-height: 40dvh; overflow: auto; overflow-wrap: anywhere; }
+#local-requests pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--bg); padding: .6rem; }
+#local-requests button { background: var(--bg); }

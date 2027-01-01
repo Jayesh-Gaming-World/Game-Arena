@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from app.gateway_agent_arena import ArenaAgent
 from app.gateway_auth import GatewayAuthError
 from app.gateway_inference import GatewayInferenceError, Message, StreamOptions, _DONE, _sse
+from app.gateway_local_mcp import GROUPS, LocalMCP
 from app.gateway_store import AgentConfig
 from app.gateway_workspace import Workspace
 
@@ -47,6 +48,7 @@ class AgentRuntime:
         self.root, self.store, self.tools = root, store, tools
         self.pending = {}
         self.active = {}
+        self.local = LocalMCP(self)
 
     @contextmanager
     def exclusive(self, actor):
@@ -191,7 +193,11 @@ class AgentTurn:
                 arena = await self.agent.connect(register=True)
             for entry in self.agent.definitions():
                 self.add(*entry, self.agent.call)
+        # A saved prompt cannot silently acquire tools that are enabled later.
+        allowed = self.runtime.local.allowed().intersection(self.cfg.local_tools or [])
         for entry in self.workspace.definitions():
+            if entry[0] in GROUPS and entry[2].function.name not in allowed:
+                continue
             self.add(*entry, self.workspace.call)
         custom = [key for key in ids if key != "arena"]
         if custom:
@@ -262,6 +268,8 @@ class AgentTurn:
         yield self.activity(name, "running", group)
         start = time.monotonic()
         try:
+            if group in GROUPS and name not in self.runtime.local.allowed():
+                raise HTTPException(403, "Local tool was disabled.")
             output = await invoke(name, args)
             if name == "git_push" and number:
                 await self.agent.after_push(number, output.strip())

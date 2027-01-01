@@ -115,6 +115,7 @@ class Router:
     def install(self, app, origin, browser_request, read_body, model_list):
         self.tools.install(app, origin, browser_request)
 
+        self.agents.local.install(app, origin, browser_request, read_body)
         self.agents.install(app, browser_request, read_body, model_list)
 
         @app.post("/local/agents/providers")
@@ -133,7 +134,8 @@ class Router:
         async def snapshot(request: Request):
             browser_request(request)
             return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
-                        schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent())
+                        schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent(),
+                        local_mcp=self.agents.local.snapshot())
 
         @app.post("/local/{kind}")
         async def configure(kind: str, request: Request):
