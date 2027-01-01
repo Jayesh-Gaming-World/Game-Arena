@@ -28,6 +28,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { LazyArenaShop as ArenaShop } from "./src/shop/LazyArenaShop";
+import { LoadNotice } from "./src/LoadNotice";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
 import {
@@ -107,7 +108,7 @@ import { LobbyMusic } from "./src/LobbyMusic";
 import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
 import { GamerIdDialog } from "./src/GamerIdDialog";
 import { DeveloperButton } from "./src/dev/DeveloperButton";
-import { DeveloperTools } from "./src/dev/DeveloperTools";
+import { DeveloperTools } from "./src/dev/LazyDeveloperTools";
 import * as presence from "./src/presence/presence";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
@@ -835,7 +836,13 @@ function Arena({ signOut }: { signOut: () => void }) {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
-  const acBalance = wallet?.balance ?? 0;
+  // Until a wallet loads its balance is unknown, which is not the same as zero.
+  const acBalance = wallet?.balance ?? "—";
+  const [loads, setLoads] = useState<Record<string, "ready" | "failed">>({});
+  useEffect(() => { setLoads({}); }, [apiBase, sessionToken, guestId]);
+  function settleLoad(name: string, state: "ready" | "failed") {
+    setLoads(current => ({ ...current, [name]: state }));
+  }
   const shopOwner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
   const shopVisible = shopOpen && screen === "arena" && authReady && walletReady && !!shopOwner && !shopBlocked;
   // Incoming games and session changes must never leave a lobby purchase panel on screen.
@@ -1272,7 +1279,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     try {
       applyBullseyeWallet(await loadBullseyeChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+      settleLoad("bullseye", "ready");
     } catch {
+      settleLoad("bullseye", "failed");
       // Keep the last Bullseye challenges if the request fails.
     }
   }
@@ -1293,7 +1302,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     try {
       applyGalaxyWallet(await loadGalaxyChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+      settleLoad("galaxy", "ready");
     } catch {
+      settleLoad("galaxy", "failed");
       // Keep the last Galaxy Blitz challenges if the request fails.
     }
   }
@@ -1314,7 +1325,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     try {
       applyTurboWallet(await loadTurboChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+      settleLoad("turbo", "ready");
     } catch {
+      settleLoad("turbo", "failed");
       // Keep the last Turbo Rush challenges if the request fails.
     }
   }
@@ -1335,7 +1348,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     try {
       applyBowlingWallet(await loadBowlingChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+      settleLoad("bowling", "ready");
     } catch {
+      settleLoad("bowling", "failed");
       // Keep the last Strike Zone challenges if the request fails.
     }
   }
@@ -1545,7 +1560,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     try {
       await flushShotQueue();
       applyWallet(await loadWallet(apiBase, sessionTokenRef.current, guestIdRef.current));
+      settleLoad("wallet", "ready");
     } catch {
+      settleLoad("wallet", "failed");
       // Keep the last Arena Currency total if the wallet request fails.
     } finally {
       markStartup("wallet-settled");
@@ -1568,11 +1585,17 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function openChallenges() {
     setBadgesOpen(true);
-    void refreshWallet();
-    if (screen === "bullseye") void refreshBullseyeChallenges();
-    if (screen === "galaxy") void refreshGalaxyChallenges();
-    if (screen === "turbo") void refreshTurboChallenges();
-    if (screen === "bowling") void refreshBowlingChallenges();
+    void refreshChallenges();
+  }
+
+  function refreshChallenges() {
+    return Promise.all([
+      refreshWallet(),
+      screen === "bullseye" ? refreshBullseyeChallenges()
+        : screen === "galaxy" ? refreshGalaxyChallenges()
+        : screen === "turbo" ? refreshTurboChallenges()
+        : screen === "bowling" ? refreshBowlingChallenges() : null,
+    ]);
   }
 
   // Bullseye, Galaxy Blitz and Turbo Rush save each finished game to their own leaderboard.
@@ -2019,7 +2042,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           pressed && styles.walletButtonPressed,
           acInfoOpen && styles.walletButtonOpen,
         ]}
-        accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC. About Arena Currency"}
+        accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + (wallet ? acBalance + " AC" : "balance not loaded") + ". About Arena Currency"}
         accessibilityHint="Opens details about Arena Currency"
         onPress={() => { setMenuOpen(false); setAcInfoOpen((open) => !open); }}
       >
@@ -2652,6 +2675,8 @@ function Arena({ signOut }: { signOut: () => void }) {
                 </View>
                 <ArenaCurrencyAmount amount={acBalance} size={30} textStyle={styles.acBalanceAmount} />
               </View>
+              {walletReady && !wallet
+                ? <LoadNotice what="your balance" failed={loads.wallet === "failed"} onRetry={refreshWallet} /> : null}
               {screen === "arena" && authReady && walletReady && !!shopOwner ? (
                 <Pressable accessibilityRole="button" accessibilityLabel="Open Arena Shop"
                   style={styles.secondaryButton} onPress={openShop}>
@@ -2900,8 +2925,13 @@ function Arena({ signOut }: { signOut: () => void }) {
                     <Text style={styles.copy}>{challengeResetLabel(wallet!.challenge!)}</Text>
                   )}
                 </>
-              ) : (
+              ) : !walletReady ? (
                 <Text style={styles.copy}>Today&apos;s challenges load when you are signed in or playing as a guest.</Text>
+              ) : loads[ownChallenges ? screen : "wallet"] === "ready" ? (
+                <Text style={styles.copy}>No challenges are available right now.</Text>
+              ) : (
+                <LoadNotice what="today's challenges" failed={loads[ownChallenges ? screen : "wallet"] === "failed"}
+                  onRetry={refreshChallenges} />
               )}
               <Pressable nativeID="arena-modal-close" accessibilityRole="button" style={styles.secondaryButton} onPress={() => setBadgesOpen(false)}>
                 <Text style={styles.secondaryLabel}>Close</Text>
