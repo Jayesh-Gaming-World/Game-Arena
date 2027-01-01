@@ -670,18 +670,18 @@ async function exercise(browser, mobile) {
     await press(page.locator("#developer-tool-pr-dashboard"));
     const dash = page.locator("#dev-pr-dashboard");
     await dash.locator("article").first().waitFor();
-    const filter = state => dash.locator(`button[data-state="${state}"]`);
+    const dashboardFilter = state => dash.locator(`button[data-state="${state}"]`);
     await dash.getByText("Pending · 3").waitFor();
-    assert.equal(await filter("pending").getAttribute("aria-pressed"), "true");
-    assert.equal(await filter("cancelled").count(), 0);
+    assert.equal(await dashboardFilter("pending").getAttribute("aria-pressed"), "true");
+    assert.equal(await dashboardFilter("cancelled").count(), 0);
     assert.equal(await dash.locator("article").count(), 3);
     await dash.getByText(/@dev · astra · contributor/).waitFor();
     await dash.getByText("Verify the production fix").waitFor();
     assert.equal(await dash.getByText("Agent Working", {exact:true}).count(), 2);
     assert.equal(await dash.locator(".prdash-queues button[data-state]").count(), 10);
     for (const stage of ["draft", "review", "change", "merge", "validation"]) {
-      const left = await filter(stage + "_requested").boundingBox();
-      const right = await filter(stage + "_in_progress").boundingBox();
+      const left = await dashboardFilter(stage + "_requested").boundingBox();
+      const right = await dashboardFilter(stage + "_in_progress").boundingBox();
       assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 1, stage + " paired queue row");
     }
     await assertLayout(page, dash, label + " pending dashboard");
@@ -689,15 +689,15 @@ async function exercise(browser, mobile) {
     if (!mobile) {
       await page.waitForResponse(r => new URL(r.url()).pathname === "/api/dev/git-workflow/dashboard" &&
         new URL(r.url()).searchParams.get("state") === "pending", {timeout: 20000});
-      assert.equal(await filter("pending").getAttribute("aria-pressed"), "true");
+      assert.equal(await dashboardFilter("pending").getAttribute("aria-pressed"), "true");
     }
-    await press(filter("open"));
+    await press(dashboardFilter("open"));
     await dash.getByText("Unassigned report").waitFor();
     assert.equal(await dash.locator("article").count(), 1);
-    await press(filter("closed"));
+    await press(dashboardFilter("closed"));
     await dash.getByText("Superseded work").waitFor();
     assert.equal(await dash.locator("article").count(), 1);
-    await press(filter("change_requested"));
+    await press(dashboardFilter("change_requested"));
     await dash.getByText("Change Requested · 1").waitFor();
     assert.equal(await dash.locator("article").count(),1);
     await dash.getByText("Awaiting Agent", {exact:true}).waitFor();
