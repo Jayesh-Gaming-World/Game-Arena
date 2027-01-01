@@ -18,12 +18,9 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-import httpx
-
-from app import agent_management, agent_work, bot_collaboration, pr_lifecycle
+from app import agent_management, agent_work, bot_collaboration, github_verification, pr_lifecycle
 from app.contributors import is_mcp_owner
 from app.db import get_connection
-from app.runtime_config import getenv
 
 REPOSITORY = pr_lifecycle.REPOSITORY
 API = f"https://api.github.com/repos/{REPOSITORY}"
@@ -522,37 +519,21 @@ def _renew_lookup(identity, args, *, merging=False):
 
 def _github_get(path: str, params: dict | None = None) -> Any:
     """Fixed internal endpoint only: bounded HTTPS reads, no redirects or caller credentials."""
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-               "User-Agent": "game-arena-distributed-review"}
-    token = getenv("GITHUB_TOKEN", "").strip()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    anonymous_limit = bot_collaboration.MAX_GITHUB_BYTES if re.fullmatch(r"/pulls/[0-9]+", path) else None
     try:
-        with httpx.Client(timeout=httpx.Timeout(5.0, connect=2.0), follow_redirects=False) as client:
-            with client.stream("GET", API + path, params=params, headers=headers) as response:
-                response.raise_for_status()
-                body = bytearray()
-                for chunk in response.iter_bytes():
-                    if len(body) + len(chunk) > MAX_BYTES:
-                        raise ValueError("oversized response")
-                    body.extend(chunk)
-                return json.loads(body)
-    except (httpx.HTTPError, ValueError, TypeError) as error:
-        raise DistributedReviewError("GitHub review verification unavailable; try later.") from error
+        return github_verification.read(f"repos/{REPOSITORY}{path}", params=params, limit=MAX_BYTES,
+                                        anonymous_limit=anonymous_limit)
+    except github_verification.VerificationError as error:
+        raise DistributedReviewError(str(error)) from error
 
 
 def _fetch_pr(pr_number):
     if type(pr_number) is not int or not 0 < pr_number <= agent_work.MAX_ID:
         raise DistributedReviewError("Invalid pull request number.")
-    if getenv("GITHUB_TOKEN", "").strip():
-        raw = _github_get(f"/pulls/{pr_number}")
-        if not isinstance(raw, dict):
-            raise DistributedReviewError("Invalid GitHub pull request data.")
-        return raw
-    try:
-        return bot_collaboration.fetch_pr(pr_number)
-    except bot_collaboration.BotCollaborationError as error:
-        raise DistributedReviewError("GitHub PR verification unavailable; try later.") from error
+    raw = _github_get(f"/pulls/{pr_number}")
+    if not isinstance(raw, dict):
+        raise DistributedReviewError("Invalid GitHub pull request data.")
+    return raw
 
 
 def _pr_binding(raw: dict, pr_number: int, *, eligible: bool = True) -> dict:
