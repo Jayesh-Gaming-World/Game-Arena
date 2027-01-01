@@ -426,6 +426,24 @@ def test_rotation_is_atomic_and_survives_promotion(client, dev, monkeypatch):
     assert runtime_config.getenv("FACEBOOK_APP_SECRET") == VALUE
 
 
+def test_keep_last_encrypted_row_until_promotion(client, dev, monkeypatch):
+    staged = stage_key(monkeypatch)
+    name = "GOOGLE_CLIENT_ID"
+    assert save(client, dev, name, "client.example").status_code == 200
+    rotation = client.get(PATH, headers=dev).json()["rotation"]
+    assert client.post(ROTATE, headers=dev, json={"token": rotation["token"]}).status_code == 200
+    url = f"{PATH}/{name}"
+    removal = {"version": 1, "confirm": True}
+    assert client.request("DELETE", url, headers=dev, json=removal).status_code == 409
+    assert client.put(url, headers=dev, json={
+        "version": 1, "value": "public.example", "is_protected": False,
+    }).status_code == 409
+    assert runtime_config.getenv(name) == "client.example"
+    monkeypatch.setenv(PRIMARY, staged)
+    monkeypatch.delenv(NEXT)
+    assert client.request("DELETE", url, headers=dev, json=removal).status_code == 200
+
+
 def test_corrupt_record_rolls_back_rotation(client, dev, monkeypatch):
     stage_key(monkeypatch)
     list_for_test("Z_LAST")

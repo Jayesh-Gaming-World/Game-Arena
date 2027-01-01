@@ -489,6 +489,15 @@ class Removal(BaseModel):
     confirm: Literal[True]
 
 
+def _retain_rotation_marker(conn, env, key):
+    # Until promotion, the last sealed row identifies the staged key for new writes.
+    # The caller holds the settings lock. Rejecting here rolls back the entire edit.
+    if key != _key() and not conn.execute(
+        "SELECT 1 FROM dev_secret_values WHERE environment=%s AND sealed IS NOT NULL LIMIT 1", (env,)
+    ).fetchone():
+        raise HTTPException(409, "Promote the rotated key before clearing the last encrypted value.")
+
+
 @router.delete("/{name}")
 def remove_name(name: Annotated[str, Path(pattern=NAME)], removal: Removal,
                 authorization: str | None = Header(default=None)):
@@ -503,6 +512,7 @@ def remove_name(name: Annotated[str, Path(pattern=NAME)], removal: Removal,
         """, (env, name, removal.version)).fetchone()
         if not removed:
             raise HTTPException(409, "Setting changed. Refresh and try again.")
+        _retain_rotation_marker(conn, env, key)
         conn.execute("""
             INSERT INTO dev_secret_history(environment,name,version,actor,action)
             VALUES (%s,%s,%s,%s,'remove')
@@ -540,6 +550,8 @@ def edit_setting(conn, name, edit, master, actor):
     if protected != row["is_protected"]:
         action = "protect" if protected else "unprotect"
     _write(conn, env, key, name, data, version, actor, action, protected)
+    if not protected:
+        _retain_rotation_marker(conn, env, key)
     return {"name": name, "version": version}
 
 
