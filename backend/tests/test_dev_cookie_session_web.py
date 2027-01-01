@@ -25,6 +25,9 @@ NOT_SESSION_ROUTES = {("POST", "/api/dev/test-suites/ingest")}
 BODIES = {
     ("PUT", "/api/dev/git-workflow/{pr_number}/repair-delegation"): {"enabled": True},
     ("PATCH", "/api/dev/feedback/{feedback_id}"): {"priority": "P2"},
+    ("POST", "/api/dev/git-workflow/dashboard/{pr_number}/close-obsolete"): {
+        "feedback_id": 1, "head_sha": "a" * 40, "reason": "test"},
+    ("POST", "/api/dev/secrets/rotate"): {"token": "0" * 64},
     ("POST", "/api/dev/secrets/{name}"): {"is_protected": True},
     ("PUT", "/api/dev/secrets/{name}"): {"version": 0, "value": "example"},
     ("DELETE", "/api/dev/secrets/{name}"): {"version": 0, "confirm": True},
