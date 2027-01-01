@@ -335,7 +335,7 @@ def test_default_names_and_confirmed_removal(client, dev, monkeypatch):
     init_dev_secrets()
     names = set(entries(client.get(PATH, headers=dev)))
     assert names == {
-        "DEV_SECRETS_MASTER_KEY", "CRON_SECRET", "BOT_COLLAB_MAINTAINER_GITHUB_ID",
+        "DEV_SECRETS_MASTER_KEY", "CRON_SECRET",
         "DEV_MODE_EMAILS", "DEV_AC_RELOAD_EMAILS", "GOOGLE_CLIENT_ID", "FACEBOOK_APP_ID",
         "MAINTAINER_APPS_CI_TOKEN", "GIT_WORKFLOW_WEBHOOK_SECRET", "FEEDBACK_MCP_PUBLIC_ORIGIN",
         "FEEDBACK_MCP_TOKEN_SECRET", "FEEDBACK_MCP_WRITERS", "FEEDBACK_READ_TOKEN",
@@ -368,6 +368,21 @@ def test_default_names_and_confirmed_removal(client, dev, monkeypatch):
     assert remove(2).status_code == 409
 
 
+def test_legacy_owner_id_stays_out_of_dev_secrets(client, dev, monkeypatch):
+    name = "BOT_COLLAB_MAINTAINER_GITHUB_ID"
+    monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
+    monkeypatch.setenv(name, "123456")
+    with get_connection() as conn:
+        assert not conn.execute("SELECT 1 FROM dev_secret_values WHERE name=%s", (name,)).fetchone()
+    # Simulate the view-only placeholder seeded by earlier releases.
+    list_for_test(name)
+    dev_secrets.init_dev_secrets()
+    response = client.get(PATH, headers=dev)
+    assert response.status_code == 200
+    assert name not in response.text
+    assert runtime_config.getenv(name) == "123456"
+
+
 def test_name_permissions_and_manual_settings(client, dev, monkeypatch):
     url = PATH + "/CUSTOM_KEY"
     payload = {"confirm": True, "version": 0}
@@ -377,7 +392,8 @@ def test_name_permissions_and_manual_settings(client, dev, monkeypatch):
     assert save(client, dev, "CUSTOM_KEY").status_code == 404
     monkeypatch.setenv("DEV_MASTER_EMAILS", DEV_EMAIL)
     monkeypatch.setenv("CUSTOM_KEY", VALUE)
-    for name in (*dev_secrets.EXTERNAL, "DATABASE_URL", "DEV_MASTER_EMAILS", "PORT", "PGHOST", "AWS_ACCESS_KEY_ID"):
+    for name in (*dev_secrets.EXTERNAL, "BOT_COLLAB_MAINTAINER_GITHUB_ID", "DATABASE_URL",
+                 "DEV_MASTER_EMAILS", "PORT", "PGHOST", "AWS_ACCESS_KEY_ID"):
         assert client.post(f"{PATH}/{name}", headers=dev, json={"is_protected": True}).status_code == 422
         assert client.request("DELETE", f"{PATH}/{name}", headers=dev, json=payload).status_code == 422
         assert save(client, dev, name).status_code == 422
@@ -405,7 +421,7 @@ def test_existing_ciphertext_survives_upgrade(client, dev, monkeypatch):
         assert conn.execute("SELECT sealed,key_id,version FROM dev_secret_values WHERE name=%s",
                             (SETTING,)).fetchone() == before
     assert runtime_config.getenv(SETTING) == VALUE+"-edited"
-    assert len(entries(client.get(PATH, headers=dev))) == 16
+    assert len(entries(client.get(PATH, headers=dev))) == 15
 
 
 def test_only_master_can_change_protection(client, dev, monkeypatch):

@@ -352,9 +352,9 @@ Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect
 ### Developer → Dev Secrets
 
 Open **Developer → Dev Secrets** on the web. The initial list contains 13 application
-settings plus three view-only names (`DEV_SECRETS_MASTER_KEY`, `CRON_SECRET` and
-`BOT_COLLAB_MAINTAINER_GITHUB_ID`). Generated database and hosting variables stay outside
-the list. Set a verified recovery email in `DEV_MASTER_EMAILS` before deployment.
+settings plus two view-only names (`DEV_SECRETS_MASTER_KEY` and `CRON_SECRET`).
+Generated database and hosting variables stay outside the list.
+Set a verified recovery email in `DEV_MASTER_EMAILS` before deployment.
 
 | Identity | Permitted actions |
 | --- | --- |
