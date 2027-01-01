@@ -30,6 +30,7 @@ import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { LazyArenaShop as ArenaShop } from "./src/shop/LazyArenaShop";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
+import { signInErrorMessage } from "./src/signInError";
 import {
   loadProfile,
   completeWebRedirectSignIn,
@@ -107,7 +108,7 @@ import { LobbyMusic } from "./src/LobbyMusic";
 import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
 import { GamerIdDialog } from "./src/GamerIdDialog";
 import { DeveloperButton } from "./src/dev/DeveloperButton";
-import { DeveloperTools } from "./src/dev/DeveloperTools";
+import { DeveloperTools } from "./src/dev/LazyDeveloperTools";
 import * as presence from "./src/presence/presence";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
@@ -921,7 +922,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             return;
           }
         } catch (error) {
-          setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
+          setLoginError(signInErrorMessage(error));
           setLoginOpen(true);
         }
       }
@@ -1725,7 +1726,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       setWelcomeBackName(result.new_account ? "" : result.player.display_name);
       setScreen("arena");
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
+      setLoginError(signInErrorMessage(error));
     } finally {
       setLoginBusy(false);
     }
@@ -2801,7 +2802,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               >
                 <View style={styles.providerContent}><View style={styles.providerIcon}><FacebookMark /></View><Text style={[styles.facebookLabel, styles.providerLabel]}>Continue with Facebook</Text></View>
               </Pressable>
-              {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
+              {loginError ? <Text nativeID="arena-signin-error" accessibilityRole="alert" style={styles.error}>{loginError}</Text> : null}
               {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
               <Pressable
                 accessibilityRole="button"

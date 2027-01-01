@@ -1491,6 +1491,7 @@ const SCANNED_COMPONENTS = [
   "client/src/cricket/World.tsx",
   "client/src/dev/DeveloperButton.tsx",
   "client/src/dev/DeveloperTools.tsx",
+  "client/src/dev/LazyDeveloperTools.tsx",
   "client/src/gameSessionContext.tsx",
   "client/src/garage/GaragePanel.tsx",
   "client/src/hyperpuck/HyperPuck.tsx",
