@@ -12,14 +12,12 @@ import json
 import re
 from typing import Any
 
+from app.agent_capabilities import CAPABILITIES, CAPABILITY_LABELS, PREFLIGHT, REQUIREMENTS, detected_capabilities
 from app.contributors import GITHUB_LOGIN_RE
 from app.db import get_connection
 from app.mcp_oauth import Identity, WRITE
 
-CAPABILITY_LABELS = {"build": "Build & Test", "fix": "Fix"}
-CAPABILITIES = tuple(CAPABILITY_LABELS)
 ENVIRONMENTS = ("local", "cloud")
-PREFLIGHT = ("repo_access", "workspace_write", "docker_access")
 CAPABILITY_CONTRACT = {
     "version": 2,
     "labels": CAPABILITY_LABELS,
@@ -28,7 +26,7 @@ CAPABILITY_CONTRACT = {
         "workspace_write": "Create and remove a probe file in an isolated writable workspace.",
         "docker_access": "Verify access to the Docker daemon; verify isolated test resources before executing work.",
     },
-    "requirements": {name: list(PREFLIGHT) for name in CAPABILITIES},
+    "requirements": {name: list(checks) for name, checks in REQUIREMENTS.items()},
     "attestation": "Client-reported preflight; not a server-verified runtime or ownership grant.",
 }
 PRESENCE_TTL = timedelta(minutes=3)
@@ -210,9 +208,7 @@ def _checks(arguments: dict, *, required: bool) -> dict | None:
 
 def capabilities_for(checks: dict) -> list[str]:
     """Derive the contract on the server; no caller-supplied capability list."""
-    return [name for name in CAPABILITIES if all(
-        checks.get(check) is True for check in CAPABILITY_CONTRACT["requirements"][name]
-    )]
+    return detected_capabilities(checks)
 
 
 def _authorize(connection, identity: Identity, *, lock=True) -> None:
