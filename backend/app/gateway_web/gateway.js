@@ -79,7 +79,7 @@ function refreshControls() {
   send.disabled = !ready || busy;
   schedule.disabled = busy;
   stop.hidden = !pending;
-  clear.disabled = messages.length === 0 || busy;
+  clear.disabled = !emptyChat.hidden || busy;
   byId("sidebar").inert = busy;
   byId("setup").hidden = ready;
   byId("empty-hint").textContent = ready ? "Send a prompt or schedule a recurring task." : "Connect ChatGPT or configure an API model to start.";
@@ -287,7 +287,73 @@ function addMessage(role, text) {
   return { item, content };
 }
 
-function readEvent(event, onText) {
+// This stream dispatches one tool at a time. Keep only phase names and timings,
+// never arguments, tool results, or the contents of approval requests.
+function progressFor(answer) {
+  const details = element("details", "", "run-progress");
+  const summary = element("summary");
+  const phase = element("span");
+  phase.setAttribute("role", "status");
+  const clock = element("span");
+  clock.setAttribute("aria-hidden", "true");
+  summary.append(phase, clock);
+  const history = element("ol");
+  details.append(summary, history);
+  answer.content.before(details);
+  const started = performance.now();
+  let current;
+  const duration = ms => ms < 1000 ? Math.round(ms) + " ms" : Math.floor(ms / 1000) + " sec";
+  function tick() {
+    const now = performance.now();
+    clock.textContent = duration(now - started);
+    current.time.textContent = duration(now - current.start);
+  }
+  function end(status) {
+    current.row.dataset.status = status;
+    current.state.textContent = status;
+    current.time.textContent = duration(performance.now() - current.start);
+  }
+  function begin(label) {
+    if (current) end("Done");
+    const row = element("li");
+    const state = element("span", "Active");
+    const time = element("span");
+    row.append(state, element("span", label), time);
+    history.append(row);
+    current = {row, state, time, start:performance.now()};
+    phase.textContent = label;
+    tick();
+  }
+  begin("Sending prompt");
+  const timer = setInterval(tick, 500);
+  transcript.scrollTop = transcript.scrollHeight;
+  return {
+    connected() { begin("Waiting for model"); },
+    event(data) {
+      const activity = data.activity;
+      if (data.approval) begin("Waiting for approval · " + data.approval.tool);
+      if (activity?.tool === "run" && activity.status === "starting") begin("Starting agent");
+      const tool = data.tool_activity || (activity?.status === "running" && activity.tool);
+      if (tool) begin("Running " + tool);
+      if (data.tool_completed || activity?.status === "done" && activity.tool !== "run") {
+        begin("Waiting for model");
+      }
+      if (data.choices?.[0]?.delta?.content && phase.textContent !== "Receiving response") {
+        begin("Receiving response");
+      }
+    },
+    finish(status) {
+      clearInterval(timer);
+      end(status);
+      const prefix = status === "Done" ? "Worked for" : status + " after";
+      phase.textContent = prefix + " " + duration(performance.now() - started);
+      clock.remove();
+      details.dataset.finished = status;
+    }
+  };
+}
+
+function readEvent(event, onText, progress) {
   const payload = event.split("\n").filter((line) => line.startsWith("data:"))
     .map((line) => line.slice(5).trimStart()).join("\n").trim();
   if (!payload) return false;
@@ -295,25 +361,18 @@ function readEvent(event, onText) {
   const data = JSON.parse(payload);
   if (data.error) throw new Error(errorText(data) ?? "The provider could not complete the prompt.");
   if (data.approval) requestDecision(data.approval);
-  if (data.activity) {
-    const answer = transcript.lastElementChild;
-    answer.insertBefore(element("small", activityLabel(data.activity), "step"), answer.lastElementChild);
-    transcript.scrollTop = transcript.scrollHeight;
-  }
-  if (data.tool_activity) {
-    const answer = transcript.lastElementChild;
-    answer.insertBefore(element("small", "Tool · " + data.tool_activity, "active"), answer.lastElementChild);
-  }
+  progress.event(data);
   const fragment = data.choices?.[0]?.delta?.content;
   if (typeof fragment === "string" && fragment) onText(fragment);
   return false;
 }
 
-async function readStream(response, onText) {
+async function readStream(response, progress, onText) {
   if (!response.ok) await readJson(response);
   if (!response.body || !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
     throw new Error("The gateway did not return a chat stream.");
   }
+  progress.connected();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -325,10 +384,10 @@ async function readStream(response, onText) {
       while ((delimiter = /\r?\n\r?\n/.exec(buffer))) {
         const event = buffer.slice(0, delimiter.index);
         buffer = buffer.slice(delimiter.index + delimiter[0].length);
-        if (readEvent(event, onText)) return;
+        if (readEvent(event, onText, progress)) return;
       }
       if (done) {
-        if (readEvent(buffer, onText)) return;
+        if (readEvent(buffer, onText, progress)) return;
         throw new Error("The chat stream ended before the response was complete.");
       }
     }
@@ -376,13 +435,15 @@ byId("prompt-form").addEventListener("submit", async (event) => {
   pending = new AbortController();
   prompt.value = "";
   emptyChat.hidden = true;
-  const user = addMessage("user", content);
+  addMessage("user", content);
   const answer = addMessage("assistant", "");
   answer.item.firstElementChild.textContent = model.selectedOptions[0].text;
   let output = "";
 
   chatStatus.classList.remove("error");
-  chatStatus.textContent = "Generating response…";
+  chatStatus.textContent = "";
+  const progress = progressFor(answer);
+  let outcome = "Failed";
   refreshControls();
 
   try {
@@ -390,28 +451,28 @@ byId("prompt-form").addEventListener("submit", async (event) => {
       ...extras, model: selectedModel, stream: true, tool_ids: toolIds(false),
       messages: [...messages, input]
     }, pending.signal);
-    await readStream(response, (fragment) => {
+    await readStream(response, progress, (fragment) => {
       output += fragment;
       answer.content.textContent = output;
       transcript.scrollTop = transcript.scrollHeight;
     });
     if (!output) throw new Error("The model returned no text.");
     messages.push(input, { role: "assistant", content: output });
-    chatStatus.textContent = "";
+    outcome = "Done";
     poll();
   } catch (error) {
+    outcome = error.name === "AbortError" ? "Stopped" : "Failed";
     chatStatus.classList.toggle("error", error.name !== "AbortError");
     chatStatus.textContent = error.name === "AbortError" ? "Response stopped. You can resend the prompt." : error.message;
     if (!output) {
-      user.item.remove();
-      answer.item.remove();
-      emptyChat.hidden = messages.length > 0;
+      // Preserve the interrupted turn for inspection without adding it to model context.
       prompt.value = content;
     } else {
       // Keep what was displayed for this turn, so retrying uses the same transcript.
       messages.push(input, { role: "assistant", content: output });
     }
   } finally {
+    progress.finish(outcome);
     byId("approval").hidden = true;
     pending = null;
     refreshControls();
