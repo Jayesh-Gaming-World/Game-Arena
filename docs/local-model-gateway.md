@@ -129,13 +129,68 @@ It cannot approve or merge a PR. External clients get no browser agent tools.
 The model sees selected tool results and applicable project instructions.
 The activity log records the actor, model, tool, status and timing.
 
-Terminal commands execute in disposable offline Docker snapshots. Prepare
+App processes, builds and tests execute in disposable offline Docker snapshots. Prepare
 the trusted project checks image locally under the tag `game-arena-agent:local`
 and pre-pull `postgres:16` for backend tests. Shell changes disappear on exit.
 Use the file tools to edit the isolated checkout. A turn can issue at most
 32 calls across 24 model requests. Reported usage is checked between model
 calls. A single completion may exceed the budget. Missing usage stops tool
 execution. Only models with compatible function calling can run tools.
+
+### Agent sandbox
+
+Start the gateway on port 9000 with `tools/game-arena gateway --port 9000`.
+After registering a local agent, use its name in place of `ryan`.
+Each CLI command accepts a trailing `--port` for a different loopback port.
+The CLI uses the same Python environment as the gateway.
+
+```sh
+tools/game-arena sandbox status
+tools/game-arena agent start ryan
+tools/game-arena sandbox status --agent ryan
+tools/game-arena exec --agent ryan "ls docs/agents"
+tools/game-arena exec --agent ryan "git status"
+tools/game-arena build --agent ryan
+tools/game-arena test --agent ryan tools/accountData.test.mjs
+tools/game-arena sandbox logs --agent ryan
+```
+
+`agent start` prepares or verifies the isolated checkout. It leaves registration,
+online status and job ownership unchanged. Open the portal for pending approvals.
+Gateways without saved permission profiles ask for every CLI execution.
+Logs contain recent operation names, timestamps and outcomes. Commands and output
+are excluded. The catalog in `sandbox status` describes installed operations.
+Availability still depends on selection, identity, profile and approval rules.
+
+```text
+Agent Portal and Game Arena CLI
+└── Sandbox and permissions
+    ├── Filesystem
+    │   └── files_list, files_read, files_search, files_write
+    ├── Local terminal
+    │   └── terminal_run (pwd, ls, cat, head, wc -l, grep)
+    ├── Git and GitHub
+    │   ├── git_status, git_diff, git_branch, git_checkout_pr, git_commit, git_push
+    │   ├── github_list_prs, github_get_pr, github_checks, github_open_draft
+    │   └── Optional review and merge tools depend on the installed portal
+    ├── Docker
+    │   └── docker_build, docker_test, terminal_run for app commands
+    ├── Browser (when installed)
+    │   ├── browser_open, browser_read, browser_click, browser_type, browser_scroll
+    │   └── browser_screenshot, browser_tabs, browser_switch, browser_wait, browser_close
+    └── Game Arena MCP (examples from the connected server)
+        ├── who_am_i, list_feedback, get_agent_management_policy
+        └── list_pr_workflow, claim_pr_job, renew_pr_claim, complete_pr_job
+```
+
+The CLI adapter lives in `backend/app/cli/`, the HTTP route in
+`backend/app/gateway/`, and command parsing, routing and permissions in
+`backend/app/agent_sandbox/`. Portal tools reuse the workspace handler directly.
+`exec` accepts one workspace inspection command, `git status`, `git diff`, or
+a supported application command. Use the named tools for writes, GitHub,
+browser and MCP actions. Supplying a shell, a pipe or a credential path is
+rejected. `pwd` reports a virtual root. Source reads are limited to visible
+regular files up to 256,000 bytes. No arbitrary program runs on the host.
 
 ### localhost/mcp
 
@@ -148,7 +203,7 @@ further restrict the selection. Start with `files_list` and `files_read`.
 | Group | Functions | Scope |
 | --- | --- | --- |
 | Filesystem | `files_list`, `files_read`, `files_search`, `files_write` | Actor checkout only. Writes need a dedicated work branch. |
-| Terminal | `terminal_run` | Shell inside an offline disposable Docker snapshot. |
+| Terminal | `terminal_run` | Read-only inspection in the CLI sandbox. Supported app and test commands run in Docker. |
 | Docker | `docker_build`, `docker_test` | Build the web project or run one supported test file in isolation. |
 
 For an external client, expand **External MCP clients**, enter an existing

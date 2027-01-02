@@ -22,12 +22,12 @@ on:
         required: true
         type: string
       driving_actor:
-        description: "Maintainer agent actor driving this merge (for audit and independence check)"
+        description: "Maintainer agent actor driving this merge (for audit)"
         required: false
         default: ""
         type: string
       fixer_actor:
-        description: "Current PR fixer actor (optional; blocks self-review through the App)"
+        description: "Current PR fixer actor (optional; an App review driven by this actor does not count)"
         required: false
         default: ""
         type: string

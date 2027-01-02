@@ -23,7 +23,7 @@ EXPECTED_AGENT_WORK_TOOLS = {
     "submit_agent_result", "release_agent_request", "close_agent_request",
 }
 EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
-    "get_agent_management_policy",
+    "get_agent_management_policy", "list_eligible_pr_jobs",
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_workflow", "sync_pr_workflow", "list_dev_lifecycle_log", "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
@@ -901,6 +901,17 @@ def test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle():
         "Review knowledge is OPTIONAL",
     ]:
         assert expected in INSTRUCTIONS
+
+
+def test_feedback_tools_call_items_feedback_tickets_and_keep_review_for_code():
+    from app.feedback_mcp import INSTRUCTIONS, TOOLS_BY_NAME
+
+    # Some clients cut long instructions off, so the wording rule stays near the start.
+    assert '"feedback ticket" and use "review" only for a code review' in INSTRUCTIONS[:300]
+    for name in ("list_feedback", "create_feedback", "triage_feedback", "close_feedback", "close_obsolete_feedback"):
+        description = TOOLS_BY_NAME[name]["description"]
+        assert "feedback ticket" in description, name
+        assert "feedback report" not in description and "feedback item" not in description, name
 
 
 def test_agent_work_tools_require_active_writer(client, github):

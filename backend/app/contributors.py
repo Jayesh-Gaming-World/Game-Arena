@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_developer
 from app.db import get_connection
+from app.safe_text import storable
 
 router = APIRouter()
 
@@ -100,7 +101,7 @@ def normalize_github_login(raw: str) -> str:
 def _clean_optional_text(value: str | None, max_len: int, field: str) -> str | None:
     if value is None:
         return None
-    cleaned = " ".join(value.split()).strip()
+    cleaned = " ".join(storable(value).split())
     if not cleaned:
         return None
     if len(cleaned) > max_len:

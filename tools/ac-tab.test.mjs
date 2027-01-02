@@ -61,3 +61,14 @@ test("AC tab styling matches Sign in hover, press and focus, and respects Low qu
   const low = css.slice(css.indexOf('html[data-graphics-quality="low"] #arena-ac-dialog {'));
   assert.doesNotMatch(low.slice(0, low.indexOf("}")), /backdrop-filter/);
 });
+
+test("a wallet that has not loaded is unknown, not zero, and can be retried (#291)", () => {
+  assert.doesNotMatch(app, /wallet\?\.balance \?\? 0/);
+  assert.match(app, /const acBalance = wallet\?\.balance \?\? "—";/);
+  assert.match(app, /wallet \? acBalance \+ " AC" : "balance not loaded"/, "screen readers hear that it is unknown");
+  const coins = app.slice(app.indexOf('nativeID="arena-ac-backdrop"'));
+  assert.match(coins.slice(0, coins.indexOf("</Modal>")), /walletReady && !wallet[\s\S]*?<LoadNotice what="your balance"[^>]*onRetry=\{refreshWallet\}/);
+  const signedOut = app.indexOf("challenges load when you are signed in or playing as a guest");
+  assert.match(app.slice(signedOut - 120, signedOut), /!walletReady \?/, "only a visitor without a wallet is asked to sign in");
+  assert.match(app.slice(signedOut, signedOut + 700), /<LoadNotice what="today's challenges"[\s\S]*?onRetry=\{refreshChallenges\}/);
+});

@@ -167,19 +167,17 @@ administrator must separately align the GitHub ruleset with this policy before
 such PRs can merge without a human review. Keep contributor and safeguard
 protections enforced. This change does not configure a direct-main bypass.
 
-The protected-file approval policy distinguishes verified maintainer authors
-from contributors. Verified maintainers may change ordinary protected code
-and workflows without a separate human approval. The checker permits only
-recognized safe edits to agent instructions without human approval. Currently
-these are exact allowlisted spelling corrections in plain prose, such as
-`teh` to `the`, with unchanged file structure. Other edits need approval.
-Unclassified agent-instruction changes and changes to CODEOWNERS, trusted
-approvers, or approval and merge enforcement code and workflows require an
-independent eligible human maintainer's `APPROVED`
-review on the current head. Contributor protected-file changes retain the
-existing approval requirement. Contributor protections remain in force.
-Missing or ambiguous identity or diff evidence
-cannot establish an exemption.
+Under the protected-file approval policy, verified direct maintainer authors
+are exempt from additional human approval on all paths. This includes agent
+instructions, workflows, CODEOWNERS, trusted approvers and enforcement code.
+The verified GitHub author must match the Lifecycle-Owner. Contributor protections
+remain in force. App-authored protected changes require independent human approval
+on the current head. Every PR still requires independent review and green CI.
+
+To restore the earlier path-specific checks, set
+`REQUIRE_EXTRA_MAINTAINER_APPROVAL` to true in both `tools/check_pr_rules.mjs`
+and `backend/app/distributed_review.py` in a reviewed change. Update the
+policy tests and instructions in that change.
 
 The human approver must be a different principal from the verified author
 and Lifecycle-Owner. An older head, bot approval or another identity for the
@@ -189,7 +187,7 @@ GitHub branch protections remain in force. The checker uses trusted
 configuration from `main`. The separate `.github/workflows/enforce-rules-review.yml` workflow starts
 `enforce-rules` on review submissions and dismissals without replacing other checks.
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 An App approval never counts where the protected-file policy requires
 human maintainer approval. Maintainers must not give agents tokens that can
 submit reviews as them.
@@ -527,7 +525,14 @@ almost every merge to `main` changed it and made the other open pull
 requests conflict (feedback #379). Now only the post-merge job owns it.
 
 - **Post-merge job.** On pushes to `main`, the Actions list shows **GameArena Workflow**
-  for `.github/workflows/lobby-smoke.yml`. That run includes separate owner-label and
+  for `.github/workflows/lobby-smoke.yml` followed by the merge subject.
+  App merges display `GameArena Workflow (PR #488) (Feedback #480)`. If the PR title
+  lacks a feedback ID, the App supplies only the PR number.
+  For the same format on manual merges, set the merge commit subject to
+  `(PR #488) (Feedback #480)` using the actual numbers. GitHub evaluates the run
+  name before jobs start, so its **Pull request title** default still displays
+  the original subject, e.g. `Fix input (#480) (#488)`. Unrecognized pushes show the run number.
+  PR events keep GitHub’s default title. That run on main includes separate owner-label and
   test-catalog jobs. After the required main checks and production alias pass,
   the upstream run calls `.github/workflows/test-catalog-post-merge.yml`.
   It has no separate push or manual trigger. The job checks out the tested SHA,

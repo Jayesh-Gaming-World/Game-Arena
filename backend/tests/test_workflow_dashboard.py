@@ -5,20 +5,27 @@ import pytest
 
 from app import dev_git_workflow, pr_workflow
 from app.db import get_connection
+from tools.feedback import FeedbackUpdate, apply_triage
 from test_dev_mode import _bearer, _sign_in, client, dev  # noqa: F401
 from test_pr_lifecycle import ACTOR, HEAD, LOGIN, report
 
 PATH = "/api/dev/git-workflow/dashboard"
 
 
+def reset_queue():
+    # Clear every table the closure guard reads. Feedback IDs restart in every test,
+    # so a job left by another file can match a new report.
+    with get_connection() as conn:
+        conn.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, distributed_merge_reservations")
+
+
 @pytest.fixture(autouse=True)
 def queue(client, monkeypatch):
     monkeypatch.setattr(dev_git_workflow, "github_snapshot", lambda: pytest.fail("unexpected GitHub read"))
-    with get_connection() as conn:
-        conn.execute("TRUNCATE pr_workflow, dev_lifecycle_log")
+    reset_queue()
     yield
+    reset_queue()
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_workflow, dev_lifecycle_log")
         conn.execute("DELETE FROM approved_contributors WHERE github_login_lower='dashboard-test-builder'")
 
 
@@ -33,12 +40,13 @@ def test_dashboard_is_developer_only(client, dev, monkeypatch):
     assert client.get(PATH).status_code == 401
     other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
     assert client.get(PATH, headers=other).status_code == 403
-    for invalid in ({"state": "bogus"}, {"limit": 0}, {"limit": 201}, {"offset": -1}):
+    for invalid in ({"state": "bogus"}, {"state": "feedback_requested"}, {"limit": 0}, {"limit": 201}, {"offset": -1}):
         assert client.get(PATH, headers=dev, params=invalid).status_code == 422
     empty = page(client, dev)
     assert empty["total"] == 0 and empty["rows"] == [] and not any(empty["counts"].values())
+    assert empty["feedback_counts"] == {"open": 0, "in_progress": 0, "fixed": 0, "pending": 0, "closed": 0}
     assert set(empty["counts"]) == {
-        "open", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
+        "open", "feedback_in_progress", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
         "review_requested", "review_in_progress", "merge_requested", "merge_in_progress",
         "validation_requested", "validation_in_progress", "closed", "cancelled", "follow_up_required",
     }
@@ -65,18 +73,115 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
         """, (prequeue,))
         pr_workflow._create(conn, dict(pr_number=104, feedback_id=item, owner_login=LOGIN, owner_actor=ACTOR,
                                        head_sha=HEAD), "review_requested", conn.execute("SELECT now() AS n").fetchone()["n"])
-    result = page(client, dev, limit=1, state="open")
-    assert result["total"] == 2 and sum(result["counts"].values()) == 6
+        # Another claim, so the claimed state needs a second page.
+        conn.execute("""
+            INSERT INTO feedback(id,kind,message,reporter,platform,client_key,status)
+            VALUES (907,'bug','older claim','test','web','private-key','in_progress')
+        """)
+    result = page(client, dev, limit=1, state="feedback_in_progress")
+    assert result["total"] == 2 and sum(result["counts"].values()) == 7
+    assert result["counts"]["open"] == 1
     assert result["counts"]["closed"] == result["counts"]["review_requested"] == 1
     assert result["counts"]["validation_requested"] == 2
-    second = page(client, dev, limit=1, state="open", offset=1)
+    assert result["feedback_counts"] == {"open": 1, "in_progress": 3, "fixed": 1, "pending": 4, "closed": 1}
+    assert [r["feedback_id"] for r in page(client, dev, state="feedback_open")["rows"]] == [prequeue]
+    assert [r["feedback_id"] for r in page(client, dev, state="feedback_closed")["rows"]] == [906]
+    second = page(client, dev, limit=1, state="feedback_in_progress", offset=1)
     assert second["counts"] == result["counts"]
     rows = result["rows"] + second["rows"]
     assert len({row["feedback_id"] for row in rows}) == 2
     assert all(row["pr_number"] is None and row["message"] != "duplicate" for row in rows)
     assert next(row for row in rows if row["github_login"] == "dashboard-test-builder")["performer_role"] == "maintainer"
+    unclaimed = page(client, dev, state="open")["rows"]
+    assert [(row["feedback_id"], row["message"] != "duplicate") for row in unclaimed] == [(prequeue, True)]
     beyond = page(client, dev, state="review_requested", offset=1)
     assert beyond["total"] == 1 and beyond["rows"] == []
+
+
+def only_row(client, dev, state):
+    """Return the single row, which must be counted in this state alone."""
+    result = page(client, dev)
+    assert {key: n for key, n in result["counts"].items() if n} == {state: 1}
+    filtered = page(client, dev, state=state)
+    assert filtered["total"] == 1 and filtered["rows"] == result["rows"]
+    return filtered["rows"][0]
+
+
+CLAIM_FIELDS = ("fixer", "claimed_at", "author_phase", "author_branch")
+
+
+def test_feedback_in_progress_is_derived_until_a_draft_opens(client, dev):
+    item = report(120, status="open")
+    row = only_row(client, dev, "open")
+    assert all(row[field] is None for field in CLAIM_FIELDS)
+    assert page(client, dev, state="pending")["total"] == 0
+
+    apply_triage(item, FeedbackUpdate(status="in_progress", fixer_actor=ACTOR), f"{LOGIN} (GitHub)")
+    row = only_row(client, dev, "feedback_in_progress")
+    assert (row["github_login"], row["actor"], row["fixer"]) == (LOGIN.lower(), ACTOR, f"{LOGIN} (GitHub)")
+    assert row["author_phase"] is None and row["author_branch"] is None
+    assert row["pr_number"] is None and row["lease_expires_at"] is None
+    # The claim is the same item inside Pending, and has left Open.
+    pending = page(client, dev, state="pending")
+    assert pending["rows"] == [row] and pending["feedback_counts"]["pending"] == 1
+    assert page(client, dev, state="feedback_open")["rows"] == []
+
+    apply_triage(item, FeedbackUpdate(author_phase="implementing", author_branch="feat/claimed"), None)
+    with get_connection() as conn:
+        # A claim never expires, however old it is, and progress does not reset its age.
+        claimed = conn.execute("""
+            UPDATE private_feedback SET in_progress_at = now() - interval '40 days' WHERE id=%s
+            RETURNING in_progress_at
+        """, (item,)).fetchone()["in_progress_at"]
+    row = only_row(client, dev, "feedback_in_progress")
+    assert datetime.fromisoformat(row["claimed_at"].replace("Z", "+00:00")) == claimed
+    assert (row["author_phase"], row["author_branch"]) == ("implementing", "feat/claimed")
+    with get_connection() as conn:
+        for table in ("pr_lifecycle_jobs", "pr_workflow", "dev_lifecycle_log"):
+            assert conn.execute(f"SELECT count(*) AS n FROM {table}").fetchone()["n"] == 0
+        pr_workflow._create(conn, dict(pr_number=120, feedback_id=item, owner_login=LOGIN, owner_actor=ACTOR,
+                                       head_sha=HEAD), "draft_requested", conn.execute("SELECT now() AS n").fetchone()["n"])
+    row = only_row(client, dev, "draft_requested")
+    assert row["pr_number"] == 120 and all(row[field] is None for field in CLAIM_FIELDS)
+
+
+def test_closed_and_released_reports_leave_feedback_in_progress(client, dev):
+    item = report(121)
+    only_row(client, dev, "feedback_in_progress")
+    apply_triage(item, FeedbackUpdate(status="open"), f"{LOGIN} (GitHub)")
+    only_row(client, dev, "open")
+    with get_connection() as conn:
+        conn.execute("UPDATE private_feedback SET status='closed' WHERE id=%s", (item,))
+    row = only_row(client, dev, "closed")
+    assert all(row[field] is None for field in CLAIM_FIELDS)
+
+
+def test_claim_without_github_login_keeps_the_recorded_fixer(client, dev):
+    item = report(122)
+    with get_connection() as conn:
+        conn.execute("UPDATE private_feedback SET fixer='Ada (Google)', in_progress_at=NULL WHERE id=%s", (item,))
+    row = only_row(client, dev, "feedback_in_progress")
+    assert row["github_login"] is None and row["fixer"] == "Ada (Google)" and row["claimed_at"] is None
+
+
+def test_pending_pages_once_per_report_and_keeps_all_pr_stage_rows(client, dev):
+    active = report(120)
+    fixed = report(121, status="fixed")
+    report(122, status="open")
+    with get_connection() as conn:
+        now = conn.execute("SELECT now() AS n").fetchone()["n"]
+        for number, updated in [(120, now), (123, now - timedelta(hours=1))]:
+            pr_workflow._create(conn, dict(pr_number=number, feedback_id=active, owner_login=LOGIN,
+                                           owner_actor=ACTOR, head_sha=HEAD), "review_requested", updated)
+    pages = [page(client, dev, state="pending", limit=1, offset=i) for i in range(3)]
+    assert all(p["total"] == p["feedback_counts"]["pending"] == 2 for p in pages)
+    assert [len(p["rows"]) for p in pages] == [1, 1, 0]
+    assert {(r["feedback_id"], r["feedback_status"], r["pr_number"]) for p in pages for r in p["rows"]} == {
+        (active, "in_progress", 120), (fixed, "fixed", None),
+    }
+    reviews = page(client, dev, state="review_requested")
+    assert reviews["total"] == reviews["counts"]["review_requested"] == 2
+    assert [r["pr_number"] for r in reviews["rows"]] == [120, 123]
 
 
 def test_dashboard_projects_expiry_and_preserves_previous_duration(client, dev):
@@ -237,3 +342,17 @@ def test_obsolete_blocks_sibling_workflow(client, dev, cancelled):
                                        owner_actor=ACTOR, head_sha=HEAD), "review_requested", now)
     assert client.post(CLOSE, headers=dev, json=body).status_code == 409
     assert page(client, dev, state="cancelled")["rows"][0]["feedback_status"] == "in_progress"
+
+
+def test_reset_clears_a_leftover_job_that_blocks_closure(client, dev, cancelled):
+    body, _ = cancelled
+    with get_connection() as conn:
+        conn.execute("""
+            INSERT INTO pr_lifecycle_jobs(owner_login,actor,pr_number,job_type,feedback_id,head_sha,
+                                          worker_id,invocation_id,generation,lease_expires_at,eligible_at)
+            VALUES (%s,%s,43202,'draft_build',%s,%s,'local-primary','leftover',1,now()+interval '5 minutes',now())
+        """, (BUILDER, ACTOR, body["feedback_id"], HEAD))
+    assert client.post(CLOSE, headers=dev, json=body).status_code == 409
+    reset_queue()
+    with get_connection() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM pr_lifecycle_jobs").fetchone()["n"] == 0

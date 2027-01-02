@@ -6,6 +6,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from app.auth import require_developer
 from app.db import get_connection
+from app.safe_text import storable
 from app.schemas import Platform
 from tools.feedback import (
     FEEDBACK_COLUMNS,
@@ -137,7 +138,7 @@ def list_dev_feedback(
         if value is not None:
             clauses.append(f"{column} = %s")
             values.append(value)
-    wanted_fixer = " ".join((fixer or "").split()).lower()
+    wanted_fixer = " ".join(storable(fixer or "").split()).lower()
     if wanted_fixer:
         # Full stored value, or the name before its " (Provider)" tag.
         clauses.append(
@@ -153,7 +154,7 @@ def list_dev_feedback(
                 raise HTTPException(status_code=422, detail=str(error)) from error
             clauses.append(f"lower(COALESCE({field}, '')) = %s")
             values.append(slug)
-    needle = " ".join((q or "").split()).lower()
+    needle = " ".join(storable(q or "").split()).lower()
     if needle:
         # strpos matches the text literally, so % and _ are not wildcards.
         matches = [f"strpos(lower(COALESCE({column}, '')), %s) > 0" for column in SEARCHED_COLUMNS]

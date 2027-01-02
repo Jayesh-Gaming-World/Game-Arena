@@ -14,6 +14,7 @@ const smoke = process.argv.includes("--smoke");
 const gameSession = process.argv.includes("--game-session");
 const catalogOnly = process.argv.includes("--game-catalog");
 const settingsFitOnly = process.argv.includes("--settings-fit");
+const signInOnly = process.argv.includes("--sign-in-errors");
 const rows = Array.from({ length: 48 }, (_, i) => ({
   rank: i + 1, player_name: "Player " + (i + 1), score: 100 - i, platform: "web",
   created_at: "2026-01-01T00:00:00Z",
@@ -945,12 +946,98 @@ async function checkSettingsLayouts(browser) {
   await checkWalletDock(browser, { width: 568, height: 240 }, true, 1000, true);
 }
 
+// Feedback #288: a failed sign-in shows short text, never the server's reply or a browser error.
+async function checkSignInErrors(browser, name, viewport, mobile) {
+  const offline = "Could not reach the server. Check your internet connection and try again.";
+  const unavailable = "Sign-in is not available right now. Please try again in a few minutes.";
+  const abort = route => route.abort("internetdisconnected");
+  const reply = response => route => route.fulfill(response);
+  const page503 = { status: 503, contentType: "text/html", body: "<html><h1>503 Service Unavailable</h1></html>" };
+  const cases = [
+    ["redirect 401", "login", reply({ status: 401, json: { detail: "Google sign-in could not be verified." } }), "Google sign-in could not be verified."],
+    ["redirect 429", "login", reply({ status: 429, headers: { "Retry-After": "60" }, json: { detail: "Too many login attempts." } }),
+      "Too many sign-in attempts. Please try again in about 60 seconds."],
+    ["redirect 503 page", "login", reply(page503), unavailable],
+    ["redirect 404 page", "login", reply({ ...page503, status: 404 }), "Sign-in failed. Please try again."],
+    ["redirect offline", "login", abort, offline],
+    ["redirect cancelled", "cancelled", abort, "Google sign-in was cancelled."],
+    ["providers 503", "providers", reply({ status: 503, json: { detail: "Database is waking up" } }), unavailable],
+    ["providers offline", "providers", abort, offline],
+    ["provider not set up", "providers", reply({ json: { google: { enabled: false, client_id: "" } } }), "Google sign-in is not set up yet."],
+  ];
+  const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block" });
+  try {
+    for (const [label, step, answer, expected] of cases) {
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      try {
+        await page.addInitScript(() => {
+          localStorage.setItem("mini-basketball-cookie-choice", "declined");
+          sessionStorage.setItem("game_arena_pending_oauth",
+            JSON.stringify({ provider: "google", state: "google.test", nonce: "", ts: Date.now() }));
+        });
+        await page.route("**/*", route => {
+          const url = new URL(route.request().url()), path = url.pathname;
+          if (url.origin !== site) return route.abort();
+          if (path === (step === "providers" ? "/api/auth/providers" : "/api/auth/login")) return answer(route);
+          if (path === "/api/version") return route.fulfill({ json: build });
+          if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
+          if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
+          if (path.startsWith("/api/") || path === "/health") return route.fulfill({ json: {} });
+          const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
+          if (!file.startsWith(web + sep)) return route.abort();
+          return route.fulfill({ path: file }).catch(() => route.abort().catch(() => {}));
+        });
+        await page.goto(site + { login: "/#id_token=test&state=google.test", cancelled: "/#error=access_denied&state=google.test", providers: "/" }[step],
+          { waitUntil: "domcontentloaded" });
+        if (step === "providers") {
+          const google = page.locator("#arena-provider-google");
+          await (mobile ? google.tap() : google.click());
+        }
+        const error = page.locator("#arena-signin-error");
+        await error.waitFor();
+        assert.equal(await error.textContent(), expected);
+        const shown = await page.locator("body").innerText();
+        for (const raw of [/Failed to fetch/i, /[{}<>]/, /detail/, /Service Unavailable/, /waking up/]) assert.doesNotMatch(shown, raw);
+        await error.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(350); // The dialog fades in.
+        const box = await error.boundingBox();
+        assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height,
+          "clipped " + JSON.stringify(box));
+        assert(await page.locator("#arena-provider-google").isEnabled(), "The player cannot try again");
+        assert.deepEqual(errors, []);
+        if (label === "redirect 503 page") await page.screenshot({ path: "sign-in-error-" + name + ".png" });
+      } catch (cause) {
+        await page.screenshot({ path: "failure-sign-in-" + name + ".png" }).catch(() => {});
+        throw new Error(name + " " + label, { cause });
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await context.close();
+  }
+  console.log(name + " sign-in errors passed");
+}
+
+async function checkAllSignInErrors(browser) {
+  const results = await Promise.allSettled([["desktop", 1280, 800, false], ["phone", 390, 844, true], ["landscape", 844, 390, true]]
+    .map(([name, width, height, mobile]) => checkSignInErrors(browser, name, { width, height }, mobile)));
+  const failures = results.filter(result => result.status === "rejected");
+  if (failures.length) throw new AggregateError(failures.map(result => result.reason), "Sign-in error checks failed");
+}
+
 const browser = await chromium.launch();
 try {
   if (settingsFitOnly) {
     await checkSettingsLayouts(browser);
+  } else if (signInOnly) {
+    await checkAllSignInErrors(browser);
   } else {
     if (!smoke && !gameSession && !catalogOnly) {
+      await checkAllSignInErrors(browser);
       await checkWalletDocks(browser);
       await checkSettingsLayouts(browser);
     }

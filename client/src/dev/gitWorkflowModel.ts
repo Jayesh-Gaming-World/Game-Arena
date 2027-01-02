@@ -317,6 +317,33 @@ export function elapsedLabel(since: string | null | undefined, now: number | nul
   return durationLabel((now - start) / 1000);
 }
 
+/** A claim this old with no PR is highlighted. It is never released automatically. */
+export const OLD_CLAIM_MS = 24 * 60 * 60 * 1000;
+
+export interface FeedbackClaim {
+  github_login: string | null;
+  actor: string | null;
+  fixer?: string | null;
+  claimed_at?: string | null;
+  author_phase?: string | null;
+  author_branch?: string | null;
+}
+
+/** Display text for feedback that is claimed but has no PR yet. */
+export function feedbackClaimSummary(claim: FeedbackClaim, now: number | null) {
+  const claimed = parsedTime(claim.claimed_at);
+  const age = claimed === null || now === null ? null : Math.max(0, now - claimed);
+  const phase = claim.author_phase === "implementing" ? "Coding"
+    : claim.author_phase === "local_verification" ? "Local check" : null;
+  return {
+    // Fixers without a GitHub account have no login, so show the recorded name.
+    fixer: [claim.github_login ? "@" + claim.github_login : claim.fixer, claim.actor].filter(Boolean).join(" · ") || "Unassigned",
+    age: age === null ? "Claim time unknown" : "Claimed " + durationLabel(age / 1000) + " ago",
+    old: age !== null && age >= OLD_CLAIM_MS,
+    progress: [phase, claim.author_branch].filter(Boolean).join(" · ") || null,
+  };
+}
+
 export function leaseLabel(claim: WorkflowClaim, now: number | null) {
   if (!claim.worker_id) return "—";
   const expiry = parsedTime(claim.lease_expires_at);
