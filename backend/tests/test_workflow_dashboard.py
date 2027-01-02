@@ -11,14 +11,20 @@ from test_pr_lifecycle import ACTOR, HEAD, LOGIN, report
 PATH = "/api/dev/git-workflow/dashboard"
 
 
+def reset_queue():
+    # Clear every table the closure guard reads. Feedback IDs restart in every test,
+    # so a job left by another file can match a new report.
+    with get_connection() as conn:
+        conn.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, distributed_merge_reservations")
+
+
 @pytest.fixture(autouse=True)
 def queue(client, monkeypatch):
     monkeypatch.setattr(dev_git_workflow, "github_snapshot", lambda: pytest.fail("unexpected GitHub read"))
-    with get_connection() as conn:
-        conn.execute("TRUNCATE pr_workflow, dev_lifecycle_log")
+    reset_queue()
     yield
+    reset_queue()
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_workflow, dev_lifecycle_log")
         conn.execute("DELETE FROM approved_contributors WHERE github_login_lower='dashboard-test-builder'")
 
 
@@ -237,3 +243,17 @@ def test_obsolete_blocks_sibling_workflow(client, dev, cancelled):
                                        owner_actor=ACTOR, head_sha=HEAD), "review_requested", now)
     assert client.post(CLOSE, headers=dev, json=body).status_code == 409
     assert page(client, dev, state="cancelled")["rows"][0]["feedback_status"] == "in_progress"
+
+
+def test_reset_clears_a_leftover_job_that_blocks_closure(client, dev, cancelled):
+    body, _ = cancelled
+    with get_connection() as conn:
+        conn.execute("""
+            INSERT INTO pr_lifecycle_jobs(owner_login,actor,pr_number,job_type,feedback_id,head_sha,
+                                          worker_id,invocation_id,generation,lease_expires_at,eligible_at)
+            VALUES (%s,%s,43202,'draft_build',%s,%s,'local-primary','leftover',1,now()+interval '5 minutes',now())
+        """, (BUILDER, ACTOR, body["feedback_id"], HEAD))
+    assert client.post(CLOSE, headers=dev, json=body).status_code == 409
+    reset_queue()
+    with get_connection() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM pr_lifecycle_jobs").fetchone()["n"] == 0
