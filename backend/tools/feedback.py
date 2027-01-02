@@ -925,6 +925,15 @@ def fixer_matches(stored: str | None, wanted: str) -> bool:
     return wanted in (full, split_provider(full)[0].strip())
 
 
+def _fixer_identity(value: str | None) -> tuple[str, str] | None:
+    """Untagged MCP assignments are GitHub logins. Preserve other providers."""
+    name = (value or "").strip().casefold()
+    if not name:
+        return None
+    login, provider = split_provider(name)
+    return login, provider or "GitHub"
+
+
 def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
             require_fixer_actor: bool = False, resolution_guard=None, triage_identity=None) -> FeedbackOut:
     """Apply changes, recording the fixer.
@@ -975,11 +984,11 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
             # Both competing starts may have read "open" before entering _update.
             # Decide only after FOR UPDATE, including for actors sharing a login.
             if mcp_triage and current["status"] == "in_progress":
-                owner = (current["fixer"] or "").strip().casefold()
+                owner = _fixer_identity(current["fixer"])
                 assigned = current["fixer_actor"]
-                caller = (actor or "").strip().casefold()
+                caller = _fixer_identity(actor)
                 if new_status == "in_progress":
-                    target = (changes.get("fixer", actor) or "").strip().casefold()
+                    target = _fixer_identity(changes.get("fixer", actor))
                     if ((owner and (caller != owner or target != owner))
                             or (assigned and assigned != changes.get("fixer_actor", assigned))):
                         raise HTTPException(status_code=409, detail=(

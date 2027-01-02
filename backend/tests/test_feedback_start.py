@@ -50,3 +50,20 @@ def test_mcp_active_handoff_requires_owner_or_maintainer(client, github):
     transferred = call(client, owner, "triage_feedback", id=fid, fixer="jayeshvenkat (GitHub)", fixer_actor="grok-bot")
     assert not transferred["isError"], transferred
     assert transferred["structuredContent"]["fixer_actor"] == "grok-bot"
+
+
+@pytest.mark.parametrize("stored", ["second-writer", "second-writer (Google)"])
+def test_mcp_fixer_identity_on_repeat_start_and_handoff(client, github, stored):
+    github["id"] = 202
+    token = sign_in(client, github, "second-writer")[1]["access_token"]
+    should_block = stored.endswith("(Google)")
+    for edit in ({"status": "in_progress"}, {"fixer": "second-writer (GitHub)"}):
+        # Use a fresh assignment for each check. A repeat start retags the fixer.
+        fid = add_report(client)
+        started = call(client, token, "triage_feedback", id=fid, status="in_progress",
+                       fixer=stored, fixer_actor="claude")
+        assert not started["isError"], started
+        result = call(client, token, "triage_feedback", id=fid, fixer_actor="claude", **edit)
+        assert result["isError"] is should_block, result
+        if not should_block:
+            assert result["structuredContent"]["fixer"] == "second-writer (GitHub)"
