@@ -1,5 +1,6 @@
 """Local router tests with fake OAuth, GitHub and MCP boundaries only."""
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -62,7 +63,7 @@ class Arena:
     async def session(self, name):
         names = ("who_am_i register_agent agent_heartbeat list_pr_workflow sync_pr_workflow "
                  "claim_pr_job renew_pr_claim complete_pr_job release_pr_claim begin_pr_action "
-                 "finish_pr_action merge post_review").split()
+                 "finish_pr_action merge post_review start_pre_pr_work renew_pre_pr_work").split()
         return self.rows[name], self, [{"name": n, "inputSchema": {"type": "object"},
                                            "annotations": {"readOnlyHint": True}} for n in names]
 
@@ -74,6 +75,16 @@ class Arena:
         elif name in ("register_agent", "agent_heartbeat"):
             result = {"agent": dict(login="dev", actor="sol", environment="local", enabled=True,
                                     approved=True, effective_capabilities=self.roles)}
+        elif name in {"start_pre_pr_work", "renew_pre_pr_work"}:
+            if name == "start_pre_pr_work":
+                assert arguments.pop("confirmed") is True
+                assert len(arguments["invocation_id"]) == 32
+                self.pre = dict(arguments, generation=1)
+            else:
+                assert self.pre == arguments
+                if getattr(self, "refuse", False):
+                    return {"isError": True}
+            result = {"work": dict(self.pre, lease_expires_at=(datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat())}
         elif name == "sync_pr_workflow":
             result = {"workflow": dict(pr_number=12, feedback_id=7, state="change_requested",
                                        head_sha=self.pr["head_sha"])}
@@ -169,6 +180,85 @@ def test_agent_cleanup_never_releases_expired_or_uncertain_work():
             await agent.close()
             assert ("release_pr_claim" in server.calls) == (case == "active")
             assert "complete_pr_job" not in server.calls
+    asyncio.run(run())
+
+
+def test_pre_pr_work_requires_interactive_approval_even_in_auto(tmp_path):
+    from app.gateway_agent import AgentTurn
+    from app.gateway_inference import ChatRequest, ToolCall
+    from app.gateway_router import Router
+    from app.gateway_store import AgentConfig
+
+    async def run():
+        server = Arena()
+        agent = server.agent()
+        await agent.connect(True)
+        name = "arena__start_pre_pr_work"
+        args = {"feedback_id": 7}
+        with pytest.raises(HTTPException):
+            await agent.call(name, dict(args, confirmed=True))
+        assert "start_pre_pr_work" not in server.calls
+        runtime = Router(tmp_path / "state.json").agents
+        body = ChatRequest(model="test", messages=[{"role": "user", "content": "work"}])
+        cfg = AgentConfig(actor="sol", permissions={"arena": "auto"}, budget=2000, unattended_writes=True)
+        for scheduled in (True, False):
+            turn = AgentTurn(runtime, body, cfg, scheduled)
+            turn.agent = agent
+            for entry in agent.definitions():
+                turn.add(*entry, agent.call)
+            assert "arena__renew_pre_pr_work" not in turn.bindings
+            assert (name in turn.bindings) is not scheduled
+        call = ToolCall(id="start", function={"name": name, "arguments": json.dumps(args)})
+        for allowed in (False, True):
+            stream = turn.dispatch(call)
+            approval = json.loads((await anext(stream)).removeprefix("data: "))["approval"]
+            assert approval["arguments"] == args and approval["tool"] == name
+            assert "start_pre_pr_work" not in server.calls
+            runtime.pending[approval["id"]].set_result(allowed)
+            if allowed:
+                async for _ in stream:
+                    pass
+            else:
+                with pytest.raises(HTTPException, match="declined"):
+                    await anext(stream)
+        assert server.calls.count("start_pre_pr_work") == 1 and server.pre["actor"] == "sol"
+        assert server.pre["invocation_id"] not in turn.body.messages[-1].content
+        await turn.close()
+        assert agent._pre_task is None
+
+    asyncio.run(run())
+
+
+def test_pre_pr_heartbeat_stops_at_handoff_or_denial(monkeypatch):
+    from app import gateway_agent_arena
+
+    assert gateway_agent_arena._PRE_PR_INTERVAL == 60
+    monkeypatch.setattr(gateway_agent_arena, "_PRE_PR_INTERVAL", 0)
+
+    async def run():
+        for refuse in (False, True):
+            server = Arena()
+            server.refuse = refuse
+            agent = server.agent()
+            await agent.connect(True)
+            await agent.call("arena__start_pre_pr_work", {"feedback_id": 7}, confirmed=True)
+            with pytest.raises(HTTPException):
+                agent.check_pre_work(8)
+            task = agent._pre_task
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert server.calls.count("renew_pre_pr_work") == 1
+            if refuse:
+                assert task.done()
+                with pytest.raises(HTTPException):
+                    agent.check_pre_work(7)
+            else:
+                agent.check_pre_work(7)
+                await agent.draft_opened({"feedback_id": 7, "number": 12})
+                assert task.cancelled() and server.calls[-1] == "sync_pr_workflow"
+            await agent.close()
+            assert server.calls.count("renew_pre_pr_work") == 1
+
     asyncio.run(run())
 
 

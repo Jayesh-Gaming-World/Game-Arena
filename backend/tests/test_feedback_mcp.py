@@ -25,6 +25,7 @@ EXPECTED_AGENT_WORK_TOOLS = {
 EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
     "get_agent_management_policy", "list_eligible_pr_jobs",
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
+    "start_pre_pr_work", "renew_pre_pr_work",
     "list_pr_workflow", "sync_pr_workflow", "list_dev_lifecycle_log", "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests",

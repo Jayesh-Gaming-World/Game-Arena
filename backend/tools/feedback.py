@@ -979,6 +979,13 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
                 f"WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
                 (*values, feedback_id),
             ).fetchone()
+            # A stale worker cannot resume after reassignment, even if the old owner returns.
+            if current["status"] == "in_progress" and any(
+                current[key] != row[key] for key in ("status", "fixer", "fixer_actor")
+            ):
+                from app.pr_workflow import stop_pre_pr
+                now = connection.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+                stop_pre_pr(connection, feedback_id, now, row["status"])
             # Keep the reusable structured learning source in the same transaction.
             from app.review_knowledge import sync_feedback_learning
 

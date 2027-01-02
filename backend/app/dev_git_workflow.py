@@ -918,9 +918,8 @@ _REPORT_CTE = _FEEDBACK_CTE + """
 
 # Keep one row per PR and show reports without a queue record once. Project
 # expired leases using the same DB time as the counts, without claiming work
-# or writing the expiry on a dashboard read. feedback_in_progress is
-# display only: the report is claimed but no PR is in the queue yet. Despite its
-# name it is not a lifecycle stage, so it has no lease, expiry or requested pair.
+# or writing the expiry on a dashboard read. Pre-PR leases stay separate from
+# PR jobs. A stalled assignment has no requested stage or automatic retry.
 _DASHBOARD_CTE = _FEEDBACK_CTE + """
 , queue AS (
     SELECT r.id AS feedback_id, r.message, w.pr_number, w.head_sha, r.status AS feedback_status,
@@ -929,14 +928,22 @@ _DASHBOARD_CTE = _FEEDBACK_CTE + """
                 WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
                 WHEN r.status = 'in_progress' THEN 'feedback_in_progress'
                 WHEN r.status = 'closed' THEN 'closed' ELSE 'open' END AS state,
-           r.fixer, r.in_progress_at, r.author_phase, r.author_branch,
+           r.fixer, COALESCE(b.started_at, r.in_progress_at) AS claimed_at, r.author_phase, r.author_branch,
+           CASE WHEN w.pr_number IS NULL AND r.status = 'in_progress'
+                THEN CASE WHEN b.last_heartbeat_at <= now() AND b.lease_expires_at > now()
+                          THEN 'active' ELSE 'stalled' END
+           END AS pre_pr_status,
+           b.last_heartbeat_at, b.lease_expires_at AS pre_pr_expiry,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.github_login END,
                     w.fixer_login, substring(lower(r.fixer) FROM '^([a-z0-9-]+) [(]github[)]$')) AS github_login,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.actor END, w.fixer_actor, r.fixer_actor) AS actor,
-           CASE WHEN w.lease_expires_at > now() THEN w.performer_role END AS performer_role,
+           CASE WHEN w.lease_expires_at > now() THEN w.performer_role ELSE b.performer_role END AS performer_role,
            w.started_at, w.lease_expires_at, w.next_check_at, w.reason,
-           COALESCE(w.updated_at,r.updated_at,r.in_progress_at,r.created_at) AS updated_at
+           COALESCE(w.updated_at, GREATEST(b.last_heartbeat_at,r.updated_at),r.in_progress_at,r.created_at) AS updated_at
     FROM reports r LEFT JOIN pr_workflow w ON w.feedback_id = r.id
+    LEFT JOIN pre_pr_work b ON w.pr_number IS NULL AND r.status = 'in_progress' AND b.feedback_id = r.id
+        AND lower(trim(r.fixer)) = lower(b.github_login) || ' (github)'
+        AND lower(trim(r.fixer_actor)) = lower(b.actor) AND r.in_progress_at <= b.started_at
 )
 """
 
@@ -948,6 +955,9 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
     counts = dict.fromkeys(("open", "feedback_in_progress", *(f"{stage}_{suffix}" for stage in STAGES.values()
                                       for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
     feedback_filters = {"feedback_open": ["open"], "pending": ["in_progress", "fixed"], "feedback_closed": ["closed"]}
+    # These counters subdivide feedback_in_progress, so never add them to the queue total.
+    pre_pr_filters = {"pre_pr_active": "active", "pre_pr_stalled": "stalled"}
+    counts.update(dict.fromkeys(pre_pr_filters, 0))
     statuses = feedback_filters.get(state)
     if state is not None and state not in counts and not statuses:
         raise HTTPException(422, "Unknown workflow state.")
@@ -956,13 +966,17 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
         connection.execute("SET LOCAL TIME ZONE 'UTC'")
         now = connection.execute("SELECT now() AS now").fetchone()["now"]
         feedback_counts = dict.fromkeys(("open", "in_progress", "fixed", "closed"), 0)
+        queue_total = 0
         for item in connection.execute(_DASHBOARD_CTE + """
-            SELECT state, NULL AS status, count(*) AS n FROM queue GROUP BY state
+            SELECT state, pre_pr_status, NULL AS status, count(*) AS n FROM queue GROUP BY state, pre_pr_status
             UNION ALL
-            SELECT NULL, status, count(*) FROM reports GROUP BY status
+            SELECT NULL, NULL, status, count(*) FROM reports GROUP BY status
         """):
             if item["state"] is not None:
-                counts[item["state"]] = item["n"]
+                queue_total += item["n"]
+                counts[item["state"]] += item["n"]
+                if item["pre_pr_status"]:
+                    counts["pre_pr_" + item["pre_pr_status"]] = item["n"]
             elif item["status"] in feedback_counts:
                 feedback_counts[item["status"]] = item["n"]
         feedback_counts["pending"] = feedback_counts["in_progress"] + feedback_counts["fixed"]
@@ -974,10 +988,14 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
             """
             params = (statuses,)
             total = sum(feedback_counts[status] for status in statuses)
+        elif state in pre_pr_filters:
+            selection = "SELECT * FROM queue WHERE pre_pr_status = %s"
+            params = (pre_pr_filters[state],)
+            total = counts[state]
         else:
             selection = "SELECT * FROM queue WHERE %s::text IS NULL OR state = %s"
             params = (state, state)
-            total = counts[state] if state else sum(counts.values())
+            total = counts[state] if state else queue_total
         rows = connection.execute(_DASHBOARD_CTE + ", selected AS (" + selection + """)
             , page AS (
                 SELECT * FROM selected
@@ -987,13 +1005,14 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                    COALESCE(p.performer_role, CASE WHEN c.role='owner' THEN 'maintainer' ELSE c.role END)
                        AS performer_role,
                    CASE WHEN p.lease_expires_at > now() THEN p.started_at END AS started_at,
-                   CASE WHEN p.lease_expires_at > now() THEN p.lease_expires_at END AS lease_expires_at,
+                   p.pre_pr_status, p.last_heartbeat_at,
+                   CASE WHEN p.lease_expires_at > now() THEN p.lease_expires_at ELSE p.pre_pr_expiry END AS lease_expires_at,
                    CASE WHEN p.lease_expires_at <= now() THEN p.lease_expires_at + %s
                         ELSE p.next_check_at END AS next_check_at,
                    CASE WHEN p.lease_expires_at <= now() THEN 'cooldown' ELSE p.reason END AS reason,
                    p.updated_at,
                    CASE WHEN p.state = 'feedback_in_progress' THEN p.fixer END AS fixer,
-                   CASE WHEN p.state = 'feedback_in_progress' THEN p.in_progress_at END AS claimed_at,
+                   CASE WHEN p.state = 'feedback_in_progress' THEN p.claimed_at END AS claimed_at,
                    CASE WHEN p.state = 'feedback_in_progress' THEN p.author_phase END AS author_phase,
                    CASE WHEN p.state = 'feedback_in_progress' THEN p.author_branch END AS author_branch,
                    CASE WHEN p.started_at IS NOT NULL

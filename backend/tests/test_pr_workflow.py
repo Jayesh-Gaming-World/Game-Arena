@@ -681,6 +681,76 @@ def test_same_account_exception_is_limited_to_the_app_owner(live):
     assert flow._review_app(live, (LOGIN, "grok-bot", "maintainer"), "review") is None
 
 
+def test_pre_pr_work_is_explicit_fenced_and_hands_off_once(live):
+    from datetime import datetime
+
+    fid = live["feedback_id"]
+    base = dict(actor="chatgpt", feedback_id=fid, invocation_id="one")
+    start = {**base, "confirmed": True}
+    for invalid, who in ((base, AUTHOR), (start | {"confirmed": False}, AUTHOR),
+                         (start | {"actor": "other"}, AUTHOR), (start, OTHER),
+                         (start | {"feedback_id": report(12, status="open", login=AUTHOR.login)}, AUTHOR)):
+        with pytest.raises(jobs.LifecycleError):
+            flow.dispatch("start_pre_pr_work", invalid, who)
+
+    gate = Barrier(2)
+
+    def attempt(worker):
+        gate.wait()
+        try:
+            return worker, flow.dispatch("start_pre_pr_work", start | {"invocation_id": worker}, AUTHOR)
+        except jobs.LifecycleError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        (winner, result), = filter(None, pool.map(attempt, ("one", "two")))
+    work = result["work"]
+    assert result["heartbeat_seconds"] == 60 and "invocation_id" not in work
+    assert datetime.fromisoformat(work["lease_expires_at"]) - datetime.fromisoformat(work["started_at"]) == timedelta(minutes=5)
+    proof = dict(base, invocation_id=winner, generation=work["generation"])
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("renew_pre_pr_work", dict(proof, invocation_id="third"), AUTHOR)
+    renewed = flow.dispatch("renew_pre_pr_work", proof, AUTHOR)["work"]
+    assert renewed["lease_expires_at"] > work["lease_expires_at"]
+    with db.get_connection() as conn:
+        conn.execute("""UPDATE pre_pr_work SET started_at=now()-interval '6 minutes',
+                        last_heartbeat_at=now()-interval '5 minutes', lease_expires_at=now()""")
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("renew_pre_pr_work", proof, AUTHOR)
+    with db.get_connection() as conn:
+        for _ in range(2):
+            flow.expire_pre_pr(conn, jobs._lock(conn))
+        assert conn.execute("SELECT count(*) AS n FROM pr_workflow").fetchone()["n"] == 0
+        assert jobs._feedback(conn, fid, AUTHOR.login, "chatgpt") == "in_progress"
+    explicit = flow.dispatch("start_pre_pr_work", dict(start, invocation_id="restart"), AUTHOR)["work"]
+    assert explicit["generation"] > work["generation"]
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("renew_pre_pr_work", proof, AUTHOR)
+    assert sync()["state"] == "draft_requested"
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("renew_pre_pr_work", dict(proof, generation=explicit["generation"], invocation_id="restart"), AUTHOR)
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("start_pre_pr_work", start, AUTHOR)
+    history = [event for event in reversed(log()) if event["stage"] == "pre_pr"]
+    assert [event["action"] for event in history] == ["started", "heartbeat", "expired", "started", "handoff"]
+    assert history[2]["duration_seconds"] == 360 and history[2]["outcome"] == "dropped"
+    assert history[-1]["finished_at"] and history[-1]["to_state"] == "draft_requested"
+
+
+def test_pre_pr_reassignment_revokes_old_session(live):
+    from tools.feedback import FeedbackUpdate, apply_triage
+
+    fid = live["feedback_id"]
+    base = dict(actor="chatgpt", feedback_id=fid, invocation_id="original")
+    first = flow.dispatch("start_pre_pr_work", dict(base, confirmed=True), AUTHOR)["work"]
+    for actor in ("replacement", "chatgpt"):
+        apply_triage(fid, FeedbackUpdate(fixer_actor=actor))
+    with pytest.raises(jobs.LifecycleError):
+        flow.dispatch("renew_pre_pr_work", dict(base, generation=first["generation"]), AUTHOR)
+    with db.get_connection() as conn:
+        assert not conn.execute("SELECT 1 FROM pre_pr_work").fetchone()
+
+
 def test_review_claim_mcp_reports_presence_and_role_without_leaking_details(live, monkeypatch):
     from datetime import datetime, timezone
     from app import agent_management as management, feedback_mcp as mcp

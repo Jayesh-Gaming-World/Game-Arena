@@ -325,6 +325,9 @@ export interface FeedbackClaim {
   actor: string | null;
   fixer?: string | null;
   claimed_at?: string | null;
+  pre_pr_status?: "active" | "stalled" | null;
+  last_heartbeat_at?: string | null;
+  lease_expires_at?: string | null;
   author_phase?: string | null;
   author_branch?: string | null;
 }
@@ -332,6 +335,11 @@ export interface FeedbackClaim {
 /** Display text for feedback that is claimed but has no PR yet. */
 export function feedbackClaimSummary(claim: FeedbackClaim, now: number | null) {
   const claimed = parsedTime(claim.claimed_at);
+  const heartbeat = parsedTime(claim.last_heartbeat_at);
+  const expiry = parsedTime(claim.lease_expires_at);
+  // Legacy assignments and general agent presence cannot establish live work.
+  const validBeat = heartbeat !== null && now !== null && heartbeat <= now;
+  const active = claim.pre_pr_status === "active" && validBeat && expiry !== null && expiry > now;
   const age = claimed === null || now === null ? null : Math.max(0, now - claimed);
   const phase = claim.author_phase === "implementing" ? "Coding"
     : claim.author_phase === "local_verification" ? "Local check" : null;
@@ -339,7 +347,9 @@ export function feedbackClaimSummary(claim: FeedbackClaim, now: number | null) {
     // Fixers without a GitHub account have no login, so show the recorded name.
     fixer: [claim.github_login ? "@" + claim.github_login : claim.fixer, claim.actor].filter(Boolean).join(" · ") || "Unassigned",
     age: age === null ? "Claim time unknown" : "Claimed " + durationLabel(age / 1000) + " ago",
-    old: age !== null && age >= OLD_CLAIM_MS,
+    active,
+    heartbeat: validBeat ? "Last heartbeat " + durationLabel((now - heartbeat) / 1000) + " ago" : "No heartbeat recorded",
+    old: !active && age !== null && age >= OLD_CLAIM_MS,
     progress: [phase, claim.author_branch].filter(Boolean).join(" · ") || null,
   };
 }

@@ -39,12 +39,27 @@ test("claimed feedback shows its fixer, progress and age", () => {
   const claim = { github_login: "builder", actor: "claude", fixer: "builder (GitHub)", claimed_at: stamp(-3900),
     author_phase: "implementing", author_branch: "feat/claimed" };
   assert.deepEqual(feedbackClaimSummary(claim, now), {
+    active: false, heartbeat: "No heartbeat recorded",
     fixer: "@builder · claude", age: "Claimed 1h 5m ago", old: false, progress: "Coding · feat/claimed" });
   assert.equal(feedbackClaimSummary({ ...claim, author_phase: "local_verification", author_branch: null }, now).progress, "Local check");
   assert.equal(feedbackClaimSummary({ ...claim, author_phase: null }, now).progress, "feat/claimed");
   assert.equal(feedbackClaimSummary({ ...claim, author_phase: null, author_branch: null }, now).progress, null);
   assert.equal(feedbackClaimSummary({ ...claim, github_login: null, fixer: "Ada (Google)" }, now).fixer, "Ada (Google) · claude");
   assert.equal(feedbackClaimSummary({ ...claim, github_login: null, fixer: null, actor: null }, now).fixer, "Unassigned");
+});
+test("pre-PR work needs a current work heartbeat and a live server lease", () => {
+  const work = { github_login: "builder", actor: "claude", claimed_at: stamp(-90000),
+    pre_pr_status: "active", last_heartbeat_at: stamp(-60), lease_expires_at: stamp(240) };
+  const summary = feedbackClaimSummary(work, now);
+  assert.equal(summary.active, true);
+  assert.equal(summary.heartbeat, "Last heartbeat 1m 0s ago");
+  assert.equal(summary.old, false);
+  assert.equal(feedbackClaimSummary(work, now + 240000).active, false);
+  assert.equal(feedbackClaimSummary(work, null).active, false);
+  for (const invalid of [{pre_pr_status:"stalled"}, {lease_expires_at:null}, {last_heartbeat_at:null},
+    {last_heartbeat_at:"invalid"}, {last_heartbeat_at:stamp(1)}]) {
+    assert.equal(feedbackClaimSummary({...work, ...invalid}, now).active, false);
+  }
 });
 test("old claims are marked at one day, and unknown claim times never are", () => {
   const claimedAt = (age) => ({ github_login: null, actor: null, claimed_at: new Date(now - age).toISOString() });

@@ -317,7 +317,19 @@ def _tool(name, title, description, properties, required, read_only=False):
                 required=tuple(required), read_only=read_only)
 
 
+PRE_PR = {"actor": ACTOR, "feedback_id": _field("integer", minimum=1, maximum=2_147_483_647),
+          "invocation_id": PROOF["invocation_id"]}
+
 TOOL_DEFINITIONS = [
+    _tool("start_pre_pr_work", "Start assigned pre-PR work",
+          "Only after explicit user direction, start or resume your assigned in-progress feedback. "
+          "Never auto-pick open or stalled feedback. Use a fresh invocation_id and heartbeat every 60 seconds.",
+          {**PRE_PR, "confirmed": _field("boolean", description="User explicitly assigned this work.")},
+          (*PRE_PR, "confirmed")),
+    _tool("renew_pre_pr_work", "Heartbeat for active pre-PR work",
+          "Renew this working session every 60 seconds. Stop after PR linkage, expiry or a denied renewal.",
+          {**PRE_PR, "generation": PROOF["generation"]}, (*PRE_PR, "generation")),
+
     _tool("list_pr_workflow", "Discover available work",
           "Find due stage jobs. Reconcile pending events and expired leases. Check live evidence before acting.",
           {"actor": ACTOR, "stage": _field("string", enum=["draft","change","review","merge","validation"]),
