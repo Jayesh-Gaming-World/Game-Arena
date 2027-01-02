@@ -35,6 +35,10 @@ try {
       if (url.pathname === "/local/session") return route.fulfill({json:{
         account:"Developer",connected:true,models:[{id:"Luna"}],csrf:"local",base_url:origin+"/v1"}});
       assert.equal(req.headers()["x-gateway-csrf"],"local");
+      if (url.pathname === "/local/github-quota") {
+        assert.equal(req.method(), "POST");
+        return route.fulfill({json:{available:true,remaining:4500,limit:5000,checked_at:1700000000,reset:1900000000}});
+      }
       if (url.pathname === "/local/docker-health") {
         assert.equal(req.method(), "POST");
         return route.fulfill({json:docker === "unavailable" ? {status:docker} :
@@ -127,6 +131,11 @@ try {
       await summary.click();
     }
     await get("#agent-settings > summary").click();
+    await get("#github-quota > summary").click();
+    await get("#quota-state").getByText("90% left").waitFor();
+    assert.equal(await get("#quota-value").innerText(),"4,500 / 5,000");
+    assert.match(await get("#github-quota").innerText(), /Local CLI \(REST\)/);
+    await get("#github-quota > summary").click();
     await get("#docker-health > summary").click();
     await get('#docker-state[data-state="'+docker+'"]').waitFor();
     assert.equal(await get("#docker-cpu").isVisible(), docker !== "unavailable");
