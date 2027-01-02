@@ -197,7 +197,8 @@ def _ready(raw, binding, result, *, check_main):
     if check_main and not policy["paused"]:
         try:
             result["main_run_id"] = review._verified_main_green()
-            result["main_green"] = raw["base"]["sha"] == review._live_main_sha()
+            # A PR may be behind main. GitHub mergeability covers conflicts; main itself must be green.
+            result["main_green"] = True
         except review.DistributedReviewError:
             pass
 
