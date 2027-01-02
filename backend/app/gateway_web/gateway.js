@@ -1516,11 +1516,24 @@ function watchDockerHealth(reposition = () => {}) {
     const state = byId("docker-state");
     state.dataset.state = sample.status;
     state.textContent = labels[sample.status] || labels.error;
-    const percent = value => Number.isFinite(value) ? Math.round(value) + "%" : "—";
-    const count = value => Number.isInteger(value) ? "#" + value : "—";
-    byId("docker-summary").textContent = sample.status === "checking" ? "Checking…" :
-      "CPU " + percent(sample.cpu_percent) + " · MEM " + percent(sample.memory_percent) +
-      " · CONT " + count(sample.running) + " · BAD " + count(sample.unhealthy);
+    const summary = byId("docker-summary");
+    if (sample.status === "checking") {
+      summary.textContent = "Checking…";
+    } else {
+      const metric = (label, value, kind) => {
+        const item = document.createElement("span");
+        const valid = kind === "percent" ? Number.isFinite(value) : Number.isInteger(value);
+        const level = !valid ? "unknown" : kind === "percent" ?
+          (value >= 95 ? "critical" : value >= 80 ? "warning" : "good") :
+          kind === "bad" && value > 0 ? "critical" : "good";
+        item.className = "docker-metric-" + level;
+        item.textContent = label + " " + (!valid ? "—" : kind === "percent" ? Math.round(value) + "%" : "#" + value);
+        return item;
+      };
+      summary.replaceChildren(metric("CPU", sample.cpu_percent, "percent"), " · ",
+        metric("MEM", sample.memory_percent, "percent"), " · ",
+        metric("CONT", sample.running, "count"), " · ", metric("BAD", sample.unhealthy, "bad"));
+    }
     for (const metric of ["cpu","memory"]) {
       const value = sample[metric + "_percent"];
       const bar = byId("docker-" + metric);

@@ -44,7 +44,7 @@ try {
       if (url.pathname === "/local/docker-health") {
         assert.equal(req.method(), "POST");
         return route.fulfill({json:docker === "unavailable" ? {status:docker} :
-          {status:docker,checked_at:1700000000,running:7,unhealthy:0,cpu_percent:docker === "warning" ? 92 : 10,memory_percent:38}});
+          {status:docker,checked_at:1700000000,running:7,unhealthy:docker === "warning" ? 1 : 0,cpu_percent:docker === "warning" ? 92 : 10,memory_percent:38}});
       }
       if (url.pathname === "/local/router") return route.fulfill({json:state});
       const input = req.postDataJSON();
@@ -173,9 +173,13 @@ try {
     await get("#docker-health > summary").click();
     await get('#docker-state[data-state="'+docker+'"]').waitFor();
     assert.equal(await get("#docker-summary").innerText(), docker === "unavailable" ?
-      "CPU — · MEM — · CONT — · BAD —" : "CPU " + (docker === "warning" ? "92%" : "10%") + " · MEM 38% · CONT #7 · BAD #0");
+      "CPU — · MEM — · CONT — · BAD —" : "CPU " + (docker === "warning" ? "92%" : "10%") + " · MEM 38% · CONT #7 · BAD #" + (docker === "warning" ? 1 : 0));
+    if (docker !== "unavailable") {
+      assert.equal(await get("#docker-summary .docker-metric-warning").count(), docker === "warning" ? 1 : 0);
+      assert.equal(await get("#docker-summary .docker-metric-critical").count(), docker === "warning" ? 1 : 0);
+    } else assert.equal(await get("#docker-summary .docker-metric-unknown").count(), 4);
     assert.equal(await get("#docker-cpu").isVisible(), docker !== "unavailable");
-    assert.equal(await get("#docker-counts").innerText(), docker === "unavailable" ? "—" : "7 running · 0 unhealthy");
+    assert.equal(await get("#docker-counts").innerText(), docker === "unavailable" ? "—" : "7 running · " + (docker === "warning" ? 1 : 0) + " unhealthy");
     if (docker !== "unavailable") {
       assert.equal(await get("#docker-memory-value").innerText(),"38%");
       assert.equal(await get("#docker-cpu-value").innerText(), docker === "warning" ? "92%" : "10%");

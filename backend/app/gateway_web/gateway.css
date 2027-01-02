@@ -238,3 +238,8 @@ details[open] > summary:after { transform: rotate(90deg); }
 
 #docker-summary { margin-left: auto; font-size: .72rem; font-weight: 550; color: var(--sub); }
 #docker-state { margin-left: 0; }
+
+.docker-metric-good { color: var(--green); }
+.docker-metric-warning { color: light-dark(#ad5200, #ffac52); }
+.docker-metric-critical { color: var(--red); }
+.docker-metric-unknown { color: var(--sub); }
