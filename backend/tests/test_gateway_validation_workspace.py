@@ -62,7 +62,6 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         self.before = await commit("base")
         self.merge = await commit("merge")
         self.main = await commit("latest")
-        self.tip = self.before
         self.pr = dict(merge_sha=self.merge, main_sha=self.main)
         self.actor = gw.Workspace(base / "ryan", actor="ryan")
         self.actor.root.mkdir()
@@ -72,63 +71,28 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         self.login = self.enterContext(patch.object(gw.Workspace, "_login", AsyncMock(return_value="dev")))
         self.job = await check.prepare_validation(self.actor, self.pr)
         self.addCleanup(check.cleanup_validation, self.job)
-        self.metadata = dict(repo="dev/Game-Arena", parent=gw.REPO, fork=True)
-        self.enterContext(patch.object(check, "_api", AsyncMock(return_value=self.metadata)))
-        async def main(repo):
-            self.assertIn(repo, ("dev/Game-Arena", gw.REPO))
-            return self.main if repo == gw.REPO else self.tip
-        self.enterContext(patch.object(check, "_main", main))
+        self.api = self.enterContext(patch.object(check, "_main", AsyncMock(return_value=self.main)))
         self.update = self.enterContext(patch.object(check, "_run", new_callable=AsyncMock))
 
-    async def test_isolated_fast_forward_verified_once(self):
-        self.assertEqual(self.job.actor, "ryan")
-        self.assertFalse(await check.fork_current(self.job, self.pr))
-        async def update(*args):
-            self.tip = self.main
-            return self.main
-        self.update.side_effect = update
-        await check.sync_fork(self.job, self.pr)
-        self.update.assert_awaited_once_with(
-            "gh", "api", "--hostname", "github.com", "--method", "PATCH",
-            "repos/dev/Game-Arena/git/refs/heads/main", "-f", f"sha={self.main}", "--jq", ".object.sha")
-        self.assertTrue(await check.fork_current(self.job, self.pr))
-        await check.sync_fork(self.job, self.pr)
-        self.assertEqual(self.update.await_count, 1)
+    async def test_upstream_only(self):
+        await check.verify_upstream(self.job, self.pr)
+        self.api.assert_awaited_once_with(gw.REPO)
+        self.update.assert_not_awaited()
         check.cleanup_validation(self.job)
         self.assertFalse(self.job.root.exists())
         self.assertEqual((self.actor.root / "notes").read_text(), "untouched")
 
-    async def test_login_fork_and_ancestry_guard(self):
-        await check.fork_current(self.job, self.pr)
+    async def test_login_changed(self):
         self.login.return_value = "other"
         with self.assertRaises(HTTPException):
-            await check.sync_fork(self.job, self.pr)
-        self.login.return_value = "dev"
-        self.metadata["parent"] = "other/Game-Arena"
-        with self.assertRaises(HTTPException):
-            await check.sync_fork(self.job, self.pr)
-        self.metadata["parent"] = gw.REPO
-        for self.tip in (self.merge, "0"*40):
-            with self.assertRaises(HTTPException):
-                await check.sync_fork(self.job, self.pr)
-        self.update.assert_not_awaited()
+            await check.verify_upstream(self.job, self.pr)
 
-    async def test_stale_readback_never_retries_write(self):
-        await check.fork_current(self.job, self.pr)
-        self.update.return_value = self.main
-        with patch.object(check.asyncio, "sleep", AsyncMock()):
-            with self.assertRaisesRegex(HTTPException, "Fork update sent"):
-                await check.sync_fork(self.job, self.pr)
-        self.update.assert_awaited_once()
-
-    async def test_dirty_or_advanced_main(self):
-        self.tip = self.main
-        await check.verify_sync(self.job, self.pr)
-        self.main = "a"*40
+    async def test_advanced_main(self):
+        self.api.return_value = "a"*40
         with self.assertRaises(HTTPException):
-            await check.verify_sync(self.job, self.pr)
-        self.main = self.tip
+            await check.verify_upstream(self.job, self.pr)
+
+    async def test_dirty_checkout(self):
         (self.job.root / "local").write_text("modified")
         with self.assertRaises(HTTPException):
-            await check.verify_sync(self.job, self.pr)
-        self.update.assert_not_awaited()
+            await check.verify_upstream(self.job, self.pr)

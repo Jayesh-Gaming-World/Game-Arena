@@ -1,5 +1,4 @@
 """Read merged PR evidence and isolate verification from the actor's working clone."""
-import asyncio
 import json
 from pathlib import Path
 import tempfile
@@ -94,55 +93,9 @@ def cleanup_validation(workspace):
         workspace.validation_directory = None
 
 
-async def _fork_tip(workspace, pr):
+async def verify_upstream(workspace, pr):
+    """Verify the tested revision against upstream without accessing personal forks."""
     require(getattr(workspace, "validation_directory", None), "Missing isolated validation clone.")
     await _verify_clone(workspace, pr)
-    login = await workspace._login()
-    require(login == workspace.validation_login, "GitHub account changed during validation.")
-    fork = f"{login}/Game-Arena"
-    require(fork.casefold() != REPO.casefold(), "The upstream repository cannot be a fork target.")
-    metadata = await _api(fork, "{repo:.full_name,parent:.parent.full_name,fork}")
-    require(metadata == {"repo": fork, "parent": REPO, "fork": True},
-            "A verified fork under the signed-in GitHub account is required.")
-    tip = await _main(fork)
-    await workspace._git("merge-base", "--is-ancestor", tip, "HEAD")
+    require(await workspace._login() == workspace.validation_login, "GitHub account changed during validation.")
     require(await _main(REPO) == pr["main_sha"], "Upstream main advanced. Repeat verification.")
-    return fork, tip
-
-
-async def fork_current(workspace, pr):
-    """Check synchronization and remember the observed tip before reservation."""
-    _, tip = await _fork_tip(workspace, pr)
-    workspace.validation_fork_tip = tip
-    return tip == pr["main_sha"]
-
-
-async def verify_sync(workspace, pr):
-    """Check sync without updating any remote branch."""
-    _, tip = await _fork_tip(workspace, pr)
-    require(tip == pr["main_sha"], "The GitHub fork must match upstream main before closing.")
-
-
-async def sync_fork(workspace, pr):
-    """Only after approval and a sync_fork reservation. No retries of the write."""
-    fork, tip = await _fork_tip(workspace, pr)
-    target = pr["main_sha"]
-    if tip == target:
-        return
-    require(tip == getattr(workspace, "validation_fork_tip", None),
-            "Fork main changed. Recheck the fork before synchronizing.")
-    # Update an existing ref only. GitHub rejects any non-fast-forward change.
-    require(await workspace._login() == workspace.validation_login,
-            "GitHub account changed during validation.")
-    updated = await _run("gh", "api", "--hostname", "github.com", "--method", "PATCH",
-                         f"repos/{fork}/git/refs/heads/main", "-f", f"sha={target}", "--jq", ".object.sha")
-    require(updated == target, "Check the actual fork main revision before proceeding.")
-    for attempt in range(6):
-        observed = await _main(fork)
-        if observed == target:
-            await verify_sync(workspace, pr)
-            return
-        require(observed == tip, "Fork main moved unexpectedly. Stop and reconcile.")
-        if attempt < 5:
-            await asyncio.sleep(1)
-    raise HTTPException(409, "Fork update sent. Recheck the live revision before continuing.")

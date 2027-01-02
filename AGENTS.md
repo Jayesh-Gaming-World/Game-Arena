@@ -152,12 +152,10 @@ older text mean the same thing. Tool names, arguments and the required
    passing CI and closing an unmerged PR do not qualify. Record the PR URL
    and implementation on the report, keep its learning metadata set, set it
    to `fixed` and verify the status.
-7. **Sync in order.** Fetch the latest upstream `main` and verify it contains
-   the merge. Fast-forward the fork's `main` if using a fork. In the isolated
-   clone, switch to `main`, confirm the branch and run
-   `git pull --ff-only origin main`. Verify upstream, the fork (if any) and
-   isolated `main` match. Stop and report divergence or conflicts. Never
-   force-push or discard local work.
+7. **Verify upstream main.** Use a clean isolated checkout of upstream
+   `main`. Verify it contains the merge commit and matches upstream before
+   testing and again before closing. If upstream advanced, repeat validation
+   on the new revision. Do not read or update a personal fork for validation.
 8. **Rebuild, visually verify and close.** For app changes, rebuild from
    the synced isolated `main` using the setup in step 3; any free local port
    is fine, leaving host port `8000` untouched. Check container
@@ -461,7 +459,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   `post_merge_verification` job with `claim_pr_job` (`job_type: "post_merge_verification"`), using the merge commit
   SHA. If the claim is not acquired, do not run the verification on behalf of
   another holder and do not close the feedback item. Lock the applicable
-  `mark_fixed`, `sync_fork` and `close_feedback` actions with
+  `mark_fixed` and `close_feedback` actions with
   `begin_pr_action`, finish each verified action with `finish_pr_action`, renew
   with `renew_pr_claim` while working, and complete the job with
   `complete_pr_job` after the feedback item is closed and read back.

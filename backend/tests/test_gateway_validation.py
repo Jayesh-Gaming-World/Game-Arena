@@ -19,13 +19,12 @@ def test_validation_fences_and_evidence(monkeypatch, tmp_path):
     agent.tools = dict.fromkeys(v.STEPS)
     agent._presence = AsyncMock()
     turn = SimpleNamespace(agent=agent, scheduled=False, workspace=workspace,
-                           bindings=dict.fromkeys(["github_get_pr", "docker_test", "arena__claim_pr_job", "git_push"]))
+                           bindings=dict.fromkeys(["github_get_pr", "docker_test", "arena__claim_pr_job"]))
     broker = v.Validation(turn)
     path = "backend/tests/test_example.py"
     pr = dict(number=12, merge_sha="a"*40, main_sha="b"*40, files=[path])
     clone = SimpleNamespace(validation_login="dev", call=AsyncMock())
-    for name, result in dict(merged_pr=pr, prepare_validation=clone, fork_current=False,
-                             sync_fork=None, verify_sync=None).items():
+    for name, result in dict(merged_pr=pr, prepare_validation=clone, verify_upstream=None).items():
         monkeypatch.setattr(v.git, name, AsyncMock(return_value=result))
     ticket = dict(id=7, status="in_progress", fixer="author", fixer_actor="other")
     row = dict(pr_number=12, feedback_id=7, state="validation_requested", head_sha="c"*40)
@@ -69,8 +68,8 @@ def test_validation_fences_and_evidence(monkeypatch, tmp_path):
         assert ticket["status"] == "fixed"
         with pytest.raises(HTTPException):
             broker.guard("git_push", True)
-        await broker.call(v.SYNC, args)
-        v.git.sync_fork.assert_awaited_once()
+        with pytest.raises(HTTPException):
+            broker.guard("arena__sync_validation_fork", True)
         for result in ("Exit 1\n1 passed", "Exit 0\n1 skipped"):
             clone.call.return_value = result
             await broker.test("docker_test", dict(path=path))
@@ -83,14 +82,14 @@ def test_validation_fences_and_evidence(monkeypatch, tmp_path):
             await broker.call(v.FINISH, args)
         pr["files"].pop()
         await broker.call(v.FINISH, args)
-        assert actions == ["mark_fixed", "sync_fork", "close_feedback"]
+        assert actions == ["mark_fixed", "close_feedback"]
         assert ticket["status"] == "closed" and agent.claim is None
         with pytest.raises(HTTPException):
             await broker.call(v.FINISH, args)
     asyncio.run(run())
 
 
-def test_validation_auto_preserves_ask_and_fork_approval():
+def test_validation_auto_preserves_ask_and_read_restrictions():
     cfg = SimpleNamespace(permissions={"arena": "auto"})
     server = SimpleNamespace(requires_prompt=lambda name: False)
     limits = SimpleNamespace(tool_mode=lambda *args: "auto")
@@ -99,7 +98,9 @@ def test_validation_auto_preserves_ask_and_fork_approval():
     broker = v.Validation(turn)
     assert not broker.needs_confirmation(v.CLAIM)
     assert not broker.needs_confirmation(v.FINISH)
-    assert broker.needs_confirmation(v.SYNC)
+    cfg.permissions["arena"] = "read"
+    assert broker.needs_confirmation(v.CLAIM)
+    cfg.permissions["arena"] = "auto"
     server.requires_prompt = lambda name: name == "close_feedback"
     assert broker.needs_confirmation(v.FINISH)
     server.requires_prompt = lambda name: False

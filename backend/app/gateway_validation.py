@@ -9,13 +9,12 @@ from app import gateway_validation_workspace as git
 from app.gateway_workspace import Workspace, _definition, _number, require, REPO
 
 CLAIM = "arena__claim_validation"
-SYNC = "arena__sync_validation_fork"
 FINISH = "arena__finish_validation"
 KIND = "post_merge_verification"
 STEPS = ("list_feedback", "sync_pr_workflow", "claim_pr_job", "renew_pr_claim",
          "release_pr_claim", "begin_pr_action", "finish_pr_action", "close_feedback", "complete_pr_job")
 POLICY = (" For validation_requested use arena__claim_validation, never an open-PR claim. "
-          "Sync only with permission. Run each required docker_test on isolated main. "
+          "Use upstream main only. Never synchronize a personal fork. Run each required docker_test on isolated main. "
           "Inspect results before arena__finish_validation. Never edit, push code or use raw ticket writes.")
 
 
@@ -43,9 +42,8 @@ class Validation:
         return True
 
     def needs_confirmation(self, name):
-        # A fork update publishes a Git ref even when all Arena steps allow Auto.
         t = self.turn
-        if name == SYNC or t.cfg.permissions.get("arena") != "auto":
+        if t.cfg.permissions.get("arena") != "auto":
             return True
         if hasattr(t.agent.servers, "requires_prompt"):
             limits = t.runtime.store.agent_permissions()
@@ -60,18 +58,16 @@ class Validation:
             return
         for name, description in (
             (CLAIM, "Claim a merged PR on its merge SHA, mark the linked ticket fixed and prepare isolated main."),
-            (SYNC, "Fast-forward only your own verified fork main to the validation revision if behind."),
             (FINISH, "Close the fixed ticket after required backend tests pass on synced main."),
         ):
-            if name != SYNC or "git_push" in self.turn.bindings:
-                self.turn.add(*_definition("arena", True, name, description, pr_number=int), self.call)
-                if name in self.turn.bindings and self.needs_confirmation(name):
-                    group, write, _, invoke = self.turn.bindings[name]
-                    self.turn.bindings[name] = (group, write, True, invoke)
+            self.turn.add(*_definition("arena", True, name, description, pr_number=int), self.call)
+            if name in self.turn.bindings and self.needs_confirmation(name):
+                group, write, _, invoke = self.turn.bindings[name]
+                self.turn.bindings[name] = (group, write, True, invoke)
 
     def guard(self, name, mutating):
         if self.pr and mutating:
-            require(name in (SYNC, FINISH, "docker_test", "arena__release_pr_claim"),
+            require(name in (FINISH, "docker_test", "arena__release_pr_claim"),
                     "Validation is isolated. Start another run for other work.")
 
     async def ticket(self, status):
@@ -155,7 +151,7 @@ class Validation:
         self.required = {p for p in pr["files"] if re.fullmatch(
             r"backend/tests/test_[a-zA-Z0-9_]+\.py|tools/[a-zA-Z0-9_.-]+\.test\.mjs", p)}
         return dict(acquired=True, feedback_id=a._feedback, merge_sha=pr["merge_sha"], main_sha=pr["main_sha"],
-                    required_tests=sorted(self.required), fork_current=await git.fork_current(self.job, pr))
+                    required_tests=sorted(self.required))
 
     def check(self, number):
         a = self.turn.agent
@@ -187,22 +183,13 @@ class Validation:
             require(self.job is not None)
             self.check(number)
             await a._renew(number)
-            if name == SYNC:
-                require("git_push" in self.turn.bindings)
-                if hasattr(self.turn, "check_permission"):
-                    self.turn.check_permission("github", "git_push", True, True)
-                if not await git.fork_current(self.job, self.pr):
-                    await self.reserve("sync_fork")
-                    await git.sync_fork(self.job, self.pr)
-                    await self.verified("sync_fork")
-                return json.dumps(dict(synced=True, main_sha=self.pr["main_sha"]))
             require(name == FINISH and self.required and self.required == self.passed,
                     "Run all required tests successfully before closing.")
             require(all(p.startswith(("backend/", "tools/", "docs/")) and
                         not p.startswith(("backend/app/gateway_web/", "backend/app/agent_portal_web/"))
                         and not p.endswith((".css", ".html", ".tsx", ".jsx")) for p in self.pr["files"]),
                     "This PR needs separate visual verification. Leave it fixed.")
-            await git.verify_sync(self.job, self.pr)
+            await git.verify_upstream(self.job, self.pr)
             row = await self.ticket("fixed")
             require(row, "The ticket is no longer fixed.")
             await self.resolve(row, "closed")
