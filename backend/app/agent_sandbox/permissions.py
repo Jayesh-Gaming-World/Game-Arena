@@ -23,7 +23,12 @@ def permissions(runtime, actor, group, tool):
     profile = runtime.store.profile(actor, row["revision"])
     if group != "github" and tool not in (profile.local_tools or []):
         raise HTTPException(403, "Enable this tool for the selected profile.")
-    mode = runtime.store.agent_permissions().tool_mode(group, tool, profile, group != "github")
+    if hasattr(runtime.store, "agent_permissions"):
+        mode = runtime.store.agent_permissions().tool_mode(group, tool, profile, group != "github")
+    else:
+        # Profile-only gateways still require interactive consent for CLI operations.
+        access = profile.permissions.get(group)
+        mode = "ask" if access in ("ask", "auto") or (group == "github" and access == "read") else "disabled"
     if mode == "disabled":
         raise HTTPException(403, "Agent permissions do not allow this operation.")
     return mode, row["revision"]

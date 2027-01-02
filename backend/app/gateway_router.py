@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from app.gateway_inference import ChatRequest, GatewayInferenceError, Message, _sse, _DONE
 from app.gateway_agent import AgentRuntime
 from app.gateway_auth import GatewayAuthError
-from app.gateway_providers import Providers
+from app.gateway_providers import Providers, is_ollama
 from app.gateway_store import RouterStore
 from app.gateway_tools import ToolServers
 
@@ -93,6 +93,8 @@ class Router:
         return self.providers.routes()
 
     async def scheduled(self, job, prepare):
+        if self.providers.disabled(job["model"]):
+            raise HTTPException(403, "Ollama connection is disabled.")
         body = ChatRequest(model=job["model"], messages=[{"role": "user", "content": job["prompt"]}])
         ids = job["tool_ids"]
         if job.get("agent"):
@@ -118,6 +120,17 @@ class Router:
 
         self.agents.local.install(app, origin, browser_request, read_body)
         self.agents.install(app, browser_request, read_body, model_list)
+
+        @app.post("/local/ollama/test")
+        async def test_ollama(request: Request):
+            browser_request(request)
+            try:
+                data = json.loads(await read_body(request))
+                if not isinstance(data, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise HTTPException(422, "Invalid Ollama settings.") from None
+            return await self.providers.test_ollama(data)
 
         @app.post("/local/agents/providers")
         async def online(request: Request):
@@ -146,10 +159,13 @@ class Router:
         @app.post("/local/router")
         async def snapshot(request: Request):
             browser_request(request)
-            return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
+            profiles = self.providers.public()
+            names = self.store.retired_provider_names()
+            names.update({p["id"]: p["name"] for p in profiles if is_ollama(p["id"])})
+            return dict(providers=profiles, usage_names=names, tools=self.tools.public(), apps=self.store.apps(),
                         schedules=self.store.schedules(), track_usage=self.store.track_usage,
                         usage=self.store.usage(), activity=self.store.recent(),
-                        local_mcp=self.agents.local.snapshot())
+                        local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles())
 
         @app.post("/local/{kind}")
         async def configure(kind: str, request: Request):
@@ -169,13 +185,14 @@ class Router:
                 if kind == "tools":
                     self.tools.delete(identity)
                 elif kind == "providers":
-                    self.providers.delete(identity)
+                    removed = self.providers.delete(identity)
+                    if is_ollama(identity):
+                        self.store.retire_provider(identity, removed)
                 else:
                     self.store.delete(kind, identity)
                 return {}
             if kind == "providers":
-                self.providers.save(data)
-                return {"id": identity}
+                return {"id": self.providers.save(data)}
             if kind == "tools":
                 return self.tools.save(data)
             if kind == "apps":
@@ -189,4 +206,9 @@ class Router:
                 model = data.get("model")
                 if not isinstance(model, str) or model not in await model_list([model]):
                     raise HTTPException(422, "Choose an available model.")
+            if isinstance(data.get("agent"), dict) and "profile_revision" in data["agent"]:
+                ids = data.get("tool_ids", [])
+                if not isinstance(ids, list) or any(i != "arena" for i in ids):
+                    raise HTTPException(422, "Invalid schedule tools.")
+                self.agents.resolve(data["agent"], ids, scheduled=True)
             return self.store.schedule(data)

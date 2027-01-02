@@ -83,6 +83,26 @@ Instances using the same home share settings even if their ports differ.
   Completions base URL over HTTPS or loopback HTTP, for example
   `http://127.0.0.1:11434/v1`. Each API provider has one editable profile.
   API calls can incur separate charges. Switching models clears the chat.
+* **Ollama.** Start Ollama and open **Upstream models → Configure providers →
+  Ollama → Add connection**. Give each server a unique name and enter a
+  loopback or private network IP and a port (defaults
+  `127.0.0.1` and `11434`). Use **Test connection** before **Save connection**.
+  The router checks `/v1/models` without sending a prompt or API key. Choose
+  a discovered model in the prompt picker. **Refresh models** reloads the
+  list after installing or removing a model. Compatible models can use
+  selected tools. Uncheck a saved connection to stop discovery and new requests, including scheduled prompts.
+  Check it again to resume. Settings and usage history are retained. Existing connections start active.
+  Each connection has its own model list, status and token totals.
+  Identical model names on different servers remain separate. Renaming
+  preserves the route, permissions, schedules and usage history. Updating
+  an address redirects that connection's existing jobs and clients. Add a
+  new connection for a different server. Removing a connection leaves its
+  historical totals and disables its routes. The original Ollama entry
+  keeps its existing `ollama/` prefix. Earlier usage cannot be split by IP.
+  On a LAN, HTTP sends
+  prompts and tool results unencrypted. Use a trusted network.
+  The browser remembers expanded panels and sidebar visibility locally.
+  Desktop and narrow screens have separate sidebar preferences.
 * **Downstream apps.** Select OpenClaw or add an app, check its allowed models,
   and create its key. Copy the configuration when shown. Save models keeps
   that key. Rotation or removal revokes it for future requests and socket
@@ -104,8 +124,26 @@ successful discovery. Enter submits and Shift+Enter inserts a newline.
 
 ### Local development agent
 
-Enable **Agent** and choose **Configure**. Verify the GitHub CLI login and
-set up a separate workspace for the actor. Use **Sign in with GitHub for
+Enable **Agent**. Choose a saved profile or **New profile**. The profile
+name is the actor name, such as `ollama-builder`. Use lowercase letters,
+digits and single hyphens, starting with a letter, up to 32 characters.
+Expand the profile under **Development agent** to verify identity, set up
+the actor workspace, select tools, choose permissions and set a per-run
+token budget. Click **Save profile**. The browser remembers the selected
+name across reloads and keeps it when switching models.
+
+Choose **Edit profile** or expand the profile in the sidebar, change the
+selections and click **Save changes**. Saving unchanged settings keeps the
+same revision. To use a different actor, create another profile. Deleting
+a profile leaves the workspace on disk and does not revoke credentials.
+Profiles live in the local router database. They contain no secrets,
+authorization results or unattended consent. Access is checked again at
+execution. Local tool choices must also be enabled under **localhost/mcp**.
+Custom MCP servers are interactive only. Each scheduled job is tied to
+the saved profile revision. Recreate schedules after changing a profile
+to confirm the new permissions and any unattended changes.
+
+Verify the GitHub CLI login and set up a separate workspace for the actor. Use **Sign in with GitHub for
 Arena writes** to request write scope, then verify and register the actor
 for the chosen model. A read-only grant cannot establish maintainer access.
 Refresh checks the connection and reloads tools without widening the grant.

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 import pytest
 
-from app.gateway_store import RouterStore
+from app.gateway_store import AgentProfile, RouterStore
 from app.gateway_workspace import Workspace
 from app.model_gateway import create_gateway
 from test_model_gateway import ORIGIN
@@ -33,6 +33,10 @@ def test_sandbox_http(tmp_path, monkeypatch):
         assert post(**args).status_code == 403
         assert client.post("/local/mcp/config", headers=headers,
                            json={"enabled":True, "selected":["terminal_run"]}).is_success
+        assert post(**args).status_code == 403  # No saved profile yet.
+        profile = AgentProfile(actor="ryan", revision=0, permissions={"terminal": "ask"},
+                               budget=1000, local_tools=["terminal_run"], tool_ids=[])
+        store.edit_profile("ryan", 0, profile)
         monkeypatch.setattr(Workspace, "_verify", AsyncMock())
         with ThreadPoolExecutor() as pool:
             future = pool.submit(post, **args)
