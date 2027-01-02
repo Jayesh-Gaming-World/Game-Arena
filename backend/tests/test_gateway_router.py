@@ -117,6 +117,7 @@ def test_agent_tool_loop_and_unattended_schedule(router, monkeypatch):
                         "output_tokens": 4 * count, "cached_input_tokens": 6 * count}}
             for count in (1, 2)
         ]
+        assert reply.text.index('"tool_activity"') < reply.text.index('"tool_completed"')
         plan = dict(prompt="Read queue", model=MODEL, frequency="hourly", at=17)
         assert client.post("/local/schedules", headers=headers,
                            json={**plan, "tool_ids": ["third-party"]}).status_code == 422

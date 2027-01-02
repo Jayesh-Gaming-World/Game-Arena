@@ -111,17 +111,7 @@ details[open] > summary:after { transform: rotate(90deg); }
 #stop:not([hidden]) + #send { display: none; }
 .usage > .row { flex-wrap: wrap; }
 #transcript.tracking-off .run-tokens { display: none; }
-.work-log .run-breakdown { display: block; font-size: .78rem; margin: .25rem 0; }
-.work-log { color: var(--sub); margin-bottom: .3rem; }
-.work-log > summary {
-  width: fit-content;
-  gap: .4rem;
-  padding: .15rem 0;
-  font-size: .84rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.work-log > summary:after { margin: 0; font-size: 1rem; }
+.run-progress .run-breakdown { display: block; font-size: .78rem; margin: .25rem 0; }
 .usage-row {
   display: grid;
   grid-template-columns: minmax(6rem,1.1fr) repeat(5,minmax(0,1fr));
@@ -186,3 +176,18 @@ details[open] > summary:after { transform: rotate(90deg); }
   padding: .65rem 1rem; max-height: 40dvh; overflow: auto; overflow-wrap: anywhere; }
 #local-requests pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--bg); padding: .6rem; }
 #local-requests button { background: var(--bg); }
+
+.run-progress { color: var(--sub); font-size: .86rem; margin: .15rem 0 .5rem; overflow-wrap: anywhere; }
+.run-progress summary { font-weight: 450; padding: .25rem 0; width: fit-content; }
+.run-progress:not([data-finished]) summary::before {
+  content: ""; width: .48rem; height: .48rem; flex: none; border-radius: 50%; background: var(--gold);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-progress:not([data-finished]) summary::before { animation: progress-pulse 1s ease-in-out infinite alternate; }
+}
+@keyframes progress-pulse { to { opacity: .3; } }
+.run-progress ol { margin: .2rem 0; padding: .2rem .7rem; border-left: 2px solid var(--line); max-height: 14rem; overflow: auto; }
+.run-progress li { display: grid; grid-template-columns: 4em minmax(0,1fr) auto; gap: .45rem; padding: .2rem 0; }
+.run-progress li span:last-child, .run-progress summary span:last-child { font-variant-numeric: tabular-nums; }
+.run-progress li[data-status="Done"] span:first-child { color: var(--green); }
+.run-progress li[data-status="Failed"] span:first-child, .run-progress[data-finished="Failed"] summary { color: var(--red); }

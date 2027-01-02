@@ -94,7 +94,10 @@ class WorkspaceTest(unittest.IsolatedAsyncioTestCase):
         (self.root / ".env").write_text("secret")
         (self.root / "link").symlink_to(self.root / ".env")
         await self.ws.call("files_write", dict(path="client/a.py", content="ok"))
-        command = "echo hello; pwd"
+        with self.assertRaises(HTTPException):
+            await self.ws.call("terminal_run", dict(command="echo hello; pwd"))
+        self.run_tool.assert_not_called()
+        command = "npm run build"
 
         async def inspect(*argv, **kwargs):
             self.assertEqual(argv[0], "docker")
@@ -103,6 +106,8 @@ class WorkspaceTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("--cap-drop=ALL", argv)
                 self.assertIn("--read-only", argv)
                 self.assertIn("--pull=never", argv)
+                self.assertIn("npm_config_offline=true", argv[-5])
+                self.assertIn("npx-cli.js", argv[-5])
                 self.assertEqual(argv[-3:], ("sh", "-c", command))
                 self.assertIn(gw.IMAGE, argv)
                 mount = argv[argv.index("--mount") + 1]

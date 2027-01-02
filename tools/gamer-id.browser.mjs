@@ -56,6 +56,10 @@ async function run(browser, { tag, viewport, mobile }) {
       if (path === "/api/account/gamer-id") {
         const value = request.postDataJSON().gamer_id;
         saves.push(value);
+        if (value === "Refused") return route.fulfill({ status: 422, json: { detail: "That Gamer ID is not allowed" } });
+        if (value === "FlakySave" && saves.filter(id => id === value).length === 1) {
+          return route.fulfill({ status: 503, json: { detail: "Service unavailable" } });
+        }
         if (value === "RacedAway") return route.fulfill({ status: 409, json: { detail: "That Gamer ID is already taken" } });
         if (!profile.needs_gamer_id) profile.gamer_id_changes_remaining -= 1;
         Object.assign(profile, { gamer_id: value, display_name: value, needs_gamer_id: false });
@@ -158,6 +162,12 @@ async function run(browser, { tag, viewport, mobile }) {
     await status.filter({ hasText: "✓ Available" }).waitFor();
     await save.click();
     await status.filter({ hasText: "Already taken" }).waitFor();
+    assert(await disabled(), tag + ": an ID taken during the save cannot be sent again");
+    await input.fill("Refused");
+    await status.filter({ hasText: "✓ Available" }).waitFor();
+    await save.click();
+    await status.filter({ hasText: "That Gamer ID is not allowed" }).waitFor();
+    assert(await disabled(), tag + ": a refused ID cannot be sent again");
     await page.locator("#arena-gamer-id-random").click();
     await status.filter({ hasText: "✓ Available" }).waitFor();
     assert.equal(await input.inputValue(), "CosmicOtter1");
@@ -174,6 +184,19 @@ async function run(browser, { tag, viewport, mobile }) {
     assert(await disabled(), tag + ": unchanged ID cannot be saved");
     await shot("edit");
     await checkDialog("edit");
+    // Feedback #289: a temporary failure keeps the same ID ready to save again.
+    await input.fill("FlakySave");
+    await status.filter({ hasText: "✓ Available" }).waitFor();
+    await save.click();
+    await status.filter({ hasText: "Could not save. Try again." }).waitFor();
+    assert(!(await disabled()), tag + ": Save works again after a temporary failure");
+    await checkDialog("edit-retry");
+    await shot("edit-retry");
+    await save.click();
+    await dialog.waitFor({ state: "detached" });
+    await name.filter({ hasText: "FlakySave" }).waitFor();
+    await edit.click();
+    await dialog.getByText("4 of 5 changes left this month").waitFor();
     await input.fill(LONGEST);
     await status.filter({ hasText: "✓ Available" }).waitFor();
     await save.click();
@@ -182,7 +205,7 @@ async function run(browser, { tag, viewport, mobile }) {
     await checkDock("lobby-longest-name");
     await shot("lobby-longest-name");
     await edit.click();
-    await dialog.getByText("4 of 5 changes left this month").waitFor();
+    await dialog.getByText("3 of 5 changes left this month").waitFor();
     await page.locator("#arena-gamer-id-close").click();
     await dialog.waitFor({ state: "detached" });
 
@@ -194,7 +217,7 @@ async function run(browser, { tag, viewport, mobile }) {
     assert.equal(await input.isEditable(), false);
     await checkDialog("edit-limit");
     await shot("edit-limit");
-    assert.deepEqual(saves, ["RacedAway", "CosmicOtter1", LONGEST]);
+    assert.deepEqual(saves, ["RacedAway", "Refused", "CosmicOtter1", "FlakySave", "FlakySave", LONGEST]);
     assert.deepEqual(errors, [], tag);
   } finally {
     await shot("last");

@@ -81,6 +81,7 @@ try {
         return route.fulfill({contentType:"text/event-stream",body:
           'data: {"run_usage":{"web":{"input_tokens":5,"output_tokens":3}}}\n\n' +
           'data: {"tool_activity":"arena__list_feedback"}\n\n' +
+          'data: {"tool_completed":"arena__list_feedback"}\n\n' +
           'data: {"run_usage":{"web":{"input_tokens":15,"output_tokens":9,"cached_input_tokens":4}}}\n\n' +
           'data: {"choices":[{"delta":{"content":"No open reports."}}]}\n\ndata: [DONE]\n\n'});
       }
@@ -97,8 +98,11 @@ try {
         const data = await response.json();
         return new Response(new ReadableStream({start(controller) {
           const emit = text => controller.enqueue(new TextEncoder().encode("data: " + text + "\n\n"));
+          emit(JSON.stringify({activity:{tool:"run",status:"starting"}}));
           emit(JSON.stringify(data));
           finish = () => {
+            emit(JSON.stringify({activity:{tool:"files_write",status:"running",detail:"files"},input_preview:{password:"secret-value"}}));
+            emit(JSON.stringify({activity:{tool:"files_write",status:"done"}}));
             emit(JSON.stringify({choices:[{delta:{content:"Tool completed."}}]}));
             emit("[DONE]");
             controller.close();
@@ -142,9 +146,9 @@ try {
     await get("#prompt").press("Enter");
     await page.getByText("No open reports.",{exact:true}).waitFor();
     assert.equal(await get("#meter b").nth(1).innerText(),"24");
-    const worked = get("#transcript .work-log").last();
+    const worked = get("#transcript .run-progress").last();
     const heading = worked.locator("summary");
-    assert.match(await heading.innerText(), /Worked for .*sec\s*\(24 tok\)/);
+    assert.match(await heading.innerText(), /Worked for .*?(?:sec|ms)\s*\(24 tok\)/);
     const tokens = worked.locator(".run-breakdown");
     assert.ok(await tokens.isHidden());
     await heading.click();
@@ -160,6 +164,13 @@ try {
     await get("#usage-filter").selectOption("gemini");
     assert.equal(await get("#meter b").nth(1).innerText(),"0");
     await get("#usage-filter").selectOption("web");
+    const progress = get(".run-progress").last();
+    const status = progress.locator("summary");
+    assert.match(await status.innerText(),/Worked for/);
+    assert.equal(await progress.getAttribute("open"),null);
+    await status.click();
+    assert.match(await progress.locator("ol").innerText(),/Running arena__list_feedback[\s\S]*Receiving response/);
+    await status.click();
     await get("#schedule").check();
     assert.equal(await get("#at option").count(),60);
     await get("#frequency").selectOption("minutely");
@@ -184,11 +195,11 @@ try {
     await get('#usage-tracking[aria-checked="false"]').waitFor();
     await get("#prompt").fill("Check again with tracking off.");
     await get("#prompt").press("Enter");
-    await get("#transcript .work-log").nth(1).waitFor();
+    await get("#transcript .run-progress").nth(1).waitFor();
     await get("#usage-tracking").click();
     await get('#usage-tracking[aria-checked="true"]').waitFor();
-    assert.equal(await get("#transcript .work-log").last().locator(".run-tokens").count(),0);
-    assert.match(await get("#transcript .work-log").first().locator("summary").innerText(), /24 tok/);
+    assert.equal(await get("#transcript .run-progress").last().locator(".run-tokens").count(),0);
+    assert.match(await get("#transcript .run-progress").first().locator("summary").innerText(), /24 tok/);
     await get("#model").selectOption("gemini/demo");
     await get("#agent-mode").check();
     await get("#actor").fill("test-agent");
@@ -229,11 +240,17 @@ try {
     await get("#prompt").fill("Check a file.");
     await get("#send").click();
     await get("#approve").waitFor();
+    assert.match(await status.innerText(),/Waiting for approval/);
+    await status.click();
+    assert.doesNotMatch(await progress.innerText(),/demo/);
     assert.equal(await get("#approval b").count(),0);
     await get("#approve").click();
     await page.getByText("Tool completed.",{exact:true}).waitFor();
     assert.deepEqual(decision,{id:"one",allow:true});
-    assert.equal(await get("#transcript .work-log").last().locator(".run-tokens").count(),0);
+    assert.equal(await get("#transcript .run-progress").last().locator(".run-tokens").count(),0);
+    assert.match(await status.innerText(),/Worked for/);
+    assert.match(await progress.innerText(),/Running files_write/);
+    assert.doesNotMatch(await progress.innerText(),/demo|secret-value/);
     await get("#configure-agent").click();
     await get("#mode-files").selectOption("auto");
     await get("#back-to-prompt").click();
