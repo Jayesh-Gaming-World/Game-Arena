@@ -661,7 +661,8 @@ def test_same_account_review_through_the_app_needs_role_and_independence(live, c
     finish(current, who, outcome="approved")
     assert state()["state"] == "merge_requested"
     # Once independently approved, a maintainer on the same account may merge (feedback #485).
-    assert claim(live, jobs.MERGE, who, actor="claude")["state"] == "merge_in_progress"
+    assert claim(live, jobs.MERGE, who, actor="claude")["actor"] == "claude"
+    assert state()["state"] == "merge_in_progress"
 
 
 def test_same_account_exception_is_limited_to_the_app_owner(live):
