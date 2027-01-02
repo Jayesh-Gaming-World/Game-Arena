@@ -1505,3 +1505,115 @@ function renderLocalRequests(requests) {
   details.append(summary,args,approve);
   box.replaceChildren(row,details,error);
 }
+
+// Only request the shared local sample while its panel is visible.
+function watchDockerHealth(reposition = () => {}) {
+  const panel = byId("docker-health");
+  let timer, next = 0, pending = false, retries = 0;
+  const labels = {checking:"Checking…", healthy:"Healthy", warning:"Warning",
+    unavailable:"Engine unavailable", timeout:"Check timed out", error:"Check unavailable"};
+  function render(sample) {
+    const state = byId("docker-state");
+    state.dataset.state = sample.status;
+    state.textContent = labels[sample.status] || labels.error;
+    const summary = byId("docker-summary");
+    if (sample.status === "checking") summary.textContent = "Checking…";
+    else {
+      const metric = (text, level) => {
+        const item = document.createElement("span");
+        item.className = "docker-metric-" + level;
+        item.textContent = text;
+        return item;
+      };
+      const percent = value => Number.isFinite(value) ? Math.round(value) + "%" : "—";
+      const level = value => !Number.isFinite(value) ? "unknown" : value >= 95 ? "critical" : value >= 80 ? "warning" : "good";
+      const counts = Number.isInteger(sample.running) && Number.isInteger(sample.total);
+      const containers = counts ? sample.running + "/" + sample.total : "—";
+      const health = !counts ? "unknown" : sample.unhealthy > 0 ? "critical" : sample.running < sample.total ? "warning" : "good";
+      summary.replaceChildren(metric("CPU " + percent(sample.cpu_percent), level(sample.cpu_percent)), " · ",
+        metric("Mem " + percent(sample.memory_percent), level(sample.memory_percent)), " · ",
+        metric("Cont " + containers, health));
+    }
+    for (const metric of ["cpu","memory"]) {
+      const value = sample[metric + "_percent"];
+      const bar = byId("docker-" + metric);
+      bar.hidden = !Number.isFinite(value);
+      if (!bar.hidden) bar.value = value;
+      byId(bar.id + "-value").textContent = bar.hidden ? "—" : Math.round(value) + "%";
+    }
+    byId("docker-counts").textContent = Number.isInteger(sample.running) ?
+      sample.running + " running · " + (sample.unhealthy ?? "—") + " unhealthy" : "—";
+    byId("docker-reason").textContent = sample.reason || "";
+    byId("docker-checked").textContent = sample.checked_at ?
+      "Checked " + new Date(sample.checked_at * 1000).toLocaleTimeString() : "No completed check";
+    reposition();
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    if (document.hidden || !panel.getClientRects().length || pending) return;
+    if (!session?.csrf) return;
+    if (Date.now() < next) {
+      timer = setTimeout(refresh, next - Date.now());
+      return;
+    }
+    pending = true;
+    let sample;
+    try {
+      sample = await readJson(await post("/local/docker-health", {}, AbortSignal.timeout(10000)));
+    } catch {
+      sample = {status:"error", reason:"Could not reach the gateway health check."};
+    } finally {
+      pending = false;
+    }
+    render(sample);
+    // A cold cache may still be collecting its first measurement.
+    const checking = sample.status === "checking" && retries < 4;
+    retries = checking ? retries + 1 : 0;
+    next = Date.now() + (checking ? 2500 : 60000);
+    refresh();
+  }
+  panel.addEventListener("toggle", () => { reposition(); refresh(); });
+  document.addEventListener("visibilitychange", refresh);
+  new ResizeObserver(refresh).observe(panel);
+}
+watchDockerHealth();
+
+// Share a bounded REST quota sample across panel refreshes.
+function watchGitHubQuota() {
+  const panel = byId("github-quota");
+  let timer, next = 0, pending = false;
+  async function refresh() {
+    clearTimeout(timer);
+    if (document.hidden || !panel.getClientRects().length || pending || !session?.csrf) return;
+    if (Date.now() < next) {
+      timer = setTimeout(refresh, next - Date.now());
+      return;
+    }
+    pending = true;
+    let sample;
+    try {
+      sample = await readJson(await post("/local/github-quota", {}, AbortSignal.timeout(6000)));
+    } catch {
+      sample = {};
+    } finally {
+      pending = false;
+    }
+    const meter = byId("quota-meter"), state = byId("quota-state");
+    const valid = sample.available && Number.isFinite(sample.remaining) && sample.limit > 0;
+    const percent = valid ? Math.floor(100 * sample.remaining / sample.limit) : null;
+    meter.hidden = !valid;
+    if (valid) meter.value = percent;
+    state.textContent = valid ? percent + "% left" : "Unavailable";
+    byId("quota-value").textContent = valid ?
+      sample.remaining.toLocaleString() + " / " + sample.limit.toLocaleString() : "—";
+    const clock = value => new Date(value * 1000).toLocaleTimeString();
+    byId("quota-checked").textContent = valid ?
+      "Checked " + clock(sample.checked_at) + " · Resets " + clock(sample.reset) : "Quota unavailable";
+    next = Date.now() + 60000;
+    refresh();
+  }
+  panel.addEventListener("toggle", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  new ResizeObserver(refresh).observe(panel);
+}
+watchGitHubQuota();

@@ -214,3 +214,34 @@ details[open] > summary:after { transform: rotate(90deg); }
 .run-progress li span:last-child, .run-progress summary span:last-child { font-variant-numeric: tabular-nums; }
 .run-progress li[data-status="Done"] span:first-child { color: var(--green); }
 .run-progress li[data-status="Failed"] span:first-child, .run-progress[data-finished="Failed"] summary { color: var(--red); }
+
+#docker-health { font-size: .78rem; margin-block: .35rem; font-variant-numeric: tabular-nums; }
+#docker-health > summary { gap: .35rem; padding: .45rem .55rem .45rem 0; flex-wrap: wrap; }
+#docker-health > summary:after { width: 1.2rem; text-align: center; margin-left: 0; }
+#docker-state { margin-left: auto; font-weight: 550; font-size: .72rem; color: var(--sub); }
+#docker-state[data-state="healthy"] { color: var(--green); }
+#docker-state[data-state="warning"], #docker-state[data-state="timeout"] { color: light-dark(#ad5200,#ffac52); }
+#docker-state[data-state="unavailable"] { color: var(--red); }
+.docker-metrics { display: grid; gap: .35rem; padding: .2rem .2rem .5rem; }
+.docker-metrics > div { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.docker-metrics label { width: 3.5rem; font-size: inherit; }
+.docker-metrics meter { flex: 1; width: 0; min-width: 2rem; }
+.docker-metrics span { text-align: right; min-width: 3rem; }
+#docker-checked, #docker-reason { font-size: .72rem; color: var(--sub); overflow-wrap: anywhere; }
+#docker-reason:empty { display: none; }
+
+#github-quota { font-size: .78rem; margin-block: .35rem; font-variant-numeric: tabular-nums; }
+#github-quota > summary { gap: .35rem; padding: .45rem .55rem .45rem 0; flex-wrap: wrap; }
+#quota-state { margin-left: auto; font-weight: 550; font-size: .72rem; color: var(--sub); }
+#github-quota .docker-metrics label { width: auto; }
+#quota-checked { font-size: .72rem; color: var(--sub); }
+
+#docker-summary { margin-left: auto; font-size: .72rem; font-weight: 550; color: var(--sub); }
+#docker-state { margin-left: 0; }
+
+.docker-metric-good { color: var(--green); }
+.docker-metric-warning { color: light-dark(#ad5200, #ffac52); }
+.docker-metric-critical { color: var(--red); }
+.docker-metric-unknown { color: var(--sub); }
+#github-quota > summary:after, #docker-health > summary:after { margin-left: 0; }
+#quota-state, #docker-summary { margin-left: auto; text-align: right; }

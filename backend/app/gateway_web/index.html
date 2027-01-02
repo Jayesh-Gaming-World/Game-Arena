@@ -139,6 +139,24 @@
                 <small role="status" id="profile-status"></small>
               </div>
             </details>
+            <details id="github-quota">
+              <summary>GitHub quota <span id="quota-state" role="status">Checking…</span></summary>
+              <div class="docker-metrics">
+                <div><label for="quota-meter">Local CLI (REST)</label><meter id="quota-meter" min="0" max="100" hidden></meter><span id="quota-value">—</span></div>
+                <div id="quota-checked"></div>
+              </div>
+            </details>
+            <details id="docker-health">
+              <summary>Docker <span id="docker-summary" role="status" title="CPU usage, memory usage and running / total containers. Red indicates unhealthy containers.">Checking…</span></summary>
+              <div class="docker-metrics">
+                <div id="docker-state" role="status">Checking…</div>
+                <div><label for="docker-cpu">CPU</label><meter id="docker-cpu" min="0" max="100" hidden></meter><span id="docker-cpu-value">—</span></div>
+                <div><label for="docker-memory">Memory</label><meter id="docker-memory" min="0" max="100" hidden></meter><span id="docker-memory-value">—</span></div>
+                <div>Containers <span id="docker-counts">—</span></div>
+                <div id="docker-reason"></div>
+                <div id="docker-checked"></div>
+              </div>
+            </details>
             <button id="back-to-prompt" type="button">Back to prompt</button>
           </div>
         </details>

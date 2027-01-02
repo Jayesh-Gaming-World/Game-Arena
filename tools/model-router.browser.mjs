@@ -15,6 +15,7 @@ try {
     const counts = {input_tokens:1800,output_tokens:250,cached_input_tokens:300};
     const totals = {session:counts,today:counts,week:counts,lifetime:counts};
     let probes = 0;
+    const docker = width === 1280 ? "healthy" : width === 390 ? "warning" : "unavailable";
     let installed = ["local:v1"];
     let decision;
     let externalDecision;
@@ -36,6 +37,15 @@ try {
       if (url.pathname === "/local/session") return route.fulfill({json:{
         account:"Developer",connected:true,models:[{id:"Luna"}],csrf:"local",base_url:origin+"/v1"}});
       assert.equal(req.headers()["x-gateway-csrf"],"local");
+      if (url.pathname === "/local/github-quota") {
+        assert.equal(req.method(), "POST");
+        return route.fulfill({json:{available:true,remaining:4500,limit:5000,checked_at:1700000000,reset:1900000000}});
+      }
+      if (url.pathname === "/local/docker-health") {
+        assert.equal(req.method(), "POST");
+        return route.fulfill({json:docker === "unavailable" ? {status:docker} :
+          {status:docker,checked_at:1700000000,running:7,total:docker === "warning" ? 9 : 7,unhealthy:docker === "warning" ? 1 : 0,cpu_percent:docker === "warning" ? 92 : 10,memory_percent:38}});
+      }
       if (url.pathname === "/local/router") return route.fulfill({json:state});
       const input = req.postDataJSON();
       if (url.pathname === "/local/usage/tracking") {
@@ -154,6 +164,29 @@ try {
       assert.equal(await get("#"+id).getAttribute("open"),null);
       await summary.click();
     }
+    await get("#agent-settings > summary").click();
+    await get("#github-quota > summary").click();
+    await get("#quota-state").getByText("90% left").waitFor();
+    assert.equal(await get("#quota-value").innerText(),"4,500 / 5,000");
+    assert.match(await get("#github-quota").innerText(), /Local CLI \(REST\)/);
+    await get("#github-quota > summary").click();
+    await get("#docker-health > summary").click();
+    await get('#docker-state[data-state="'+docker+'"]').waitFor();
+    assert.equal(await get("#docker-summary").innerText(), docker === "unavailable" ?
+      "CPU — · Mem — · Cont —" : "CPU " + (docker === "warning" ? "92%" : "10%") + " · Mem 38% · Cont 7/" + (docker === "warning" ? 9 : 7));
+    if (docker !== "unavailable") {
+      assert.equal(await get("#docker-summary .docker-metric-warning").count(), docker === "warning" ? 1 : 0);
+      assert.equal(await get("#docker-summary .docker-metric-critical").count(), docker === "warning" ? 1 : 0);
+    } else assert.equal(await get("#docker-summary .docker-metric-unknown").count(), 3);
+    assert.equal(await get("#docker-cpu").isVisible(), docker !== "unavailable");
+    assert.equal(await get("#docker-counts").innerText(), docker === "unavailable" ? "—" : "7 running · " + (docker === "warning" ? 1 : 0) + " unhealthy");
+    if (docker !== "unavailable") {
+      assert.equal(await get("#docker-memory-value").innerText(),"38%");
+      assert.equal(await get("#docker-cpu-value").innerText(), docker === "warning" ? "92%" : "10%");
+      assert.match(await get("#docker-checked").innerText(), /Checked/);
+    }
+    assert.ok(await get("#docker-health").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await get("#agent-settings > summary").click();
     assert.ok(await get("#servers input").isChecked());
     assert.equal(await get("#online-providers .active").count(),2);
     assert.doesNotMatch(await get("#online-providers").innerText(),/Grok/);
