@@ -38,7 +38,7 @@ jobs:
   app-merge:
     if: github.repository == 'Jayesh-Gaming-World/Game-Arena' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
       PR_NUMBER: ${{ inputs.pr_number }}
       HEAD_SHA: ${{ inputs.head_sha }}
