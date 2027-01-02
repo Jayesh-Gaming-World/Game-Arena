@@ -24,6 +24,8 @@ from app.schemas import clean_player_name
 Provider = Literal["google", "facebook", "apple"]
 SESSION_DAYS = 30
 SESSION_COOKIE = "mb_session"
+# The web app gets this instead of a token. The real session stays in the HttpOnly cookie.
+WEB_SESSION_MARKER = "cookie-session"
 IDENTITY_LOCK_NAMESPACE = 277
 # Session token from the HttpOnly cookie on this request, used when no bearer token is sent.
 session_cookie_token: ContextVar[str | None] = ContextVar("session_cookie_token", default=None)
@@ -334,6 +336,10 @@ def require_ac_reload_developer(authorization: str | None) -> dict[str, Any]:
 
 def require_developer(authorization: str | None) -> dict[str, Any]:
     """The signed-in developer: 401 without a session, 403 for anyone else."""
+    # Some Developer pages send the web marker as a bearer. It is not a credential, so read the
+    # cookie instead. Any other bearer, even an invalid one, still takes priority over the cookie.
+    if _token_from_authorization(authorization) == WEB_SESSION_MARKER:
+        authorization = None
     user = user_from_authorization(authorization)
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in to use Developer mode.")
@@ -612,7 +618,7 @@ def login(
     if request.headers.get("origin") or request.headers.get("sec-fetch-mode"):
         set_session_cookie(response, request, token, remember=wants_remembered_cookie(x_cookie_remember))
         return LoginResponse(
-            token="cookie-session",
+            token=WEB_SESSION_MARKER,
             player=profile,
             new_account=new_account,
             guest_ac_transferred=guest_ac_transferred,
