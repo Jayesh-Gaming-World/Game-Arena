@@ -1211,3 +1211,57 @@ function renderLocalRequests(requests) {
   details.append(summary,args,approve);
   box.replaceChildren(row,details,error);
 }
+
+// Only request the shared local sample while its panel is visible.
+function watchDockerHealth(reposition = () => {}) {
+  const panel = byId("docker-health");
+  let timer, next = 0, pending = false, retries = 0;
+  const labels = {checking:"Checking…", healthy:"Healthy", warning:"Warning",
+    unavailable:"Engine unavailable", timeout:"Check timed out", error:"Check unavailable"};
+  function render(sample) {
+    const state = byId("docker-state");
+    state.dataset.state = sample.status;
+    state.textContent = labels[sample.status] || labels.error;
+    for (const metric of ["cpu","memory"]) {
+      const value = sample[metric + "_percent"];
+      const bar = byId("docker-" + metric);
+      bar.hidden = !Number.isFinite(value);
+      if (!bar.hidden) bar.value = value;
+      byId(bar.id + "-value").textContent = bar.hidden ? "—" : Math.round(value) + "%";
+    }
+    byId("docker-counts").textContent = Number.isInteger(sample.running) ?
+      sample.running + " running · " + (sample.unhealthy ?? "—") + " unhealthy" : "—";
+    byId("docker-reason").textContent = sample.reason || "";
+    byId("docker-checked").textContent = sample.checked_at ?
+      "Checked " + new Date(sample.checked_at * 1000).toLocaleTimeString() : "No completed check";
+    reposition();
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    if (document.hidden || !panel.getClientRects().length || pending) return;
+    if (!session?.csrf) return;
+    if (Date.now() < next) {
+      timer = setTimeout(refresh, next - Date.now());
+      return;
+    }
+    pending = true;
+    let sample;
+    try {
+      sample = await readJson(await post("/local/docker-health", {}, AbortSignal.timeout(10000)));
+    } catch {
+      sample = {status:"error", reason:"Could not reach the gateway health check."};
+    } finally {
+      pending = false;
+    }
+    render(sample);
+    // A cold cache may still be collecting its first measurement.
+    const checking = sample.status === "checking" && retries < 4;
+    retries = checking ? retries + 1 : 0;
+    next = Date.now() + (checking ? 2500 : 60000);
+    refresh();
+  }
+  panel.addEventListener("toggle", () => { reposition(); refresh(); });
+  document.addEventListener("visibilitychange", refresh);
+  new ResizeObserver(refresh).observe(panel);
+}
+watchDockerHealth();

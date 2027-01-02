@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import time
 
+from app.gateway_docker_health import DockerHealth
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import ValidationError
@@ -62,13 +63,24 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     usage = defaultdict(lambda: {"requests": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0})
     slots = asyncio.Semaphore(4)
     router = Router(state_path)
+    docker_health = DockerHealth()
+
+    async def sample_while_active():
+        while True:
+            if router.agents.active or getattr(router.agents, "enabled", None):
+                docker_health.snapshot()
+            await asyncio.sleep(60)
 
     @asynccontextmanager
     async def lifespan(_app):
+        sampling = asyncio.create_task(sample_while_active())
         task = asyncio.create_task(router.store.serve(lambda job: router.scheduled(job, prepare_chat)))
         try:
             yield
         finally:
+            sampling.cancel()
+            await asyncio.gather(sampling, return_exceptions=True)
+            await docker_health.close()
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
@@ -152,6 +164,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         if name not in {"gateway.css", "gateway.js"}:
             raise HTTPException(404)
         return FileResponse(ASSETS / name)
+
+    @app.post("/local/docker-health")
+    async def local_docker_health(request: Request):
+        browser_request(request)
+        return docker_health.snapshot()
 
     @app.get("/local/session")
     async def session():
