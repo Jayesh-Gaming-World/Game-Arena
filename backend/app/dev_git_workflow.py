@@ -1020,11 +1020,14 @@ def dashboard_history(pr_number: int, before: int | None) -> dict:
     """Page through the full event stream without exposing claim proofs or checkpoints."""
     with get_connection() as connection:
         rows = connection.execute("""
-            WITH visits AS (
+            WITH history AS (
+                SELECT *, bool_or(action LIKE 'backfill_github_%%') OVER () AS imported
+                FROM dev_lifecycle_log WHERE pr_number=%s
+            ), visits AS (
                 SELECT *, row_number() OVER w AS event_position, CASE WHEN lag(stage) OVER w IS DISTINCT FROM stage
                                  OR lag(outcome) OVER w IN ('dropped', 'released') THEN 1 ELSE 0 END AS entered
-                FROM dev_lifecycle_log WHERE pr_number=%s
-                WINDOW w AS (ORDER BY created_at, id)
+                FROM history
+                WINDOW w AS (ORDER BY CASE WHEN imported THEN created_at END, id)
             ), numbered AS (
                 SELECT *, sum(entered) OVER (PARTITION BY stage ORDER BY event_position) AS round_no FROM visits
             )

@@ -218,7 +218,10 @@ def _sync(conn, live, row, now, performer):
         return row
     number = live["pr_number"]
     if row and row["reason"] == "on_hold" and live["state"] == "draft" and row["head_sha"] == live["head_sha"]:
-        return row
+        return conn.execute("""
+            UPDATE pr_workflow SET last_checked_at=%s,next_check_at=%s
+            WHERE pr_number=%s RETURNING *
+        """, (now, now + RETRY, number)).fetchone()
     if row and (_pending_action(conn, number) or conn.execute("""
         SELECT 1 FROM pr_lifecycle_jobs WHERE pr_number=%s AND completed_at IS NULL
         AND last_verified_action IN ('mark_ready','merge','close_feedback')
