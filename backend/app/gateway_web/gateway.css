@@ -206,3 +206,9 @@ details[open] > summary:after { transform: rotate(90deg); }
 .docker-metrics span { text-align: right; min-width: 3rem; }
 #docker-checked, #docker-reason { font-size: .72rem; color: var(--sub); overflow-wrap: anywhere; }
 #docker-reason:empty { display: none; }
+
+#github-quota { font-size: .78rem; margin-block: .35rem; font-variant-numeric: tabular-nums; }
+#github-quota > summary { gap: .35rem; padding: .45rem .55rem .45rem 0; flex-wrap: wrap; }
+#quota-state { margin-left: auto; font-weight: 550; font-size: .72rem; color: var(--sub); }
+#github-quota .docker-metrics label { width: auto; }
+#quota-checked { font-size: .72rem; color: var(--sub); }

@@ -1265,3 +1265,43 @@ function watchDockerHealth(reposition = () => {}) {
   new ResizeObserver(refresh).observe(panel);
 }
 watchDockerHealth();
+
+// Share a bounded REST quota sample across panel refreshes.
+function watchGitHubQuota() {
+  const panel = byId("github-quota");
+  let timer, next = 0, pending = false;
+  async function refresh() {
+    clearTimeout(timer);
+    if (document.hidden || !panel.getClientRects().length || pending || !session?.csrf) return;
+    if (Date.now() < next) {
+      timer = setTimeout(refresh, next - Date.now());
+      return;
+    }
+    pending = true;
+    let sample;
+    try {
+      sample = await readJson(await post("/local/github-quota", {}, AbortSignal.timeout(6000)));
+    } catch {
+      sample = {};
+    } finally {
+      pending = false;
+    }
+    const meter = byId("quota-meter"), state = byId("quota-state");
+    const valid = sample.available && Number.isFinite(sample.remaining) && sample.limit > 0;
+    const percent = valid ? Math.floor(100 * sample.remaining / sample.limit) : null;
+    meter.hidden = !valid;
+    if (valid) meter.value = percent;
+    state.textContent = valid ? percent + "% left" : "Unavailable";
+    byId("quota-value").textContent = valid ?
+      sample.remaining.toLocaleString() + " / " + sample.limit.toLocaleString() : "—";
+    const clock = value => new Date(value * 1000).toLocaleTimeString();
+    byId("quota-checked").textContent = valid ?
+      "Checked " + clock(sample.checked_at) + " · Resets " + clock(sample.reset) : "Quota unavailable";
+    next = Date.now() + 60000;
+    refresh();
+  }
+  panel.addEventListener("toggle", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  new ResizeObserver(refresh).observe(panel);
+}
+watchGitHubQuota();

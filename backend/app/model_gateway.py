@@ -10,6 +10,7 @@ import secrets
 import time
 
 from app.gateway_docker_health import DockerHealth
+from app.gateway_github_quota import GitHubQuota
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import ValidationError
@@ -64,6 +65,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     slots = asyncio.Semaphore(4)
     router = Router(state_path)
     docker_health = DockerHealth()
+    github_quota = GitHubQuota()
 
     async def sample_while_active():
         while True:
@@ -164,6 +166,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         if name not in {"gateway.css", "gateway.js"}:
             raise HTTPException(404)
         return FileResponse(ASSETS / name)
+
+    @app.post("/local/github-quota")
+    async def local_github_quota(request: Request):
+        browser_request(request)
+        return await github_quota.snapshot()
 
     @app.post("/local/docker-health")
     async def local_docker_health(request: Request):

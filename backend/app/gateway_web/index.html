@@ -114,8 +114,15 @@
             </div>
             <small>Use the local GitHub CLI account and a separate Game Arena checkout.</small>
             <div id="agent-status" role="status"></div>
+            <details id="github-quota">
+              <summary>GitHub quota <span id="quota-state" role="status">Checking…</span></summary>
+              <div class="docker-metrics">
+                <div><label for="quota-meter">Local CLI (REST)</label><meter id="quota-meter" min="0" max="100" hidden></meter><span id="quota-value">—</span></div>
+                <div id="quota-checked"></div>
+              </div>
+            </details>
             <details id="docker-health">
-              <summary>Local Docker <span id="docker-state" role="status">Checking…</span></summary>
+              <summary>Docker <span id="docker-state" role="status">Checking…</span></summary>
               <div class="docker-metrics">
                 <div><label for="docker-cpu">CPU</label><meter id="docker-cpu" min="0" max="100" hidden></meter><span id="docker-cpu-value">—</span></div>
                 <div><label for="docker-memory">Memory</label><meter id="docker-memory" min="0" max="100" hidden></meter><span id="docker-memory-value">—</span></div>
