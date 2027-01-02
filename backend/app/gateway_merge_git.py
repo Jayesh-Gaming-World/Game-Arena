@@ -157,11 +157,11 @@ async def preflight(number, head, actor, fixer_actor):
     _number(number)
     _check(isinstance(head, str) and SHA.fullmatch(head), "Invalid PR head.")
     _check(isinstance(actor, str) and _ACTOR.fullmatch(actor) and isinstance(fixer_actor, str)
-           and _ACTOR.fullmatch(fixer_actor) and actor != fixer_actor, "Independent merge actor required.")
+           and _ACTOR.fullmatch(fixer_actor), "Valid merge and fixer actors required.")
     try:
         pr = await _get(f"pulls/{number}")
         binding = _binding(pr, number)
-        _check(binding["head_sha"] == head and actor != binding["owner_actor"], "PR head or owner mismatch.")
+        _check(binding["head_sha"] == head, "PR head mismatch.")
         _check(not _HOLDS.intersection(label["name"].strip().lower() for label in pr["labels"]), "PR held.")
         login = (await _get("user"))["login"].casefold()
         _check(await _maintainer(login), "GitHub maintainer access required.")
@@ -174,8 +174,9 @@ async def preflight(number, head, actor, fixer_actor):
         raise HTTPException(409, "Unable to verify ready upstream PR and merge evidence.") from None
 
 
-async def dispatch(number, head, actor, fixer_actor, *, expected_login,
+async def dispatch(number, head, actor, fixer_actor, *, expected_login, generation,
                    expected_feedback_id=None, expected_owner_actor=None, expected_owner_login=None, before_dispatch=None):
+    _check(type(generation) is int and generation > 0, "Current merge generation required.")
     result = await preflight(number, head, actor, fixer_actor)
     _check(result["login"] == expected_login.casefold()
            and expected_feedback_id in (None, result["feedback_id"])
@@ -185,7 +186,7 @@ async def dispatch(number, head, actor, fixer_actor, *, expected_login,
         await before_dispatch()
     await _run("gh", "workflow", "run", "app-merge.yml", "--repo", REPO, "--ref", "main",
                "-f", f"pr_number={number}", "-f", f"head_sha={head}",
-               "-f", f"driving_actor={actor}", "-f", f"fixer_actor={fixer_actor}")
+               "-f", f"driving_actor={actor}", "-f", f"generation={generation}", "-f", "dry_run=false")
     for _ in range(30):
         await asyncio.sleep(3)
         pr = await _get(f"pulls/{number}")

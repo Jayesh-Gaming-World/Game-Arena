@@ -199,6 +199,10 @@ def _ready(raw, binding, result, *, check_main):
             result["main_run_id"] = review._verified_main_green()
             # A PR may be behind main. GitHub mergeability covers conflicts; main itself must be green.
             result["main_green"] = True
+        except review.MainFailure as failed:
+            if failed.approved_repair(eligible):
+                result["main_fix_sha"] = failed.sha
+                result["main_run_id"] = failed.run_id
         except review.DistributedReviewError:
             pass
 

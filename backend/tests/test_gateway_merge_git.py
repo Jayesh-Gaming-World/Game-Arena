@@ -53,7 +53,7 @@ def github(monkeypatch):
     return data, writes
 
 
-@pytest.mark.parametrize("reason", ["held", "draft", "owner", "fixer", "stale", "approval",
+@pytest.mark.parametrize("reason", ["held", "draft", "stale", "approval",
                                     "changes", "ci", "main", "protected", "driver", "identity", "transfer"])
 def test_blocked_before_write(github, reason):
     data, writes = github
@@ -76,9 +76,9 @@ def test_blocked_before_write(github, reason):
         data["pulls/12/files"][0].update(status="renamed", previous_filename="AGENTS.md")
     elif reason == "driver":
         approval["body"] = "driven by reviewer(builder)"
-    actor = {"owner": "build", "fixer": "builder"}.get(reason, "ci-agent")
+    actor = "ci-agent"
     with pytest.raises(HTTPException):
-        asyncio.run(git.dispatch(12, HEAD, actor, "builder",
+        asyncio.run(git.dispatch(12, HEAD, actor, "builder", generation=17,
                                  expected_owner_login="new" if reason == "transfer" else "author",
                                  expected_login="changed" if reason == "identity" else "maint"))
     assert not writes
@@ -98,7 +98,7 @@ def test_dispatch_and_verify(github, monkeypatch, outcome):
             pr["head"]["sha"] = MAIN
 
     monkeypatch.setattr(git.asyncio, "sleep", tick)
-    task = git.dispatch(*ARGS, expected_login="maint")
+    task = git.dispatch(*ARGS, expected_login="maint", generation=17)
     if outcome == "merged":
         assert asyncio.run(task) == dict(evidence, merged=True, merge_commit_sha="c" * 40)
     else:
@@ -106,7 +106,7 @@ def test_dispatch_and_verify(github, monkeypatch, outcome):
             asyncio.run(task)
     assert writes == [("gh", "workflow", "run", "app-merge.yml", "--repo", git.REPO,
                        "--ref", "main", "-f", "pr_number=12", "-f", f"head_sha={HEAD}",
-                       "-f", "driving_actor=ci-agent", "-f", "fixer_actor=builder")]
+                       "-f", "driving_actor=ci-agent", "-f", "generation=17", "-f", "dry_run=false")]
 
 
 def test_human_approval_for_protected_change(github):
@@ -145,3 +145,18 @@ def test_self_approval_cannot_clear_changes(github):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(git.preflight(*ARGS))
     assert "requested changes" in exc.value.detail and not writes
+
+
+@pytest.mark.parametrize("actor", ["build", "builder"])
+def test_maintainer_can_drive_own_independently_reviewed_merge(github, actor):
+    _, writes = github
+    assert asyncio.run(git.preflight(12, HEAD, actor, "builder"))["head_sha"] == HEAD
+    assert not writes
+
+
+@pytest.mark.parametrize("generation", [0, -1, True, None, "1"])
+def test_no_gateway_dispatch_without_valid_reservation_generation(github, generation):
+    _, writes = github
+    with pytest.raises(HTTPException):
+        asyncio.run(git.dispatch(*ARGS, expected_login="maint", generation=generation))
+    assert not writes

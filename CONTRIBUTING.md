@@ -835,6 +835,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `backend/app/workflow_backfill.py`
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
+- `.github/workflows/app-merge.yml`, `.github/workflows/app-review.yml` and `backend/app/app_merge.py`
 - `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs`, `tools/app-review-gate.mjs`
 - `.github/workflows/lobby-smoke.yml`
 - `.github/workflows/enforce-rules-review.yml`

@@ -39,6 +39,7 @@ RULE_FILES = frozenset((
     "tools/check_pr_rules.mjs", "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json", "tools/review_verdict.mjs",
     "tools/pr-owner-labels.mjs", "tools/maintainer-approval-label.mjs",
+    "backend/app/app_merge.py",
     "backend/app/distributed_review.py", "backend/app/maintainer_merge.py", "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
@@ -381,10 +382,13 @@ ALWAYS_APPROVE = frozenset((
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    "tools/app-merge-gate.mjs",
+    ".github/workflows/app-merge.yml",
     "tools/pr-owner-labels.mjs",
     "tools/maintainer-approval-label.mjs",
     "backend/app/distributed_review.py",
     "backend/app/maintainer_merge.py",
+    "backend/app/app_merge.py",
     "backend/app/maintainer_ci.py",
     "backend/app/pr_lifecycle.py",
     "backend/app/pr_workflow.py",
@@ -650,6 +654,9 @@ def _verified_ci(binding):
         if all(by_name[name] == "skipped" for name in REQUIRED - {"enforce-rules"}):
             if run.get("conclusion") != "success" or by_name["enforce-rules"] not in ("success", "skipped"):
                 raise DistributedReviewError("A newer current-head rules check failed.")
+            if any(result != "skipped" or name not in REQUIRED | OPTIONAL_SKIPPED | {"security-prepare", "security-node"}
+                   for name, result in by_name.items() if name != "enforce-rules"):
+                raise DistributedReviewError("Ambiguous rules-only CI run.")
             continue
         if (run.get("conclusion") != "success" or any(by_name[name] != "success" for name in REQUIRED)
                 or any(conclusion != "success" and not (name in OPTIONAL_SKIPPED and conclusion == "skipped")
@@ -697,6 +704,17 @@ def _live_main_sha() -> str:
         raise DistributedReviewError("Live main branch head could not be verified.") from error
 
 
+class MainFailure(DistributedReviewError):
+    """Only a completed failure on the live tip can qualify for a repair."""
+    def __init__(self, sha, run_id):
+        super().__init__("Main branch CI is not green for the live main head; normal merges are paused.")
+        self.sha, self.run_id = sha, run_id
+
+    def approved_repair(self, eligible):
+        return any(r["state"] == "APPROVED" and f"Fixes-Main: {self.sha}" in
+                   (r.get("body") or "").splitlines() for r in eligible)
+
+
 def _verified_main_green() -> int:
     """Require green Lobby startup for the live main head, not an older push."""
     main_sha = _live_main_sha()
@@ -713,6 +731,10 @@ def _verified_main_green() -> int:
     if not runs:
         raise DistributedReviewError("No main branch CI push run found; merge blocked.")
     latest = runs[0]
+    if (latest.get("head_sha") == main_sha and latest.get("status") == "completed"
+            and latest.get("conclusion") == "failure" and latest.get("run_attempt") == 1
+            and _live_main_sha() == main_sha):
+        raise MainFailure(main_sha, latest["id"])
     if (latest.get("head_sha") != main_sha or latest.get("status") != "completed"
             or latest.get("conclusion") != "success" or latest.get("run_attempt") != 1):
         raise DistributedReviewError("Main branch CI is not green for the live main head; normal merges are paused.")
@@ -1222,8 +1244,12 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
         raise DistributedReviewError("CI coordinator policy is paused; merge reservation blocked.")
     _check_existing_lifecycle(connection, binding["pr_number"], now)
     owner = _verify_pr_ownership(connection, binding)
-    # Any maintainer with the CI role may merge, including their own PR (feedback #485).
-    # _verify_active_reviewer below still requires an independent reviewer.
+    if args.get("review_app") == MERGE_APP_LOGIN:
+        try:
+            agent_management.require_role(connection, identity, args["actor"], args["environment"], "merge")
+        except agent_management.AgentManagementError as error:
+            raise DistributedReviewError("An active Merge role is required for App merges.") from error
+        # Only the reviewer must be independent of the fix (feedback #485).
     rule_files_touched = _verified_protected_files(connection, binding, files=files, reviews=reviews)
     row = _read(connection, binding["pr_number"])
     if row is None or row["head_sha"] != binding["head_sha"]:
@@ -1514,7 +1540,17 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
         else:
             _reserve_lookup(identity)
         binding = _observe(args["pr_number"], args["head_sha"], full=True)
-        main_run_id = _verified_main_green()
+        try:
+            main_run_id = _verified_main_green()
+        except MainFailure as failed:
+            if name == "reserve_distributed_merge" and args.get("fixes_main") is not True:
+                raise
+            from app.workflow_evidence import _independent_reviews
+            repair_reviews = _fetch_pr_reviews(args["pr_number"])
+            with get_connection() as connection:
+                if not failed.approved_repair(_independent_reviews(connection, binding, repair_reviews)):
+                    raise
+            main_run_id = failed.run_id
         files = _fetch_pr_files(args["pr_number"])
         reviews = _fetch_pr_reviews(args["pr_number"]) if any(
             isinstance(f, dict) and (_is_rule_file(str(f.get("filename") or ""))

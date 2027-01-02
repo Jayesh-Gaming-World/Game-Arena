@@ -70,7 +70,7 @@ test("allows merge when all gates pass with independent game-arena-vs-merge-bot[
     files: [{ filename: "backend/app/model_gateway.py", status: "modified" }],
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: true,
-    fixerActor: "chatgpt",
+    drivingActor: "claude", fixerActor: "chatgpt",
   });
   assert.equal(res.allowed, true, res.reasons.join("; "));
   assert.equal(res.verdict, "approved");
@@ -87,16 +87,16 @@ const ownMerge = (overrides = {}) => evaluateAppMergeGate({
   files: [{ filename: "backend/app/model_gateway.py", status: "modified" }],
   trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
   mainGreen: true,
-  fixerActor: "chatgpt",
+  drivingActor: "claude", fixerActor: "chatgpt",
   ...overrides,
 });
 
-test("a maintainer may merge their own PR after an independent review, only while main is green", () => {
+test("maintainers may drive their own merge after independent review", () => {
   assert.equal(ownMerge().allowed, true, ownMerge().reasons.join("; "));
   const redMain = ownMerge({ mainGreen: false });
   assert.equal(redMain.allowed, false);
   assert.match(redMain.reasons.join(" "), /main is not green/);
-  assert.equal(ownMerge({ mainGreen: false, fixesMain: true }).allowed, true);
+  assert.equal(ownMerge({ mainGreen: false, fixesMain: true }).allowed, false);
   assert.equal(ownMerge({ reviews: [] }).allowed, false);
 });
 
@@ -166,14 +166,14 @@ test("verified direct maintainer still needs independent review on sensitive fil
     files,
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: true,
-    fixerActor: "chatgpt",
+    drivingActor: "claude", fixerActor: "chatgpt",
   });
   assert.equal(withoutHuman.allowed, true);
   assert.equal(withoutHuman.needsHuman, false);
   const unreviewed = evaluateAppMergeGate({
     pr: basePr(), headSha: HEAD, checkRuns: greenChecks(), reviews: [], files,
     trustedApprovers: ["vsundramurthy"], mainGreen: true,
-    fixerActor: "chatgpt",
+    drivingActor: "claude", fixerActor: "chatgpt",
   });
   assert.equal(unreviewed.allowed, false);
   assert.match(unreviewed.reasons.join(" "), /independent review/i);
@@ -186,12 +186,12 @@ test("verified direct maintainer still needs independent review on sensitive fil
     files,
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: true,
-    fixerActor: "chatgpt",
+    drivingActor: "claude", fixerActor: "chatgpt",
   });
   assert.equal(withHuman.allowed, true, withHuman.reasons.join("; "));
 });
 
-test("blocks when main is red unless fixesMain is true", () => {
+test("blocks when main is red even with fixesMain", () => {
   const blocked = evaluateAppMergeGate({
     pr: basePr(),
     headSha: HEAD,
@@ -201,12 +201,12 @@ test("blocks when main is red unless fixesMain is true", () => {
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: false,
     fixesMain: false,
-    fixerActor: "chatgpt",
+    drivingActor: "claude", fixerActor: "chatgpt",
   });
   assert.equal(blocked.allowed, false);
   assert.match(blocked.reasons.join(" "), /main is not green/i);
 
-  const allowedFix = evaluateAppMergeGate({
+  const overrideAttempt = evaluateAppMergeGate({
     pr: basePr(),
     headSha: HEAD,
     checkRuns: greenChecks(),
@@ -215,9 +215,47 @@ test("blocks when main is red unless fixesMain is true", () => {
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: false,
     fixesMain: true,
-    fixerActor: "chatgpt",
+    drivingActor: "claude", fixerActor: "chatgpt",
   });
-  assert.equal(allowedFix.allowed, true, allowedFix.reasons.join("; "));
+  assert.equal(overrideAttempt.allowed, false, overrideAttempt.reasons.join("; "));
+});
+
+test("rules-only runs cannot replace the exact full CI run or conceal selected failures", async () => {
+  const { checksForMerge } = await import("./app-merge-gate.mjs");
+  const literal = "security-backend (${{ matrix.shard }})";
+  const names = [...REQUIRED_CHECKS, "security-node", "security-prepare"];
+  const suite = (id, edited) => [...names, edited ? literal : "security-backend (1)"].map(name => ({
+    name, status: "completed", conclusion: edited && name !== "enforce-rules" ? "skipped" : "success",
+    app: { slug: "github-actions" }, head_sha: HEAD, check_suite: { id },
+    details_url: "https://github.com/x/y/actions/runs/" + id + "/job/1",
+    completed_at: new Date(id * 1000).toISOString(),
+  }));
+  const full = suite(1, false);
+  const edited = suite(2, true);
+  const evaluate = checks => evaluateAppMergeGate({
+    pr: basePr(), headSha: HEAD, checkRuns: checksForMerge(checks, HEAD, 1),
+    reviews: [appApproval()], mainGreen: true, drivingActor: "grok-bot", fixerActor: "chatgpt",
+  }).allowed;
+  assert.equal(evaluate([...full, ...edited, ...suite(3, true)]), true);
+  assert.throws(() => evaluate(edited), /full verified/);
+  assert.throws(() => evaluate(full.map(c => ({ ...c, head_sha: OTHER_HEAD }))), /Incomplete/);
+  for (const conclusion of ["failure", "cancelled", "skipped"]) {
+    assert.equal(evaluate(full.map(c => c.name.endsWith("(1)") ? { ...c, conclusion } : c)), false);
+  }
+  assert.equal(evaluate([...full, ...edited.map(c => c.name === "enforce-rules" ?
+    { ...c, conclusion: "failure" } : c)]), false);
+  assert.equal(evaluate([...full, ...edited, { ...edited[0], name: "unknown", conclusion: "skipped" }]), false);
+});
+
+test("a driver is required and may have built or fixed the PR", () => {
+  for (const drivingActor of ["", "chatgpt", "claude", "builder"]) {
+    const decision = evaluateAppMergeGate({
+      pr: basePr(), headSha: HEAD, checkRuns: greenChecks(), mainGreen: true,
+      reviews: [humanApproval()], trustedApprovers: ["jayeshvenkat"],
+      drivingActor, fixerActor: "claude", builderActors: ["builder"],
+    });
+    assert.equal(decision.allowed, Boolean(drivingActor));
+  }
 });
 
 test("skipped placeholder jobs never hide or replace real results", () => {
@@ -241,27 +279,38 @@ test("skipped placeholder jobs never hide or replace real results", () => {
 });
 
 // Runs the real entry point against a fake GitHub, so wiring mistakes show up.
-async function runMain(t, { files = [], reviews = [appApproval()], flags = ["--dry-run"] } = {}) {
+async function runMain(t, { files = [], reviews = [appApproval()], flags = ["--dry-run"], conclusion = "success", repairSha, fixesMain = false, tip = OTHER_HEAD } = {}) {
   const calls = [];
-  const pages = { "check-runs": greenChecks(), reviews, files };
+  const checks = [...greenChecks(), ...["security-node", "security-prepare"].map(name => ({
+    name, status: "completed", conclusion: "success",
+  }))].map(c => ({ ...c, head_sha: HEAD, check_suite: { id: 1 }, app: { slug: "github-actions" },
+    details_url: "https://github.com/x/y/actions/runs/1/job/1" }));
+  const pages = { "check-runs": checks, reviews, files };
   t.mock.method(globalThis, "fetch", async (url, options = {}) => {
     const { origin, pathname, searchParams } = new URL(url);
     const method = options.method ?? "GET";
     calls.push({ method, url: origin + pathname, body: options.body && JSON.parse(options.body) });
+    if (origin === "https://issuer.test") return Response.json({ value: "test" });
+    if (origin === "https://game-arena-live.vercel.app") return Response.json({ allowed: true, main_fix_sha: repairSha, ci_run_id: 1, fixer_actor: "chatgpt" });
     const kind = pathname.split("/").at(-1);
     const page = Number(searchParams.get("page") ?? 1);
     const rows = pages[kind]?.slice((page - 1) * 100, page * 100);
     const body = kind === "check-runs" ? { check_runs: rows }
-      : rows ?? (kind === "runs" ? { workflow_runs: [{ status: "completed", conclusion: "success" }] }
+      : rows ?? (kind === "runs" ? { workflow_runs: [{ head_sha: OTHER_HEAD, status: "completed", run_attempt: 1, conclusion }] }
+        : kind === "main" ? { commit: { sha: tip } }
         : kind === "permission" ? { permission: "admin" }
-          : kind === "merge" ? { merged: true, sha: OTHER_HEAD } : basePr());
+          : kind === "merge" ? { merged: true, sha: OTHER_HEAD } : basePr({ base: { ref: "main", sha: "c".repeat(40) }, changed_files: files.length }));
     return new Response(JSON.stringify(body), { status: 200 });
   });
   const lines = [];
   t.mock.method(console, "log", (line) => lines.push(line));
   const exitCode = process.exitCode;
-  await main(["--pr", "426", "--head", HEAD, "--driving-actor", "grok-bot", "--fixer-actor", "chatgpt", ...flags],
-    { GITHUB_REPOSITORY: "octo/arena", GITHUB_TOKEN: "test-token" });
+  await main(flags.length ? [] : ["--execute"], {
+    FIXES_MAIN: String(fixesMain), GITHUB_SHA: OTHER_HEAD, PR_NUMBER: "426", HEAD_SHA: HEAD, DRIVING_ACTOR: "claude", GENERATION: "1",
+    GITHUB_REPOSITORY: "Jayesh-Gaming-World/Game-Arena", GITHUB_REF: "refs/heads/main",
+    GITHUB_TOKEN: "test-token", ACTIONS_ID_TOKEN_REQUEST_URL: "https://issuer.test/token",
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "test", INSTALLATION_ID: "199830389", APP_SLUG: "game-arena-vs-merge-bot",
+  });
   process.exitCode = exitCode;
   return { calls, decision: JSON.parse(lines[0]) };
 }
@@ -269,7 +318,7 @@ async function runMain(t, { files = [], reviews = [appApproval()], flags = ["--d
 test("the command reaches a decision and a dry run never writes", async (t) => {
   const { calls, decision } = await runMain(t);
   assert.equal(decision.allowed, true, decision.reasons.join("; "));
-  assert.ok(calls.some((c) => c.url === "https://api.github.com/repos/octo/arena/collaborators/vsundramurthy/permission"));
+  assert.ok(calls.some((c) => c.url === "https://api.github.com/repos/Jayesh-Gaming-World/Game-Arena/collaborators/vsundramurthy/permission"));
   assert.ok(calls.every((c) => c.method === "GET"));
 });
 
@@ -277,7 +326,7 @@ test("the command merges only the exact head, and only when allowed", async (t) 
   const { calls } = await runMain(t, { flags: [] });
   const writes = calls.filter((c) => c.method !== "GET");
   assert.equal(writes.length, 1);
-  assert.equal(writes[0].url, "https://api.github.com/repos/octo/arena/pulls/426/merge");
+  assert.equal(writes[0].url, "https://api.github.com/repos/Jayesh-Gaming-World/Game-Arena/pulls/426/merge");
   assert.equal(writes[0].body.sha, HEAD);
 });
 
@@ -290,3 +339,16 @@ test("the command reads evidence past the first page", async (t) => {
   assert.match(decision.reasons.join(), /requested changes/);
   assert.ok(calls.every((c) => c.method === "GET"));
 });
+
+test("a changed main tip blocks a stale dispatch even with an older successful run", async t => {
+  await assert.rejects(runMain(t, { tip: HEAD }), /current main tip/);
+});
+
+for (const [fixesMain, repairSha, allowed] of [
+  [false, OTHER_HEAD, false], [true, undefined, false], [true, HEAD, false], [true, OTHER_HEAD, true],
+]) {
+  test(`red main repair requires both explicit dispatch and matching proof: ${fixesMain}/${repairSha}`, async t => {
+    const { decision } = await runMain(t, { fixesMain, repairSha, conclusion: "failure" });
+    assert.equal(decision.allowed, allowed);
+  });
+}

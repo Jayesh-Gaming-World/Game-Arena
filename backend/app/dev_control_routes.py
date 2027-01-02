@@ -5,6 +5,7 @@ Domain modules own the individual handlers and their authorization.
 """
 from fastapi import FastAPI
 
+from app.app_merge import router as app_merge_router
 from app.dev_code_review import router as code_review_router
 from app.dev_secrets import router as dev_secrets_router
 from app.dev_feedback import router as dev_feedback_router
@@ -41,3 +42,4 @@ def register_dev_control_routes(app: FastAPI) -> None:
     app.include_router(ci_queue_router)
     app.include_router(dev_agent_skillset_router)
     app.include_router(pr_repair_provenance_router)
+    app.include_router(app_merge_router)

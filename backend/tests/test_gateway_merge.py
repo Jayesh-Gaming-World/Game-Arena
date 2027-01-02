@@ -32,7 +32,7 @@ class MergeTool(unittest.IsolatedAsyncioTestCase):
         @asynccontextmanager
         async def claim(*args, **kwargs):
             self.events.append("claim")
-            yield {}
+            yield {"generation": 17}
             self.events.append("complete")
 
         a = Obj(actor="chatgpt", tools={m.POLICY, m.QUEUE, *m.STEPS["shadow_only"]}, _rpc=rpc,
@@ -85,6 +85,7 @@ class MergeTool(unittest.IsolatedAsyncioTestCase):
         assert json.loads(await self.broker.call(m.MERGE, ARGS))["merged"]
         assert self.events[-2:] == ["claim", "complete"]
         m.git.dispatch.assert_awaited_once()
+        assert m.git.dispatch.await_args.kwargs["generation"] == 17
         m.git.dispatch.return_value["merged"] = False
         with self.assertRaises(HTTPException):
             await self.broker.call(m.MERGE, ARGS)

@@ -123,9 +123,9 @@ class AppMerge:
                 t.check_profile()
                 t.check_permission("github", MERGE, True, True)
 
-        async with merge_claim(self.rpc, actor, number, head, fid, login=login):
+        async with merge_claim(self.rpc, actor, number, head, fid, login=login) as claim:
             result = await git.dispatch(number, head, actor, fixer, expected_login=login,
-                                        before_dispatch=check_dispatch,
+                                        generation=claim["generation"], before_dispatch=check_dispatch,
                                         expected_owner_login=job["owner_login"],
                                         expected_feedback_id=fid, expected_owner_actor=job["owner_actor"])
             require(result["merged"] is True and result["head_sha"] == head, "Merge not verified. Reconcile before retrying.")
