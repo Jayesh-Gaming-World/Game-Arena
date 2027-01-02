@@ -110,7 +110,7 @@ class Workspace:
             d("files", False, "files_list", "List source paths under a relative directory.", path=None),
             d("files", False, "files_read", "Read a text file from character offset (start at 0).", path=str, offset=int),
             d("files", False, "files_search", "Find literal text across source files.", query=str),
-            d("files", True, "files_write", "Create or replace UTF-8 source on the selected branch.", path=str, content=str),
+            d("files", True, "files_write", "For edits pass old_text matching exactly once and content as replacement. Omit old_text only to create or replace a whole file.", path=str, content=str, old_text=None),
             d("github", False, "git_status", "Show the local branch and changed paths."),
             d("github", False, "git_diff", "Show local changes to tracked source."),
             d("github", False, "github_list_prs", "List open Game Arena PRs."),
@@ -342,10 +342,27 @@ class Workspace:
         if name == "files_write":
             await self._checked_branch()
             file = self._path(args["path"], write=True)
-            require(len(args["content"].encode()) <= 256000, "Write at most 256 KB per file.")
+            content = args["content"]
+            if "old_text" in args:
+                old = args["old_text"]
+                require(old and file.is_file() and file.stat().st_size <= 256000,
+                        "Select a nonempty source fragment in an existing file up to 256 KB.")
+                visible = await self._git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", args["path"])
+                require(args["path"] in visible.split("\0"), "Source unavailable.")
+                file = self._path(args["path"], write=True)
+                data = file.read_bytes()
+                try:
+                    source = data.decode("utf-8")
+                except UnicodeError:
+                    raise HTTPException(422, "Select UTF-8 source.") from None
+                start = source.find(old)
+                if start < 0 or source.find(old, start + 1) >= 0:
+                    raise HTTPException(409, "No edit made. Read the file and match exactly one fragment.")
+                content = source[:start] + content + source[start+len(old):]
+            require(len(content.encode()) <= 256000, "Write at most 256 KB per file.")
             file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile("w", encoding="utf8", dir=file.parent, delete=False) as f:
-                f.write(args["content"])
+                f.write(content)
                 if file.exists() and os.access(file, os.X_OK):
                     os.fchmod(f.fileno(), 0o700)
             Path(f.name).replace(file)

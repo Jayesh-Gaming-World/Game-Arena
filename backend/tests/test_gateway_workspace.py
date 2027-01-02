@@ -143,3 +143,32 @@ class WorkspaceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("draft=true", argv)
         self.assertIn(f"body=Feedback: `#123`\nLifecycle-Owner: octocat (router)\nRules: {self.sha}\n\nTests passed", argv)
         self.assertEqual(self.ws.binding()["number"], 10)
+
+
+class TargetedEditTest(unittest.IsolatedAsyncioTestCase):
+    async def test_edit_only_one_visible_utf8_fragment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = gw.Workspace(Path(tmp))
+            ws._verify = AsyncMock()
+            ws._checked_branch = AsyncMock()
+            ws._git = AsyncMock(return_value="a.py\0")
+            path = Path(tmp) / "a.py"
+            path.write_bytes(b"aaa\r\nbeta\r\n")
+            path.chmod(0o700)
+            async def edit(old, new="value"):
+                await ws.call("files_write", dict(path="a.py", old_text=old, content=new))
+            for fragment in ("", "aa", "missing"):
+                with self.assertRaises(HTTPException):
+                    await edit(fragment)
+            with self.assertRaises(HTTPException):
+                await edit("beta", "x"*256000)
+            self.assertEqual(path.read_bytes(), b"aaa\r\nbeta\r\n")
+            await edit("beta", "two")
+            self.assertEqual(path.read_bytes(), b"aaa\r\ntwo\r\n")
+            self.assertTrue(os.access(path, os.X_OK))
+            ws._git.return_value = ""
+            with self.assertRaises(HTTPException):
+                await edit("two")
+            with self.assertRaises(HTTPException):
+                await ws.call("files_write", dict(path="AGENTS.md", old_text="a", content="x"))
+            self.assertEqual(path.read_bytes(), b"aaa\r\ntwo\r\n")
