@@ -599,7 +599,15 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         return _setting_call(name, arguments, identity)
     if name in LIFECYCLE_TOOL_NAMES:
         try:
-            return pr_workflow.dispatch(name, arguments, identity)
+            result = pr_workflow.dispatch(name, arguments, identity)
+            if (name == "claim_pr_job" and arguments.get("job_type") == pr_lifecycle.REVIEW
+                    and result.get("acquired") is False and "error_code" not in result):
+                if result.get("reason") in ("busy", "pr_busy", "action_in_flight"):
+                    return {**result, "error_code": "REVIEW_BUSY",
+                            "next_action": "Leave the active claim alone and check another PR."}
+                return {**result, "error_code": "REVIEW_UNAVAILABLE",
+                        "next_action": "Check the workflow stage and current head before requesting review."}
+            return result
         except pr_lifecycle.LifecycleError as error:
             raise ToolError(str(error)) from error
     if name == "close_obsolete_feedback":
@@ -810,6 +818,21 @@ def _tool_result(name: str, arguments: dict, identity: Identity, origin: str) ->
     try:
         value = _call(name, arguments, identity)
     except ToolError as error:
+        if name == "claim_pr_job" and arguments.get("job_type") == pr_lifecycle.REVIEW:
+            cause = error.__cause__
+            if isinstance(cause, pr_workflow.ReviewBlocked):
+                details = cause.details
+            else:
+                # LifecycleError carries a sanitized message. Never serialize raw
+                # exceptions, request arguments or the chained provider response.
+                details = {"error_code": "REVIEW_CLAIM_REJECTED",
+                           "message": str(cause) if isinstance(cause, pr_lifecycle.LifecycleError)
+                           else "Invalid review claim arguments.",
+                           "next_action": "Check the claim inputs and current PR workflow before retrying."}
+            text = f"{details['error_code']}: {details['message']} {details['next_action']}"
+            if "last_active_at" in details:
+                text += f" Last active: {details['last_active_at']}."
+            return {"content": [{"type": "text", "text": text}], "structuredContent": details, "isError": True}
         return {"content": [{"type": "text", "text": str(error)}], "isError": True}
     return {"content": [{"type": "text", "text": json.dumps(value)}], "structuredContent": value,
             "isError": False}

@@ -749,3 +749,71 @@ def test_pre_pr_reassignment_revokes_old_session(live):
         flow.dispatch("renew_pre_pr_work", dict(base, generation=first["generation"]), AUTHOR)
     with db.get_connection() as conn:
         assert not conn.execute("SELECT 1 FROM pre_pr_work").fetchone()
+
+
+def test_review_claim_mcp_reports_presence_and_role_without_leaking_details(live, monkeypatch):
+    from datetime import datetime, timezone
+    from app import agent_management as management, feedback_mcp as mcp
+
+    account = flow.MERGE_APP_OWNER_LOGIN
+    who = Identity(account, "893", AUTHOR.scopes)
+    live.update(state="ready", owner_login=account, author_login=account)
+    monkeypatch.setattr(flow, "is_mcp_owner", lambda identity, **kw: identity == who)
+    params = args(PR, live["feedback_id"], job_type=jobs.REVIEW, actor="claude")
+    last = datetime(2026, 12, 31, tzinfo=timezone.utc)
+    for failure, code, action in (
+        (management.InactiveAgent(last), "AGENT_INACTIVE", "agent_heartbeat"),
+        (management.RoleUnavailable("private details"), "REVIEW_ROLE_REQUIRED", "get_agent_management_policy"),
+        (management.AgentManagementError("private details"), "REVIEW_ACCESS_REQUIRED", "registration"),
+    ):
+        def deny(*args):
+            raise failure
+
+        monkeypatch.setattr(management, "require_role", deny)
+        result = mcp._tool_result("claim_pr_job", params, who, "https://testserver")
+        assert result["isError"] and "private details" not in str(result)
+        data, text = result["structuredContent"], result["content"][0]["text"]
+        assert data["error_code"] == code and code in text
+        assert action in data["next_action"] and data["next_action"] in text
+        if code == "AGENT_INACTIVE":
+            assert data["last_active_at"] == last.isoformat() and last.isoformat() in text
+        else:
+            assert "last_active_at" not in data
+    assert state() is None
+    with db.get_connection() as conn:
+        assert jobs._get(conn, PR, jobs.REVIEW) is None
+
+
+def test_review_claim_mcp_retry_uses_existing_deadline(live):
+    from app import feedback_mcp as mcp
+
+    live.update(state="ready", ci="pending")
+    params = args(PR, live["feedback_id"], job_type=jobs.REVIEW)
+    for _ in range(2):
+        result = mcp._tool_result("claim_pr_job", params, OWNER, "https://testserver")
+        assert not result["isError"], result
+        data = result["structuredContent"]
+        assert not data["acquired"] and data["reason"] == "prerequisites"
+        assert data["error_code"] == "REVIEW_PREREQUISITES"
+        assert data["retry_at"] == state()["next_check_at"].isoformat()
+        assert data["retry_at"] in result["content"][0]["text"]
+        assert data["next_action"] in result["content"][0]["text"]
+    assert state()["lease_expires_at"] is None
+
+
+def test_review_mcp_stale_head_and_competing_claim(live):
+    from app import feedback_mcp as mcp
+
+    live.update(state="ready")
+    params = args(PR, live["feedback_id"], job_type=jobs.REVIEW, head=OTHER_HEAD)
+    stale = mcp._tool_result("claim_pr_job", params, OWNER, "https://testserver")
+    assert stale["isError"] and stale["structuredContent"]["error_code"] == "REVIEW_HEAD_CHANGED"
+    assert state() is None
+    claim(live, jobs.REVIEW, OWNER, run="winner")
+    params.update(head_sha=HEAD, invocation_id="second")
+    busy = mcp._tool_result("claim_pr_job", params, OWNER, "https://testserver")
+    assert not busy["isError"] and not busy["structuredContent"]["acquired"]
+    assert busy["structuredContent"]["error_code"] == "REVIEW_BUSY"
+    assert "winner" not in str(busy)
+    with db.get_connection() as conn:
+        assert jobs._get(conn, PR, jobs.REVIEW)["invocation_id"] == "winner"
