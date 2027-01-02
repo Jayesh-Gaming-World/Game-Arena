@@ -30,6 +30,16 @@ class AgentManagementError(Exception):
     """Invalid, unauthorized, or unavailable management policy."""
 
 
+class InactiveAgent(AgentManagementError):
+    def __init__(self, last_active_at):
+        super().__init__("Refresh agent presence before claiming new work.")
+        self.last_active_at = last_active_at
+
+
+class RoleUnavailable(AgentManagementError):
+    """The registered agent lacks the effective role."""
+
+
 class AgentManagementConflict(AgentManagementError):
     """The editor used a stale configuration revision."""
 
@@ -143,9 +153,9 @@ def require_role(connection, identity: Identity, actor: str, environment: str, r
         raise AgentManagementError(str(error)) from error
     config = config_for_agent(connection, row)
     if role not in config["effective_roles"]:
-        raise AgentManagementError(f"Agent does not have an enabled, qualified {role} role.")
+        raise RoleUnavailable(f"Agent does not have an enabled, qualified {role} role.")
     if require_active and not agent_work._is_active(row, agent_work._now(connection)):
-        raise AgentManagementError("Refresh agent presence before claiming new work.")
+        raise InactiveAgent(row["last_active_at"])
     return {**row, **config}
 
 

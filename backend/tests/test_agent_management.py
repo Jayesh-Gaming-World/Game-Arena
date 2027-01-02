@@ -109,8 +109,9 @@ def test_inactive_or_wrong_principal_cannot_claim_role(management_db):
     configure(management_db)
     with get_connection() as connection:
         connection.execute("UPDATE agent_work_agents SET last_active_at=clock_timestamp()-INTERVAL '4 minutes' WHERE login_lower=%s",(OWNER.login,))
-    with get_connection() as connection, pytest.raises(management.AgentManagementError,match="Refresh agent presence"):
+    with get_connection() as connection, pytest.raises(management.InactiveAgent,match="Refresh agent presence") as failure:
         management.require_role(connection,OWNER,ACTOR["actor"],ACTOR["environment"],"review")
+    assert failure.value.last_active_at is not None
     fake=Identity(OWNER.login,"999999999",OWNER.scopes)
     with get_connection() as connection, pytest.raises(management.AgentManagementError):
         management.require_role(connection,fake,ACTOR["actor"],ACTOR["environment"],"review")
