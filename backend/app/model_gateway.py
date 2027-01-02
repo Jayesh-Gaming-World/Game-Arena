@@ -250,10 +250,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             target = (await available(token)).get(body.model)
             if target is None:
                 raise HTTPException(400, "Choose an available model from the gateway's model list.")
-        counters = usage[body.model]
 
         def record(received):
-            router.store.record(provider or "web", received)
+            if not router.store.record(provider or "web", received):
+                return
+            counters = usage[body.model]
             if report is not None:
                 report(provider or "web", received)
             counters["requests"] += 1

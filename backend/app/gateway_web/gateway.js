@@ -79,6 +79,7 @@ function refreshControls() {
   prompt.disabled = !ready || busy;
   send.disabled = !ready || busy;
   schedule.disabled = busy;
+  byId("usage-tracking").disabled = busy || typeof router.track_usage !== "boolean";
   stop.hidden = !pending;
   clear.disabled = messages.length === 0 || busy;
   byId("sidebar").inert = busy;
@@ -288,6 +289,23 @@ function addMessage(role, text) {
   return { item, content };
 }
 
+// Each stream update replaces the cumulative snapshot. Capture this reply before the next prompt.
+function appendRunTokens(log, summary) {
+  const records = Object.values(runUsage);
+  if (router.track_usage === false || !records.length) return;
+  const sum = key => records.reduce((total, record) => total + (record[key] || 0), 0);
+  const input = sum("input_tokens"), output = sum("output_tokens");
+  summary.append(element("span", "(" + (input + output).toLocaleString() + " tok)", "run-tokens"));
+  log.append(element("span", input.toLocaleString() + " input · " + output.toLocaleString() +
+    " output · " + sum("cached_input_tokens").toLocaleString() + " of input cached", "run-tokens run-breakdown"));
+}
+
+function workDuration(ms) {
+  const seconds = Math.floor(ms / 1000);
+  if (!seconds) return "less than 1 sec";
+  return (seconds >= 60 ? Math.floor(seconds / 60) + " min " : "") + (seconds % 60) + " sec";
+}
+
 function readEvent(event, onText) {
   const payload = event.split("\n").filter((line) => line.startsWith("data:"))
     .map((line) => line.slice(5).trimStart()).join("\n").trim();
@@ -295,7 +313,7 @@ function readEvent(event, onText) {
   if (payload === "[DONE]") return true;
   const data = JSON.parse(payload);
   if (data.error) throw new Error(errorText(data) ?? "The provider could not complete the prompt.");
-  if (data.run_usage) {
+  if (data.run_usage && router.track_usage !== false) {
     runUsage = data.run_usage;
     showUsage();
   }
@@ -376,6 +394,7 @@ byId("prompt-form").addEventListener("submit", async (event) => {
     return;
   }
 
+  const started = performance.now();
   runUsage = {};
   showUsage();
   const input = { role: "user", content };
@@ -403,6 +422,14 @@ byId("prompt-form").addEventListener("submit", async (event) => {
       transcript.scrollTop = transcript.scrollHeight;
     });
     if (!output) throw new Error("The model returned no text.");
+    const log = element("details", "", "work-log");
+    const elapsed = performance.now() - started;
+    const summary = element("summary", "Worked for " + workDuration(elapsed));
+    log.append(summary);
+    appendRunTokens(log, summary);
+    log.append(element("small", "Total " + (elapsed / 1000).toFixed(2) + " s"));
+    answer.content.before(log);
+    transcript.scrollTop = transcript.scrollHeight;
     messages.push(input, { role: "assistant", content: output });
     chatStatus.textContent = "";
     poll();
@@ -694,7 +721,25 @@ function renderSchedules() {
   }));
 }
 
+const tracking = byId("usage-tracking");
+function showTracking(enabled) {
+  transcript.classList.toggle("tracking-off", enabled === false);
+  tracking.setAttribute("aria-checked",String(enabled));
+  tracking.textContent = enabled ? "On" : "Off";
+  tracking.disabled = settingsBusy || Boolean(pending) || typeof enabled !== "boolean";
+}
+tracking.onclick = async () => {
+  if (settingsBusy || pending) return;
+  await runSettings(async () => {
+    ++version;
+    const result = await readJson(await post("/local/usage/tracking",{enabled:!router.track_usage}));
+    router.track_usage = result.track_usage;
+    showTracking(router.track_usage);
+  });
+};
+
 function showUsage() {
+  showTracking(router.track_usage);
   // The session snapshot can lag behind the stream, especially on a new provider.
   const accounts = [...new Set([...Object.keys(router.usage), ...Object.keys(runUsage)])]
     .filter(id => !filter.value || id === filter.value)
@@ -772,6 +817,10 @@ async function poll() {
     if (JSON.stringify(next.activity) !== JSON.stringify(router.activity)) {
       router.activity = next.activity;
       renderActivity();
+    }
+    if (next.track_usage !== router.track_usage) {
+      router.track_usage = next.track_usage;
+      showTracking(router.track_usage);
     }
     if (JSON.stringify(next.usage) !== JSON.stringify(router.usage)) {
       router.usage = next.usage;

@@ -170,6 +170,36 @@ def test_agent_run_meter_counts_model_calls_not_tools(router, monkeypatch):
         response = client.post("/local/chat", headers=headers, json={**PROMPT, "agent": agent})
         assert "done" in response.text and '"error"' not in response.text
         assert [entry["custom"]["requests"] for entry in run_reports(response)] == [1, 2]
+        client.post("/local/usage/tracking", headers=headers, json={"enabled": False}).raise_for_status()
+        paused = client.post("/local/chat", headers=headers, json={**PROMPT, "agent": agent})
+        assert "Completed" in paused.text and "28 tokens" not in paused.text and not run_reports(paused)
+
+
+def test_tracking_pause_preserves_history_and_survives_restart(router):
+    endpoint = "/local/usage/tracking"
+    with TestClient(model_gateway.create_gateway(8765, router), base_url=ORIGIN) as client:
+        headers = connect(client)
+        assert client.post(endpoint, json={"enabled": False}).status_code == 403
+        assert client.post(endpoint, headers=headers, json={"enabled": 0}).status_code == 422
+        assert "done" in client.post("/local/chat", headers=headers, json=PROMPT).text
+        snapshot = client.post("/local/router", headers=headers).json()
+        assert snapshot["track_usage"] is True
+        before = client.get("/local/session").json()["usage"]
+        assert before[MODEL]["requests"] == 1
+        assert not client.post(endpoint, headers=headers, json={"enabled": False}).json()["track_usage"]
+        paused = client.post("/local/chat", headers=headers, json=PROMPT)
+        assert "done" in paused.text and not run_reports(paused)
+        assert client.get("/local/session").json()["usage"] == before
+        assert client.post("/local/router", headers=headers).json()["usage"] == snapshot["usage"]
+    with TestClient(model_gateway.create_gateway(8765, router), base_url=ORIGIN) as client:
+        headers = connect(client)
+        assert not client.post("/local/router", headers=headers).json()["track_usage"]
+        assert "done" in client.post("/local/chat", headers=headers, json=PROMPT).text
+        assert client.get("/local/session").json()["usage"] == {}
+        assert client.post(endpoint, headers=headers, json={"enabled": True}).json()["track_usage"]
+        assert "done" in client.post("/local/chat", headers=headers, json=PROMPT).text
+        totals = client.post("/local/router", headers=headers).json()["usage"]["custom"]
+        assert totals["lifetime"]["requests"] == 2 and totals["session"]["requests"] == 1
 
 
 def test_local_calendar_and_single_dispatch(tmp_path):

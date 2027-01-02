@@ -109,6 +109,19 @@ details[open] > summary:after { transform: rotate(90deg); }
 #prompt:focus { outline: none; }
 #schedule-hint { display: block; margin-top: .5rem; }
 #stop:not([hidden]) + #send { display: none; }
+.usage > .row { flex-wrap: wrap; }
+#transcript.tracking-off .run-tokens { display: none; }
+.work-log .run-breakdown { display: block; font-size: .78rem; margin: .25rem 0; }
+.work-log { color: var(--sub); margin-bottom: .3rem; }
+.work-log > summary {
+  width: fit-content;
+  gap: .4rem;
+  padding: .15rem 0;
+  font-size: .84rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.work-log > summary:after { margin: 0; font-size: 1rem; }
 .usage-row {
   display: grid;
   grid-template-columns: minmax(6rem,1.1fr) repeat(5,minmax(0,1fr));

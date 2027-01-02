@@ -314,7 +314,8 @@ class AgentTurn:
             if cost is not None:
                 self.spent += cost
             if not calls:
-                yield self.activity("run", "done", f"{self.spent} tokens" if cost is not None else "Usage unavailable")
+                detail = f"{self.spent} tokens" if cost is not None else "Usage unavailable"
+                yield self.activity("run", "done", detail if self.runtime.store.track_usage else "Completed")
                 return
             if not finished or cost is None:
                 raise HTTPException(502, "No complete tool call with token accounting. Stopped before execution.")
