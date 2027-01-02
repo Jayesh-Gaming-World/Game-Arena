@@ -31,6 +31,7 @@ import { LazyArenaShop as ArenaShop } from "./src/shop/LazyArenaShop";
 import { LoadNotice } from "./src/LoadNotice";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
+import { signInErrorMessage } from "./src/signInError";
 import {
   loadProfile,
   completeWebRedirectSignIn,
@@ -83,21 +84,19 @@ import {
   type CookieChoice,
 } from "./src/session";
 import { sameAccountDataIdentity, type AccountDataIdentity } from "./src/accountData";
-import { clearPlayerPreferences, rememberGuestChoice, loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
+import { clearPlayerPreferences, rememberGuestChoice, loadPreferences, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
   CURRENCY_NAME,
   loadWallet,
   newShotEventId,
   recordPlay,
-  recordShot,
   loadBullseyeChallenges,
   loadGalaxyChallenges,
   loadTurboChallenges,
   loadBowlingChallenges,
   walletHeaders,
   type DailyChallenge,
-  type ShotEvent,
   type WalletState,
 } from "./src/wallet";
 import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
@@ -565,8 +564,6 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [acInfoOpen, apiBase, sessionToken, guestId]);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
-  const shotQueueRef = useRef<ShotEvent[]>([]);
-  const flushingShotsRef = useRef(false);
   const handledShotRef = useRef(-1);
   const [courtLoading, setCourtLoading] = useState(true);
 
@@ -844,15 +841,16 @@ function Arena({ signOut }: { signOut: () => void }) {
     setLoads(current => ({ ...current, [name]: state }));
   }
   const shopOwner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
-  const shopVisible = shopOpen && screen === "arena" && authReady && walletReady && !!shopOwner && !shopBlocked;
-  // Incoming games and session changes must never leave a lobby purchase panel on screen.
-  useEffect(() => { setShopOpen(false); }, [apiBase, shopOwner, sessionToken, guestId]);
+  const shopVisible = shopOpen && authReady && walletReady && !!shopOwner && !shopBlocked;
+  // Session or owner changes must never leave a stale purchase panel on screen,
+  // and an incoming game or match must never start behind it.
+  useEffect(() => { setShopOpen(false); }, [apiBase, shopOwner, sessionToken, guestId, screen, currentMatch?.room]);
   useEffect(() => {
-    if (screen !== "arena" || shopBlocked || !walletReady) setShopOpen(false);
-  }, [screen, shopBlocked, walletReady]);
+    if (shopBlocked || !walletReady) setShopOpen(false);
+  }, [shopBlocked, walletReady]);
 
   function openShop() {
-    if (!authReady || !walletReady || !shopOwner || shopBlocked || screen !== "arena") return;
+    if (!authReady || !walletReady || !shopOwner || shopBlocked) return;
     setMenuOpen(false);
     setAcInfoOpen(false);
     setShopOpen(true);
@@ -928,7 +926,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             return;
           }
         } catch (error) {
-          setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
+          setLoginError(signInErrorMessage(error));
           setLoginOpen(true);
         }
       }
@@ -998,7 +996,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, paused, resultOpen, courtLoading, hoops, hoopsHeld, hoopsReady]);
+  }, [apiBase, name, sessionToken, profile?.progress_scope, guestId, guestVisit, screen, paused, resultOpen, courtLoading, hoops, hoopsHeld, hoopsReady]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -1017,18 +1015,6 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     void refreshWallet();
   }, [apiBase, authReady, loginOpen, sessionToken, guestVisit, guestId, backgroundStartup]);
-
-  useEffect(() => {
-    if (!walletReady) {
-      return;
-    }
-    void loadPendingShots<ShotEvent>().then((pending) => {
-      const known = new Set(shotQueueRef.current.map((shot) => shot.event_id));
-      shotQueueRef.current = [...pending.filter((shot) => shot && !known.has(shot.event_id)), ...shotQueueRef.current];
-      void flushShotQueue();
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [walletReady, apiBase]);
 
   useEffect(() => {
     if (!authReady || !loginOpen) return;
@@ -1141,38 +1127,12 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   async function flushShotQueue() {
-    if (flushingShotsRef.current) {
-      return;
-    }
-    flushingShotsRef.current = true;
-    try {
-      while (shotQueueRef.current.length > 0) {
-        const shot = shotQueueRef.current[0];
-        try {
-          applyWallet(await recordShot(apiBase, shot));
-        } catch {
-          // Keep the shot queued (for example while offline) and retry on the next shot or refresh.
-          break;
-        }
-        shotQueueRef.current = shotQueueRef.current.filter((item) => item.event_id !== shot.event_id);
-        await savePendingShots(shotQueueRef.current);
-      }
-    } finally {
-      flushingShotsRef.current = false;
-    }
+    await progressQueue.current?.flush();
   }
 
   function queueShot(made: boolean, sessionFinished: boolean) {
-    const token = sessionTokenRef.current;
-    const guestId = guestIdRef.current;
-    if (!token && !guestId) {
-      return;
-    }
-    shotQueueRef.current = [
-      ...shotQueueRef.current,
-      { event_id: newShotEventId(), made, session_finished: sessionFinished, token, guestId },
-    ];
-    void savePendingShots(shotQueueRef.current).then(() => flushShotQueue());
+    // The queue stores each shot for the player who made it and sends it only as that player.
+    reportQueuedProgress({ game: "shot", data: { event_id: newShotEventId(), made, session_finished: sessionFinished } });
   }
 
   const [syncNotice, setSyncNotice] = useState("");
@@ -1198,7 +1158,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   useEffect(() => {
     setSyncNotice("");
     if (!owner || !authReady) return;
-    const apply = { bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
+    const apply = { shot: applyWallet, bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
       turbo: applyTurboWallet, bowling: applyBowlingWallet,
       penalty: (next: WalletState) => applyQueuedSideWallet("penalty", next),
       cricket: (next: WalletState) => applyQueuedSideWallet("cricket", next),
@@ -1748,7 +1708,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       setWelcomeBackName(result.new_account ? "" : result.player.display_name);
       setScreen("arena");
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
+      setLoginError(signInErrorMessage(error));
     } finally {
       setLoginBusy(false);
     }
@@ -2461,20 +2421,6 @@ function Arena({ signOut }: { signOut: () => void }) {
                 )}
               </View>
             </View>
-            <Pressable
-              nativeID="arena-shop-open"
-              accessibilityRole="button"
-              accessibilityLabel="Arena Shop"
-              accessibilityHint="Browse the shop and your inventory"
-              aria-haspopup="dialog"
-              disabled={!authReady || !walletReady || !shopOwner || shopBlocked}
-              onPress={openShop}
-              style={({ pressed }) => [styles.arenaShopButton, pressed && { opacity: 0.8 },
-                (!authReady || !walletReady || !shopOwner || shopBlocked) && { opacity: 0.55 }]}
-            >
-              <ArenaCoin size={19} />
-              <Text style={styles.arenaShopLabel}>Shop &amp; Inventory</Text>
-            </Pressable>
             {unavailableGame ? (
               <View nativeID="arena-unavailable-game" style={styles.card}>
                 <Text accessibilityRole="alert" style={styles.cardTitle}>{unavailableGame} is unavailable.</Text>
@@ -2677,9 +2623,10 @@ function Arena({ signOut }: { signOut: () => void }) {
               </View>
               {walletReady && !wallet
                 ? <LoadNotice what="your balance" failed={loads.wallet === "failed"} onRetry={refreshWallet} /> : null}
-              {screen === "arena" && authReady && walletReady && !!shopOwner ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Open Arena Shop"
-                  style={styles.secondaryButton} onPress={openShop}>
+              {authReady && walletReady && !!shopOwner && !shopBlocked ? (
+                <Pressable nativeID="arena-shop-open" accessibilityRole="button" accessibilityLabel="Open Arena Shop"
+                  accessibilityHint="Browse the shop and your inventory" aria-haspopup="dialog"
+                  style={[styles.secondaryButton, { minHeight: 44, justifyContent: "center" }]} onPress={openShop}>
                   <Text style={styles.secondaryLabel}>Shop &amp; Inventory</Text>
                 </Pressable>
               ) : null}
@@ -2826,7 +2773,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               >
                 <View style={styles.providerContent}><View style={styles.providerIcon}><FacebookMark /></View><Text style={[styles.facebookLabel, styles.providerLabel]}>Continue with Facebook</Text></View>
               </Pressable>
-              {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
+              {loginError ? <Text nativeID="arena-signin-error" accessibilityRole="alert" style={styles.error}>{loginError}</Text> : null}
               {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
               <Pressable
                 accessibilityRole="button"
@@ -3444,12 +3391,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   arenaTitleCenter: { width: "100%", alignItems: "center" },
-  arenaShopButton: {
-    height: 44, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center",
-    gap: 8, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5,
-    borderColor: "#f0c36a", backgroundColor: "#3a2418",
-  },
-  arenaShopLabel: { color: "#ffe2a8", fontWeight: "800", fontSize: 14 },
   gameResumeDock: { alignSelf: "flex-end", marginRight: 12 },
   // Lobby paused games float over the tiles as a wood-and-gold tray.
   pausedTray: {

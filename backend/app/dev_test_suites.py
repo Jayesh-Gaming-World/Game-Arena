@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
-import hmac
 import json
 import logging
 import math
@@ -22,6 +21,7 @@ from app.auth import require_developer
 from app.db import get_connection
 from app.pr_lifecycle import REPOSITORY
 from app.runtime_config import getenv
+from app.safe_text import same_secret
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +225,7 @@ def _verify_ingest_secret(
         parts = authorization.strip().split(None, 1)
         if len(parts) == 2 and parts[0].lower() == "bearer":
             candidate = parts[1].strip()
-    if not candidate or not hmac.compare_digest(candidate, configured):
+    if not candidate or not same_secret(configured, candidate):
         raise HTTPException(status_code=401, detail="Invalid CI metrics secret.")
 
 
