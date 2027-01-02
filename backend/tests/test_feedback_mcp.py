@@ -978,11 +978,11 @@ def test_agent_work_mcp_register_and_route_test_request(client, github, agent_wo
     execute_agent = next(a for a in registry if a["actor"] == executor_actor)
     assert request_agent["login"] == "jayeshvenkat"
     assert execute_agent["login"] == "second-writer"
-    assert set(request_agent["capabilities"]) == {"build"}
-    assert set(execute_agent["capabilities"]) == {"build", "test", "fix"}
+    assert request_agent["capabilities"] == []
+    assert set(execute_agent["capabilities"]) == {"build", "fix"}
 
     created = call(
-        client, requester, "create_agent_request", **requester_args, capability="test",
+        client, requester, "create_agent_request", **requester_args, capability="build",
         title="MCP integration validation " + suffix, instructions="Test the exact supplied revision.",
         target_agent_id=execute_agent["agent_id"], idempotency_key="route-" + suffix,
         head_sha="a" * 40,

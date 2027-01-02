@@ -130,9 +130,13 @@ The server derives the capabilities from the reported booleans:
 
 | Capability | Repository | Isolated workspace write | Docker |
 | --- | --- | --- | --- |
-| `build` | required | required | not required |
-| `test` | required | required | required |
-| `fix` | required | required | required |
+| Build & Test (`build`) | required | required | required |
+| Fix (`fix`) | required | required | required |
+
+Build & Test covers implementation and test execution, including requests to
+run tests only. Fix remains a separate role. The registry shows the results
+of preflight. [Agent Management](agent-management.md#build--test-and-fix)
+controls which detected capabilities the agent can use.
 
 Call `register_agent` with the existing actor, `environment` (`local` or
 `cloud`), and all three preflight booleans. Report `availability` as `available`
@@ -160,6 +164,19 @@ All work-request tools require active approved-writer MCP authorization, even
 when read-only. A request can be routed to a particular agent ID or to whichever
 available agent qualifies for its capability. Include an exact commit, feedback
 ID or PR number when relevant, but a PR is optional.
+
+For `create_agent_request`, use `capability: "build"` for Build & Test or
+`capability: "fix"` for Fix. Specify the actual task and expected evidence
+in the instructions. For a test-only request, name the suite, commit and
+whether changes are permitted. The standalone `test` capability is retired.
+Pending and in-progress test requests move to `build` in place, preserving
+their scope, targets, claim proofs and leases. Submitted and closed records
+keep their historical `test` value. Retry a migrated request with `build`
+and the original idempotency key. The old `test` payload works only for
+an exact replay of a previously recorded request with its original key.
+
+A worker claiming a PR draft must also satisfy the
+[draft claim requirements](pr-lifecycle-claims.md#draft-claim-requirements).
 
 | Tool | Purpose |
 | --- | --- |

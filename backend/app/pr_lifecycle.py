@@ -342,6 +342,7 @@ TOOL_DEFINITIONS = [
           IDENTITY, IDENTITY, True),
     _tool("claim_pr_job", "Claim PR lifecycle job",
           "Atomically claim a verified eligible PR for 5 minutes. Renew every two minutes during work. "
+          "draft_build requires an active Build & Test worker with repo, workspace and Docker access. "
           "address_ci_failures covers CI failures, merge conflicts and review send-backs; ready_for_review is its deprecated alias. "
           "pr_review is claimed by the reviewer when a review round starts; actor is the reviewer actor. "
           "For a blocked review inspect error_code and next_action in the text or structured result. "
@@ -1610,6 +1611,8 @@ def dispatch(name: str, args: dict, login: str, *, identity=None, transaction=No
                         and (_executor(row, login, actor, identity) or (setting and setting["enabled"]))):
                     row = None
             return {"job": _serialize(row)}
+        if job_type == DRAFT and transaction is None:
+            raise LifecycleError("Draft builds require the authenticated PR workflow and Build & Test checks.")
         raw = repair_raw
         comments = repair_comments
         if job_type == READY and transaction is None:

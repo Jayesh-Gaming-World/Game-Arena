@@ -180,6 +180,16 @@ test("main merges display one GameArena Workflow run with independent post-merge
   }
 });
 
+test("contributor label reconciliation can write PR labels only on upstream main pushes", () => {
+  const job = lobby.jobs["contributor-approval-label"];
+  assert.deepEqual(job.permissions, { contents: "read", "pull-requests": "write", issues: "write" });
+  const main = { event_name: "push", ref: "refs/heads/main", repository: "Jayesh-Gaming-World/Game-Arena" };
+  assert.equal(evaluate(job.if, main), true);
+  assert.equal(evaluate(job.if, { ...main, ...prEvent(437, "synchronize") }), false);
+  assert.equal(evaluate(job.if, { ...main, repository: "contributor/Game-Arena" }), false);
+  assert.equal(evaluate(job.if, { ...main, ref: "refs/heads/feature" }), false);
+});
+
 test("main pushes and manual runs never cancel each other", () => {
   const group = lobby.concurrency.group;
   const cancel = lobby.concurrency["cancel-in-progress"];

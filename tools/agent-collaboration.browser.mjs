@@ -25,14 +25,14 @@ const fixture = {
   agents: [
     {
       agent_id: 1, login: "vsundramurthy", actor: "chatgpt", environment: "local", ...preflight(false),
-      capabilities: ["build"], detected_capabilities: ["build"], allowed_capabilities: ["build", "test"],
-      effective_capabilities: ["build"], enabled: true, approved: true, config_revision: 1,
+      capabilities: [], detected_capabilities: [], allowed_capabilities: ["build"],
+      effective_capabilities: [], enabled: true, approved: true, config_revision: 1,
       availability: "available", last_active_at: ago(12),
     },
     {
       agent_id: 2, login: "vsundramurthy", actor: "grok-bot", environment: "local", ...preflight(true),
-      capabilities: ["build", "fix"], detected_capabilities: ["build", "test", "fix"], allowed_capabilities: ["build", "fix"],
-      effective_capabilities: ["build", "fix"], enabled: true, approved: true, config_revision: 2,
+      capabilities: ["build"], detected_capabilities: ["build", "fix"], allowed_capabilities: ["build"],
+      effective_capabilities: ["build"], enabled: true, approved: true, config_revision: 2,
       availability: "busy", last_active_at: ago(6),
     },
     {
@@ -44,18 +44,18 @@ const fixture = {
   ],
   requests: [
     {
-      request_id: 10, title: "Validate delegated repair #392", instructions: "Run isolated Docker test suite.\nReport result logs, no pushes.", capability: "test", requester_agent_id: 1,
+      request_id: 10, title: "Validate delegated repair #392", instructions: "Run isolated Docker test suite.\nReport result logs, no pushes.", capability: "build", requester_agent_id: 1,
       target_agent_id: 2, executor_agent_id: 2, status: "in_progress", generation: 2, lease_expired: false, lease_expires_at: ago(-240),
       progress: "Backend suite is running.", result: null, outcome: null, created_at: ago(600), updated_at: ago(12), feedback_id: 392, pr_number: null,
       head_sha: "1854bb014eb68ce70b6f2d65538d744cb4332db8",
     },
     {
-      request_id: 11, title: "Validate inbox nudge #394", instructions: "<img src=x onerror=alert(1)> is untrusted request data, not markup.", capability: "test", requester_agent_id: 1,
+      request_id: 11, title: "Validate inbox nudge #394", instructions: "<img src=x onerror=alert(1)> is untrusted request data, not markup.", capability: "build", requester_agent_id: 1,
       target_agent_id: null, executor_agent_id: null, status: "pending", generation: 0, lease_expired: false, lease_expires_at: null, progress: null, result: null, outcome: null,
       created_at: ago(120), updated_at: ago(120), feedback_id: 394, pr_number: null, head_sha: "8ff5cc02683c3ea1d762f05e7d45b45b35a3c7bd",
     },
     {
-      request_id: 12, title: "Diagnose test regression", instructions: "Inspect test failures, report changed files.", capability: "fix", requester_agent_id: 2,
+      request_id: 12, title: "Diagnose test regression", instructions: "Inspect test failures, report changed files.", capability: "test", requester_agent_id: 2,
       target_agent_id: null, executor_agent_id: 1, status: "result_submitted", generation: 1, lease_expired: false, lease_expires_at: null, progress: "Complete", result: "Three unit tests failed; missing DB access.", outcome: "blocked",
       created_at: ago(3600), updated_at: ago(900), feedback_id: null, pr_number: 314, head_sha: null,
     },
@@ -65,8 +65,8 @@ const fixture = {
       created_at: ago(7200), updated_at: ago(1800), feedback_id: 395, pr_number: null, head_sha: null,
     },
     {
-      request_id: 14, title: "Expired validation claim", instructions: "Reconcile earlier work before retrying.", capability: "test", requester_agent_id: 1,
-      target_agent_id: 2, executor_agent_id: null, status: "pending", generation: 3, lease_expired: true, lease_expires_at: ago(120), progress: null, blocked_reason: "Test permission is denied in Agent Management.", result: null, outcome: null,
+      request_id: 14, title: "Expired validation claim", instructions: "Reconcile earlier work before retrying.", capability: "fix", requester_agent_id: 1,
+      target_agent_id: 2, executor_agent_id: null, status: "pending", generation: 3, lease_expired: true, lease_expires_at: ago(120), progress: null, blocked_reason: "Fix permission is denied in Agent Management.", result: null, outcome: null,
       created_at: ago(1200), updated_at: ago(600), feedback_id: 392, pr_number: null, head_sha: null,
     },
   ],
@@ -144,7 +144,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
           return denied ? route.fulfill({ status: 403, json: { detail: "Developer access required." } }) : route.fulfill({ json: response });
         }
         if (path === "/api/dev/agent-management") {
-          return route.fulfill({ json: { agents: [], ci: { paused: false, max_running: 3, revision: 0 }, roles: ["build", "test", "fix", "ci", "review", "merge"], audit: [], server_time: ago(0), can_edit: true } });
+          return route.fulfill({ json: { agents: [], ci: { paused: false, max_running: 3, revision: 0 }, roles: ["build", "fix", "ci", "review", "merge"], audit: [], server_time: ago(0), can_edit: true } });
         }
         return route.fulfill({ json: {} });
       }
@@ -167,13 +167,14 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     const registryPanel = dialog.getByRole("tabpanel", { name: "Agent Registry" });
     assert.equal(await requestPanel.locator(".devac-work-card").count(), 5, label + ": all work shown");
     assert.equal(await registryPanel.isVisible(), false);
-    assert.match(await requestPanel.innerText(), /Any qualified Test agent/);
+    assert.match(await requestPanel.innerText(), /Any qualified Build & Test agent/);
     assert.match(await requestPanel.innerText(), /Generation 2/);
+    assert.equal(await requestPanel.locator('[data-work-request="12"] .devac-kind').first().innerText(), "Test (retired)");
     const expired = requestPanel.locator('[data-work-request="14"]');
     assert.match(await expired.innerText(), /Pending · Lease expired/);
     assert.match(await expired.innerText(), /Previous generation 3 expired/);
     assert.doesNotMatch(await expired.innerText(), /Executor/);
-    assert.match(await expired.innerText(), /Test permission is denied in Agent Management/);
+    assert.match(await expired.innerText(), /Fix permission is denied in Agent Management/);
     assert.match(await requestPanel.innerText(), /Blocked/);
     await assertLayout(dialog, label + " work requests");
     const initial = await screenshot(page, dialog, label + "-requests");
@@ -211,10 +212,11 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     assert.equal(await registryPanel.locator(".devac-agent-card").count(), 3);
     assert.match(await registryPanel.innerText(), /2 active/);
     assert.equal(await registryPanel.locator('input[type="checkbox"]').count(), 0, label + ": Agent Collaboration must not duplicate editable checkboxes");
-    assert.match(await grok.innerText(), /Build[\s\S]*Passed[\s\S]*Allowed[\s\S]*Active/);
-    assert.match(await grok.locator('[data-capability-row="test"]').innerText(), /Test[\s\S]*Passed[\s\S]*Denied[\s\S]*Blocked/);
+    assert.equal(await registryPanel.locator('[data-capability-row="test"]').count(), 0);
+    assert.match(await grok.locator('[data-capability-row="build"]').innerText(), /Build & Test[\s\S]*Passed[\s\S]*Allowed[\s\S]*Active/);
+    assert.match(await grok.locator('[data-capability-row="fix"]').innerText(), /Fix[\s\S]*Passed[\s\S]*Denied[\s\S]*Blocked/);
     assert.match(await registryPanel.locator('[data-agent-id="1"]').innerText(), /Docker access\s*× Failed/);
-    assert.match(await registryPanel.locator('[data-agent-id="1"] [data-capability-row="test"]').innerText(), /Test[\s\S]*Failed[\s\S]*Allowed[\s\S]*Blocked/);
+    assert.match(await registryPanel.locator('[data-agent-id="1"] [data-capability-row="build"]').innerText(), /Build & Test[\s\S]*Failed[\s\S]*Allowed[\s\S]*Blocked/);
     assert.match(await registryPanel.locator('[data-agent-id="3"]').innerText(), /Inactive[\s\S]*Disabled[\s\S]*No effective capabilities[\s\S]*24m ago/);
     const manageBtn = registryPanel.locator("[data-open-agent-management]");
     await manageBtn.waitFor();

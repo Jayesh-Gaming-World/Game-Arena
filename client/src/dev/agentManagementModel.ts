@@ -1,9 +1,9 @@
-import type { RegisteredAgent } from "./agentCollaborationModel";
+import { CAPABILITIES, CAPABILITY_LABELS, agentDetectedCapabilities, type RegisteredAgent } from "./agentCollaborationModel";
 
-export const ROLE_NAMES = ["build", "test", "fix", "ci", "review", "merge"] as const;
+export const ROLE_NAMES = [...CAPABILITIES, "ci", "review", "merge"] as const;
 export type AgentRole = typeof ROLE_NAMES[number];
 export const ROLE_LABELS: Record<AgentRole, string> = {
-  build: "Build", test: "Test", fix: "Fix", ci: "CI", review: "Review", merge: "Merge",
+  ...CAPABILITY_LABELS, ci: "CI", review: "Review", merge: "Merge",
 };
 export const CONCURRENCY_MAX = 10;
 export const CI_MAX = 15;
@@ -72,7 +72,7 @@ export interface AgentSettings { roles: AgentRole[]; enabled: boolean; concurren
 export interface AgentDraft { roles: AgentRole[]; enabled: boolean; concurrency: string; revision: number; }
 export interface CiDraft { paused: boolean; maxRunning: string; revision: number; reviewPolicy: ReviewPolicy; }
 export function agentDraft(agent: ManagedAgent): AgentDraft {
-  return { roles: [...agent.roles], enabled: agent.enabled, concurrency: String(agent.concurrency_limit), revision: agent.config_revision };
+  return { roles: ROLE_NAMES.filter(role => agent.roles.includes(role)), enabled: agent.enabled, concurrency: String(agent.concurrency_limit), revision: agent.config_revision };
 }
 export function ciDraft(ci: CiSettings): CiDraft {
   return { paused: ci.paused, maxRunning: String(ci.max_running), revision: ci.revision, reviewPolicy: ci.review_policy ?? "shadow_only" };
@@ -85,7 +85,7 @@ export function parseLimit(value: string, max: number): number | null {
 export function roleAssignable(agent: ManagedAgent, role: AgentRole): boolean {
   if (!agent.approved) return false;
   if (role === "ci" || role === "review" || role === "merge") return agent.maintainer && agent.repo_access;
-  return agent.capabilities.includes(role);
+  return agentDetectedCapabilities(agent).includes(role);
 }
 /** Previously assigned roles can always be removed after a qualification has been lost. */
 export function toggleRole(draft: AgentDraft, agent: ManagedAgent, role: AgentRole, checked: boolean): AgentDraft {
@@ -106,7 +106,7 @@ export function buildCiSettings(draft: CiDraft, ci: CiSettings): CiSettings | nu
 }
 export function agentChanged(draft: AgentDraft, agent: ManagedAgent): boolean {
   return draft.enabled !== agent.enabled || draft.concurrency !== String(agent.concurrency_limit)
-    || draft.roles.length !== agent.roles.length || draft.roles.some(role => !agent.roles.includes(role));
+    || ROLE_NAMES.some(role => draft.roles.includes(role) !== agent.roles.includes(role));
 }
 export function ciChanged(draft: CiDraft, ci: CiSettings): boolean {
   return draft.paused !== ci.paused || draft.maxRunning !== String(ci.max_running) || draft.reviewPolicy !== (ci.review_policy ?? "shadow_only");

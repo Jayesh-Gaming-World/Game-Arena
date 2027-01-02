@@ -106,7 +106,7 @@ class ArenaAgent:
     def _can_build(self):
         return (self.identity.get("registered") and self.workspace.get("docker_access") is True
                 and self.workspace.get("repo_access") is True and self.workspace.get("workspace_write") is True
-                and {"build", "test"} <= set(self.identity["roles"]) and self.live_pr
+                and "build" in self.identity["roles"] and self.live_pr
                 and _LEASE <= self.tools.keys())
 
     def definitions(self):

@@ -46,7 +46,7 @@ class Arena:
         self.pr = dict(number=12, owner="dev", head_sha="a"*40, repository="dev/Game-Arena",
                        branch="feat/work", draft=False, base="main", state="open")
         self.generation = 0
-        self.roles = ["build", "test", "fix"]
+        self.roles = ["build", "fix"]
 
     def agent(self, **overrides):
         workspace = dict(login="dev", docker_access=True, repo_access=True, workspace_write=True)
