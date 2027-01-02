@@ -11,7 +11,7 @@ const { outputText } = ts.transpileModule(source, {
 });
 const module = { exports: {} };
 runInNewContext(outputText, { module, exports: module.exports });
-const { gamerIdFormatProblem, changesLabel, limitFromError } = module.exports;
+const { gamerIdFormatProblem, changesLabel, limitFromError, saveFailure } = module.exports;
 
 test("Gamer ID format matches the server rules", () => {
   for (const ok of ["Sol", "Solar_Fox-7", "7Comets", "a".repeat(20)]) assert.equal(gamerIdFormatProblem(ok), "", ok);
@@ -37,4 +37,13 @@ test("a used-up limit reply is read from the error body", () => {
   );
   assert.equal(limitFromError('{"detail":"Too many requests"}'), null);
   assert.equal(limitFromError("<html>"), null);
+});
+
+test("only a temporary save failure lets the same Gamer ID be sent again", () => {
+  for (const status of [null, 429, 500, 503]) {
+    assert.deepEqual({ ...saveFailure(status) }, { tone: "retry", message: "Could not save. Try again." }, String(status));
+  }
+  assert.equal(saveFailure(409).tone, "bad");
+  assert.match(saveFailure(409).message, /^Already taken/);
+  assert.deepEqual({ ...saveFailure(422, "Not allowed") }, { tone: "bad", message: "Not allowed" });
 });

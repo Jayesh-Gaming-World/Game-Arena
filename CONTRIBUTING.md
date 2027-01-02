@@ -70,7 +70,7 @@ The maintainer role documents are
 All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 - Opens a Feedback item before any work. Uses one branch and one PR per item.
-  The PR title ends with `(#id)`, and the body starts with
+  The PR title ends with `(Feedback #id)`, and the body starts with
   `` Feedback: `#<id>` ``, `Lifecycle-Owner: <github_login> (<actor>)` and
   `Rules: <sha>`, in that order.
 - Opens every PR as a draft and keeps it a draft while the work is
@@ -540,8 +540,9 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     contains any link, including a markdown link, a URL or an id without
     backticks (GitHub turns that into a link to a pull request or issue).
     See [Pull request ownership](docs/agents/ownership.md).
-  - Every pull request title must end with `(#<id>)` matching that same
-    feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
+  - Every new pull request title must end with `(Feedback #<id>)` matching that same
+    feedback ID, for example `Fix lobby layout (Feedback #220)`. Existing titles
+    ending in `(#<id>)` remain valid. `enforce-rules`
     fails when the trailing title ID is missing, when it is a pull-request
     mention such as `PR (#<id>)`, or when it does not match
     `` Feedback: `#<id>` `` in the body. The body line is still required.
@@ -994,7 +995,7 @@ per AGENTS.md.
    and include the summary and test results in the body, with exactly one
    feedback reference, `` Feedback: `#<id>` ``, and the owner line
    `Lifecycle-Owner: <github_login> (<actor>)`. End the pull request title
-   with `(#<id>)` matching that feedback ID. `enforce-rules` requires all three.
+   with `(Feedback #<id>)` matching that feedback ID. `enforce-rules` requires all three.
 4. Verify the source fork, branch, head SHA, target branch and changed
    files on GitHub. Save the PR URL and feedback ID in your work log.
 
