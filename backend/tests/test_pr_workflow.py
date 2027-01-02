@@ -205,6 +205,51 @@ def test_handoff_through_independent_merge_and_validation(live, clock):
     assert [e["stage"] for e in log() if e["outcome"] == "completed"] == ["validation","merge","review","draft"]
 
 
+def _maintained_by_author(monkeypatch):
+    monkeypatch.setattr(flow, "is_mcp_owner", lambda who, **kw: who in (AUTHOR, OWNER))
+    monkeypatch.setattr(jobs, "is_mcp_owner", flow.is_mcp_owner)
+
+
+def test_maintainer_merges_own_pr_only_after_independent_review_and_green_main(live, clock, monkeypatch):
+    _maintained_by_author(monkeypatch)
+    live.update(state="ready")
+    with pytest.raises(jobs.LifecycleError, match="independent maintainer"):
+        claim(live, jobs.REVIEW)
+    assert claim(live, jobs.MERGE) == "review_requested"
+    review = claim(live, jobs.REVIEW, OWNER)
+    live["verdict"] = "approved"
+    finish(review, OWNER, outcome="approved")
+
+    live["main_green"] = False
+    assert claim(live, jobs.MERGE) == "merge_prerequisites"
+    clock[0] += timedelta(minutes=3)
+    live["main_green"] = True
+    merge = claim(live, jobs.MERGE)
+    live["main_green"] = False
+    with pytest.raises(jobs.LifecycleError, match="green main"):
+        action(merge, "merge")
+    live.update(main_green=True, ci="failed")
+    with pytest.raises(jobs.LifecycleError, match="green"):
+        action(merge, "merge")
+    live["ci"] = "green"
+    action(merge, "merge")
+    live.update(state="merged", merge_sha="c"*40)
+    action(merge, "merge", done=True)
+    finish(merge)
+    assert state()["state"] == "validation_requested"
+
+
+def test_contributor_cannot_merge_own_or_other_pr(live):
+    live.update(state="ready")
+    review = claim(live, jobs.REVIEW, OWNER)
+    live["verdict"] = "approved"
+    finish(review, OWNER, outcome="approved")
+    for who, reason in ((AUTHOR, "Only maintainers may merge"), (OTHER, "Contributor access")):
+        with pytest.raises(jobs.LifecycleError, match=reason):
+            claim(live, jobs.MERGE, who)
+    assert state()["state"] == "merge_requested"
+
+
 def test_pending_wakeup_and_failed_ci_goes_to_own_build(live, clock):
     live.update(state="ready", ci="pending")
     assert claim(live, jobs.REVIEW, OWNER) == "prerequisites"
@@ -615,9 +660,9 @@ def test_same_account_review_through_the_app_needs_role_and_independence(live, c
     roles.add("claude")
     finish(current, who, outcome="approved")
     assert state()["state"] == "merge_requested"
-    # The exception covers review only.
-    with pytest.raises(jobs.LifecycleError, match="independent maintainer"):
-        claim(live, jobs.MERGE, who, actor="claude")
+    # Once independently approved, a maintainer on the same account may merge (feedback #485).
+    assert claim(live, jobs.MERGE, who, actor="claude")["actor"] == "claude"
+    assert state()["state"] == "merge_in_progress"
 
 
 def test_same_account_exception_is_limited_to_the_app_owner(live):

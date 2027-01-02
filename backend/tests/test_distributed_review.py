@@ -562,31 +562,23 @@ def test_inflight_review_from_prior_activation_never_promoted(review_db):
     assert claim(invocation_id="fresh")["review"]["generation"] == 2
 
 
-def test_merge_requires_independent_ci_principal_and_live_reviewer(review_db):
+def test_maintainer_merges_own_pr_with_live_independent_reviewer(review_db):
     _, ids = review_db
     _grant_ci(ids[OWNER.login], revision=1, roles=("build", "ci"))
     _grant_ci(ids[OTHER.login], revision=1, roles=("build", "ci"))
     _activate_enforced()
+    with pytest.raises(review.DistributedReviewError, match="No current-head"):
+        invoke(OWNER, "reserve_distributed_merge", **params(invocation="unreviewed"))
     submit(proof(claim()))
-    with pytest.raises(review.DistributedReviewError, match="no self-merge"):
-        invoke(OWNER, "reserve_distributed_merge", **params(invocation="owner"))
     with db.get_connection() as connection:
-        connection.execute("""
-            INSERT INTO pr_repair_provenance(pr_number,head_sha,prior_head_sha,generation,owner_login,owner_actor,
-              delegate_login,delegate_github_user_id,verified) VALUES (%s,%s,%s,1,%s,%s,%s,%s,TRUE)
-        """, (PR, HEAD, NEXT, OWNER.login, ACTOR["actor"], OTHER.login, OTHER.user_id))
-    with pytest.raises(review.DistributedReviewError, match="delegated work"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="delegate"))
-    with db.get_connection() as connection:
-        connection.execute("DELETE FROM pr_repair_provenance WHERE pr_number=%s", (PR,))
         connection.execute("UPDATE agent_work_agents SET last_active_at=clock_timestamp()-INTERVAL '1 day' WHERE agent_id=%s",
                            (ids[REVIEWER.login],))
     with pytest.raises(review.DistributedReviewError, match="reviewer presence"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="inactive-reviewer"))
+        invoke(OWNER, "reserve_distributed_merge", **params(invocation="inactive-reviewer"))
     with db.get_connection() as connection:
         connection.execute("UPDATE agent_work_agents SET last_active_at=clock_timestamp() WHERE agent_id=%s",
                            (ids[REVIEWER.login],))
-    assert invoke(OTHER, "reserve_distributed_merge", **params(invocation="active-reviewer"))["acquired"]
+    assert invoke(OWNER, "reserve_distributed_merge", **params(invocation="active-reviewer"))["acquired"]
 
 
 def test_expired_merge_reservation_cannot_be_replayed_or_overwritten(review_db):

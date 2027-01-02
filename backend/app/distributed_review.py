@@ -1222,9 +1222,8 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
         raise DistributedReviewError("CI coordinator policy is paused; merge reservation blocked.")
     _check_existing_lifecycle(connection, binding["pr_number"], now)
     owner = _verify_pr_ownership(connection, binding)
-    _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
-                                  owner=owner, operation="Merge",
-                                  review_app=args.get("review_app"), actor=args.get("actor"))
+    # Any maintainer with the CI role may merge, including their own PR (feedback #485).
+    # _verify_active_reviewer below still requires an independent reviewer.
     rule_files_touched = _verified_protected_files(connection, binding, files=files, reviews=reviews)
     row = _read(connection, binding["pr_number"])
     if row is None or row["head_sha"] != binding["head_sha"]:
@@ -1338,9 +1337,7 @@ def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
         binding = _pr_binding(raw_pr, res["pr_number"], eligible=False)
         if binding["feedback_id"] != res["feedback_id"]:
             raise DistributedReviewError("Merge recovery feedback binding changed.")
-        owner = _verify_pr_ownership(connection, binding, allowed_statuses=("in_progress", "fixed", "closed"))
-        _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
-                                      owner=owner, operation="Merge recovery")
+        _verify_pr_ownership(connection, binding, allowed_statuses=("in_progress", "fixed", "closed"))
     elif (res["ci_github_user_id"] != identity.user_id or res["ci_agent_id"] != ci_agent["agent_id"]
           or res["invocation_id"] != args["invocation_id"]):
         raise DistributedReviewError("Exact merge reservation generation and invocation are required.")

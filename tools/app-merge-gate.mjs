@@ -11,7 +11,9 @@
 //      and no selected check failed or is pending.
 //   4. Independent code review approved on exact head_sha (via shadowReviewVerdict,
 //      recognizing game-arena-vs-merge-bot[bot] as a separate principal when the
-//      driving agent is not the PR's fixer/owner actor for that head).
+//      agent that drove the review is not the PR's fixer/owner actor for that
+//      head). Maintainers may merge their own PRs (feedback #485), so the merge
+//      driver does not have to be independent; the reviewer does.
 //   5. Protected-file human approval gate (requiresHumanApproval +
 //      maintainerApprovedCurrentHead from tools/check_pr_rules.mjs) is satisfied
 //      whenever required; bot/App reviews never count as human approval.
@@ -25,9 +27,18 @@ import {
   requiresHumanApproval,
   maintainerApprovedCurrentHead,
   parseLifecycleOwner,
+  trailingTitleFeedbackId,
 } from "./check_pr_rules.mjs";
 import { resolveTrustedApprovers } from "./maintainer_approvers.mjs";
-import { shadowReviewVerdict, MERGE_APP_LOGIN } from "./review_verdict.mjs";
+import { shadowReviewVerdict, isMergeAppDrivingAgentIndependent, MERGE_APP_LOGIN } from "./review_verdict.mjs";
+
+// The push workflow has the commit message but no pull_request context.
+export function mergeSubject(pr) {
+  const feedback = trailingTitleFeedbackId(pr.title);
+  const label = `PR #${pr.number}`;
+  return Number.isSafeInteger(feedback) && feedback > 0
+    ? `(${label}) (Feedback #${feedback})` : label;
+}
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];
 export const REQUIRED_CHECKS = [...MANDATORY_CHECKS, "plan", "ci-admission"];
@@ -41,6 +52,20 @@ export const OPTIONAL_SKIPPED = new Set([
 export const HOLD_LABELS = new Set(["hold", "do-not-merge", "wip", "conflict:main"]);
 
 const FULL_SHA = /^[0-9a-f]{40}$/i;
+const REVIEW_DRIVER = /\bdriven by [\w-]+\(([\w-]+)\)/i;
+
+/**
+ * App approvals that do not name the agent that drove them cannot prove
+ * independence, so they are dropped. Change requests always stay.
+ */
+export function independentAppReviews(reviews = [], context = {}) {
+  return (Array.isArray(reviews) ? reviews : []).filter((review) => {
+    if (String(review?.user?.login ?? "").toLowerCase() !== MERGE_APP_LOGIN) return true;
+    if (String(review?.state ?? "").toUpperCase() !== "APPROVED") return true;
+    const drivingActor = REVIEW_DRIVER.exec(review?.body ?? "")?.[1];
+    return Boolean(drivingActor) && isMergeAppDrivingAgentIndependent({ ...context, drivingActor });
+  });
+}
 
 export function latestChecksByName(checkRuns = []) {
   const latest = new Map();
@@ -70,7 +95,6 @@ export function evaluateAppMergeGate({
   trustedApprovers = [],
   mainGreen = false,
   fixesMain = false,
-  drivingActor = "",
   fixerActor = "",
   builderActors = [],
 } = {}) {
@@ -121,15 +145,8 @@ export function evaluateAppMergeGate({
   if (!authorLogin) reasons.push("PR author login is missing.");
   if (!ownerLogin) reasons.push("PR Lifecycle-Owner header is missing or malformed.");
 
-  const verdict = shadowReviewVerdict(reviews, wantHead, authorLogin, {
-    trustedApprovers,
-    authorLogin,
-    ownerLogin,
-    ownerActor,
-    drivingActor,
-    fixerActor,
-    builderActors,
-  });
+  const context = { trustedApprovers, authorLogin, ownerLogin, ownerActor, fixerActor, builderActors };
+  const verdict = shadowReviewVerdict(independentAppReviews(reviews, context), wantHead, authorLogin, context);
   if (verdict !== "approved") {
     reasons.push(
       verdict === "changes"
@@ -225,7 +242,6 @@ async function main() {
     trustedApprovers,
     mainGreen,
     fixesMain,
-    drivingActor,
     fixerActor,
   });
   console.log(JSON.stringify({ prNumber, headSha, drivingActor, fixesMain, ...decision }, null, 2));
@@ -239,7 +255,7 @@ async function main() {
   }
   const merged = await gh(`/repos/${repo}/pulls/${prNumber}/merge`, token, {
     method: "PUT",
-    body: { sha: headSha, merge_method: "merge" },
+    body: { sha: headSha, merge_method: "merge", commit_title: mergeSubject(pr) },
   });
   console.log(JSON.stringify({ merged: merged?.merged, sha: merged?.sha, message: merged?.message }));
 }
