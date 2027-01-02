@@ -5,10 +5,12 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from app import distributed_review as review, maintainer_ci, pr_workflow
+from app import db, distributed_review as review, maintainer_ci, pr_workflow
 from app import workflow_evidence as evidence
 from app.pr_lifecycle import LifecycleError
 from test_distributed_review import HEAD, NEXT, OTHER, OWNER, PR, REVIEWER, review_db  # noqa: F401
+
+REAL_MAIN_GREEN = review._verified_main_green
 
 
 def test_configured_token_only_reaches_upstream_and_redirect_is_rejected(monkeypatch):
@@ -32,7 +34,6 @@ def ready(review_db, monkeypatch):
     raw = review_db[0][PR]
     raw["base"]["sha"] = NEXT
     raw["changed_files"] = 1
-    monkeypatch.setattr(review, "_live_main_sha", lambda: NEXT)
     monkeypatch.setattr(maintainer_ci, "verify", Mock(return_value=10001))
     monkeypatch.setattr(evidence, "_metadata", Mock(side_effect=AssertionError("Unexpected GitHub request")))
     monkeypatch.setattr(evidence, "_trusted_human", lambda login, uid: login in (REVIEWER.login, OTHER.login))
@@ -55,11 +56,39 @@ def test_current_head_independent_verdict_and_main_required(ready, monkeypatch):
     assert evidence.observe(PR)["verdict"] == "changes_requested"
     reviews.append(_review(OTHER, "DISMISSED", number=3))
     reviews.append(_review(REVIEWER, "COMMENTED", number=4))
-    monkeypatch.setattr(review, "_live_main_sha", lambda: "c" * 40)
+    monkeypatch.setattr(review, "_verified_main_green", Mock(side_effect=review.DistributedReviewError("Main is red")))
     data = evidence.observe(PR)
     assert data["verdict"] == "approved" and not data["main_green"]
     monkeypatch.setattr(pr_workflow, "was_builder", lambda connection, number, login: login == REVIEWER.login)
     assert evidence.observe(PR)["verdict"] is None
+
+
+@pytest.mark.parametrize("main, green", [
+    ({}, True),
+    ({"conclusion": "failure"}, False),
+    ({"status": "in_progress", "conclusion": None}, False),
+    ({"head_sha": NEXT}, False),  # only an older main commit has a green run
+])
+def test_pr_behind_main_needs_green_live_main_not_a_newer_base(ready, monkeypatch, main, green):
+    live_main = "c" * 40
+    assert ready["base"]["sha"] != live_main
+    monkeypatch.setattr(review, "_verified_main_green", REAL_MAIN_GREEN)
+    monkeypatch.setattr(review, "_live_main_sha", lambda: live_main)
+    monkeypatch.setattr(review, "_github_get", lambda *args: {"workflow_runs": [
+        {"id": 20001, "event": "push", "head_branch": "main", "head_sha": live_main, "status": "completed",
+         "conclusion": "success", "run_attempt": 1, **main}]})
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [_review(REVIEWER)])
+    data = evidence.observe(PR, stage="merge")
+    assert data["ci"] == "green" and data["approvals"] and data["verdict"] == "approved"
+    assert data["main_green"] is green and data["main_run_id"] == (20001 if green else None)
+
+
+def test_base_change_during_merge_verification_is_rejected(ready, monkeypatch):
+    changed = deepcopy(ready)
+    changed["base"]["sha"] = "c" * 40
+    monkeypatch.setattr(review, "_fetch_pr", Mock(side_effect=[ready, changed]))
+    with pytest.raises(LifecycleError, match="changed during verification"):
+        evidence.observe(PR, stage="merge")
 
 
 def test_untrusted_human_and_app_self_comment_cannot_authorize(ready, monkeypatch):
@@ -85,6 +114,7 @@ def test_registered_app_must_represent_an_independent_maintainer(ready, monkeypa
 
 
 def test_protected_rename_excludes_prior_builder(ready, monkeypatch):
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", True)
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [
         {"filename": "notes.md", "status": "renamed", "previous_filename": ".github/CODEOWNERS"}])
     monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [_review(REVIEWER)])
@@ -174,16 +204,44 @@ def test_failed_selected_job_requires_completed_live_evidence(monkeypatch, job_s
 
 
 def test_vs_merge_bot_is_separate_review_principal_but_never_human_approval(ready, monkeypatch):
-    entry = {**_review(OTHER), "user": {"id": 999999, "login": "game-arena-vs-merge-bot[bot]", "type": "Bot"}}
+    entry = {**_review(OTHER), "body": "Review by game-arena-vs-merge-bot[bot], driven by other(grok-bot).",
+             "user": {"id": 999999, "login": "game-arena-vs-merge-bot[bot]", "type": "Bot"}}
     monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [entry])
     monkeypatch.setattr(pr_workflow, "was_builder", lambda *args: False)
     observed = evidence.observe(PR)
     assert observed["verdict"] == "approved"
-    # On protected files, the App approval alone does not satisfy human maintainer approval.
+    # The maintainer author is exempt from the additional gate. Independent review still applies.
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md", "status": "modified"}])
     protected_obs = evidence.observe(PR)
     assert protected_obs["verdict"] == "approved"
-    assert protected_obs["approvals"] is False
+    assert protected_obs["approvals"] is True
+
+
+def test_app_approval_needs_a_named_driver_who_did_not_own_fix_or_build_the_head(ready, monkeypatch):
+    binding = review._pr_binding(ready, PR)
+    owner = f"{binding['owner_login']}({binding['owner_actor']})"
+    entry = {**_review(OTHER), "user": {"id": 999999, "login": "game-arena-vs-merge-bot[bot]", "type": "Bot"}}
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [entry])
+    monkeypatch.setattr(pr_workflow, "was_builder", lambda *args: False)
+
+    def verdict(body):
+        entry["body"] = body
+        return evidence.observe(PR)["verdict"]
+
+    independent = f"Review by the App, driven by {binding['owner_login']}(other-agent)."
+    assert verdict(independent) == "approved"
+    for body in (None, "", "Approved.", f"Review by the App, driven by {owner}.", f"DRIVEN BY {owner.upper()}"):
+        assert verdict(body) is None, body
+    fixed_by_driver = {"fixer_login": binding["owner_login"], "fixer_actor": "other-agent"}
+    with monkeypatch.context() as patch:
+        patch.setattr(pr_workflow, "_get", lambda conn, number: fixed_by_driver)
+        with db.get_connection() as conn:
+            assert evidence._independent_reviews(conn, binding, [{**entry, "body": independent}]) == []
+    monkeypatch.setattr(pr_workflow, "was_actor_builder", lambda conn, number, login, actor, *, head_sha: actor == "other-agent")
+    assert verdict(independent) is None
+    # A change request always blocks, whoever drove it.
+    entry["state"] = "CHANGES_REQUESTED"
+    assert verdict(None) == "changes_requested"
 
 
 def test_pr_workflow_independent_allows_vs_merge_bot_only_for_non_fixer_driving_agent(review_db):

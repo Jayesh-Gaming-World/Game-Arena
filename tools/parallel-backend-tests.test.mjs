@@ -21,7 +21,7 @@ test("security keeps one required verdict and each backend shard runs the backen
   assert.doesNotMatch(security, /strategy:/, "required security check is not a matrix");
   const backend = job("security-backend");
   assert.match(backend, /bash tools\/test-backend\.sh \$BACKEND_SCOPE/);
-  assert.match(backend, /max-parallel: 2/);
+  assert.match(backend, /^      max-parallel: 3$/m);
 });
 
 test("backend script runs pytest-xdist with a serial fallback", () => {

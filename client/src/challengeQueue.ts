@@ -1,14 +1,13 @@
-import type { recordBowlingRoll, recordBullseyeDart, recordGalaxyProgress, recordTurboProgress } from "./wallet";
-
 export type ClubGame = "pool_masters" | "spin_clash" | "arrow_legends" | "mini_golf_paradise";
 type ClubReports = Record<`club/${ClubGame}`, { event_id: string; score: number }>;
 
 // Keep these payloads in the queue contract, not in storage-bound game clients.
 type Reports = {
-  bowling: Parameters<typeof recordBowlingRoll>[3];
-  bullseye: Parameters<typeof recordBullseyeDart>[3];
-  galaxy: Parameters<typeof recordGalaxyProgress>[3];
-  turbo: Parameters<typeof recordTurboProgress>[3];
+  shot: { event_id: string; made: boolean; session_finished: boolean };
+  bowling: { event_id: string; pins: number; strikes: number; spares: number; game_finished: boolean; game_score: number };
+  bullseye: { event_id: string; score: number; bullseye: boolean; game_finished: boolean; game_score: number };
+  galaxy: { event_id: string; kills: number; bosses: number; game_finished: boolean; game_score: number };
+  turbo: { event_id: string; distance: number; near_misses: number; game_finished: boolean; game_score: number };
   penalty: { event_id: string; kicks: number; goals: number; crowns: number; game_score: number; game_finished: boolean };
   cricket: { event_id: string; runs: number; sixes: number; fours: number; wickets: number; won: boolean; tied: boolean; overs: 2 | 4 | 6; batted_first: boolean; score: number };
   hyper_puck: { event_id: string; goals?: number; bank_shots?: number; power_smashes?: number; matches_finished?: number; matches_won?: number; game_score: number };
@@ -38,30 +37,60 @@ function refusal(error: unknown): "retry" | "suspended" | "permanent" {
   return status >= 400 && status < 500 ? "permanent" : "retry";
 }
 
+// Before feedback #267, every player's unsent Fast Hoops shots shared this one list.
+const OLD_SHOTS = "mini-basketball-pending-shots";
+
+// Move today's old guest shots to their own guest. Old account shots never recorded which
+// account made them, so they are dropped instead of being credited to the wrong player.
+async function adoptOldShots(storage: Storage, base: string) {
+  const raw = await storage.getItem(OLD_SHOTS);
+  if (raw === null) return;
+  let rows: unknown;
+  try { rows = JSON.parse(raw); } catch { /* Unreadable lists are removed below. */ }
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || row.token || typeof row.guestId !== "string" || !row.guestId || typeof row.event_id !== "string") continue;
+    // newShotEventId starts with the creation time.
+    const created = parseInt(row.event_id.split("-")[0], 36);
+    if (!Number.isFinite(created) || Math.abs(created) > 8.64e15 || day.format(created) !== day.format(Date.now())) continue;
+    const entry: Entry = { game: "shot", created,
+      data: { event_id: row.event_id, made: Boolean(row.made), session_finished: Boolean(row.session_finished) } };
+    await storage.setItem(progressPrefix(base, "guest:" + row.guestId) + row.event_id, JSON.stringify(entry));
+  }
+  await storage.removeItem(OLD_SHOTS);
+}
+
+function progressPrefix(base: string, owner: string) {
+  return "arena-progress:" + JSON.stringify([base, owner]) + ":";
+}
+
 // Store individual events so one tab cannot overwrite another tab's pending progress.
 // Only the running app supplies credentials, never the persisted event.
 export function challengeQueue(
   storage: Storage, base: string, owner: string,
   send: (item: Progress) => Promise<void>, notify: (message: string) => void,
 ) {
-  const prefix = "arena-progress:" + JSON.stringify([base, owner]) + ":";
+  const prefix = progressPrefix(base, owner);
   const pending = new Map<string, Entry>();
   let active = true;
   let busy = false;
   let lastNotice = "";
   const restored = (async () => {
+    await adoptOldShots(storage, base).catch(() => { /* Keep the old list for the next visit. */ });
+    const saved: [string, Entry][] = [];
     for (const key of await storage.getAllKeys()) {
       if (!key.startsWith(prefix)) continue;
       try {
         const entry = JSON.parse((await storage.getItem(key)) ?? "null");
         if (entry?.data?.event_id && prefix + entry.data.event_id === key &&
-            ["bowling", "bullseye", "galaxy", "turbo", "penalty", "cricket", "hyper_puck", "club/pool_masters",
+            ["shot", "bowling", "bullseye", "galaxy", "turbo", "penalty", "cricket", "hyper_puck", "club/pool_masters",
               "club/spin_clash", "club/arrow_legends", "club/mini_golf_paradise"].includes(entry.game) &&
-            Number.isFinite(entry.created)) pending.set(key, entry);
+            Number.isFinite(entry.created)) saved.push([key, entry]);
       } catch {
         // An unreadable entry must not block other games.
       }
     }
+    // Storage does not promise an order, and shot streaks depend on it.
+    for (const [key, entry] of saved.sort(([, a], [, b]) => a.created - b.created)) pending.set(key, entry);
   })().catch(() => { /* Continue in memory when device storage is unavailable. */ });
 
   async function flush() {

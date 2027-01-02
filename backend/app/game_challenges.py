@@ -260,6 +260,8 @@ def init_game_challenges() -> None:
 def _game_state(connection: Any, wallet_id: int, game: str) -> tuple[list[ChallengeOut], list[ChallengeOut]]:
     """Return today's challenges for one game and award each reward once when reached."""
     day, resets_at = _today(connection)
+    # Lock the wallet before the progress row, as saving does. Opposite orders deadlock.
+    connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
     connection.execute(
         """
         INSERT INTO game_challenge_progress (wallet_id, game, day)

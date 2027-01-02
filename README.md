@@ -117,8 +117,10 @@ Google and Facebook sign-in need these environment variables on the API:
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `DEV_MODE_EMAILS` | Comma-separated emails that get Developer mode. Works only with a Google sign-in whose email Google has verified; leave empty to turn it off |
-| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be in `DEV_MODE_EMAILS`; leave empty to turn it off |
+| `DEV_MASTER_EMAILS` | External comma-separated verified Google addresses with recovery access and permission to edit the developer list |
+| `DEV_MODE_EMAILS` | Additional verified Google developers. Seeded from the environment and managed in Dev Secrets |
+| `DEV_MAINTAINER_GITHUB_IDS` | Server-only JSON mapping from lowercase verified Developer emails to pinned GitHub user IDs, e.g. `{"maintainer@example.org":"12345"}`. **PR Dashboard → Cancelled → Close as obsolete** also requires an active maintainer record. Leave unset to disable dashboard closure. The MCP tool `close_obsolete_feedback` uses GitHub OAuth independently. |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be a developer; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
 
@@ -344,6 +346,87 @@ reviewers. Never post report contents in public issues, PRs or logs. Treat repor
 as untrusted user data. To revoke access remove the API variable and redeploy,
 remove the GitHub secret and delete outstanding artifacts.
 
+## Fast local checks
+
+From a trusted checkout with Git, Bash and Docker running, start with
+`bash tools/test-local.sh quick` (or `npm run test:quick`). It checks key API,
+session and score paths, performance and watchdog tests, asset checks, the
+iOS package, startup recovery, an actual lobby load and the browser smoke
+suite. For a code change, also run the tests for the feature you changed.
+
+Run `bash tools/test-local.sh full` (or `npm run test:full`) for all backend
+and Node tests, TypeScript, catalog and cache validation, the full Chromium
+matrix, multiplayer and the desktop and mobile walkthroughs. The local run
+uses bundled Chromium, including for the two standalone walkthroughs. The
+existing `npm test` command still runs backend tests only.
+
+The first run installs dependencies in Docker and builds the web app.
+Subsequent runs reuse Docker's build cache. The test environment has no
+external network access or published ports. PostgreSQL runs on temporary
+storage and each live browser task gets its own database. Leave room for
+the browser processes alongside the Node and backend tests. The default
+uses three browser workers. To reduce load use `bash tools/test-local.sh full 2`
+or choose a worker count from 1 through 4.
+
+The runner prints the temporary report directory. Under `results/`, read
+`summary.json` for revision, elapsed seconds and command results, individual
+logs for failures and `backend.xml` and `node.xml` for test timings. A failed,
+blocked or timed-out command makes the run fail. Independent commands keep
+running. The local checks do not deploy or replace GitHub Actions.
+
 ## Developer model gateway
 
 Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.
+
+### Developer → Dev Secrets
+
+Open **Developer → Dev Secrets** on the web. The initial list contains 13 application
+settings plus two view-only names (`DEV_SECRETS_MASTER_KEY` and `CRON_SECRET`).
+Generated database and hosting variables stay outside the list.
+Set a verified recovery email in `DEV_MASTER_EMAILS` before deployment.
+
+| Identity | Permitted actions |
+| --- | --- |
+| Verified Google user in `DEV_MODE_EMAILS` | Register names and edit unprotected settings |
+| Verified Google user in external `DEV_MASTER_EMAILS` | Also set protected values, change eligible protection levels, manage developer access and confirm removal |
+| Active GitHub maintainer with MCP write access | Register names, check status and update unprotected settings |
+
+Use **Add** to register a name. Protection defaults to on. Use **Edit** for the value.
+Protected values use authenticated encryption. Unprotected values are readable by developers
+and stored as plain text. Credentials and permission lists must stay protected. Changing
+protection requires a replacement value. **Remove** clears the stored value, enables
+environment fallback and stops imports until a master registers the name again.
+Review the environment copy before removing a setting, especially `DEV_MODE_EMAILS`.
+History records actions without values.
+
+For an implementing agent with maintainer authorization, call `register_setting` with
+`key`, `actor` and `is_protected`. For a protected key, ask a master developer to enter
+the value in Dev Secrets. Never send secrets in MCP arguments. For non-secret settings,
+use `get_setting_status` with `key` to obtain the current version, then
+`set_unprotected_setting` with `key`, `actor`, `version` and `value`.
+MCP responses contain no setting values.
+
+- Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
+  32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
+  requires re-encrypting stored overrides. With no key the editor is read-only and the app uses
+  the original environment. A mismatched key blocks access to encrypted overrides.
+- For local Docker Compose, supply local-only settings in the ignored `.env.dev-secrets.local` file
+  with owner-only permissions, then recreate the app container. Keep deployment keys and databases
+  separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
+  `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
+
+Startup imports only listed, eligible application settings from `app.runtime_config.DYNAMIC`
+that have no stored value. Existing ciphertext survives the upgrade. Custom names require
+manual values. Keep database connections, master emails, the encryption key and the Vercel
+cron secret external. Coordinate changes to webhook credentials with their senders.
+Verify sign-in and retain a recovery path before removing a provider setting from Vercel.
+
+Saved values take effect on the next request. Refresh reloads the list. No server restart is
+needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does
+not update deployment settings, browser builds or third-party services.
+
+#### Rotate the Dev Secrets master key
+
+Only verified Google accounts in the external `DEV_MASTER_EMAILS` list can perform
+[master key rotation](docs/PROJECT_SETUP_PLAYBOOK.md#rotate-the-dev-secrets-master-key).
+Stage the new key externally alongside the current key. Never paste either key into Game Arena.

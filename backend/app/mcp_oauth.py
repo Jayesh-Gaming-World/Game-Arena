@@ -11,7 +11,6 @@ import html
 import ipaddress
 import json
 import logging
-import os
 import re
 import secrets
 import socket
@@ -25,6 +24,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from app.db import get_connection
+from app.runtime_config import getenv
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
@@ -68,7 +68,7 @@ class OAuthError(Exception):
 
 
 def _env(name: str) -> str:
-    return os.environ.get(name, "").strip()
+    return getenv(name, "").strip()
 
 
 def _allowlist(name: str) -> set[str]:
@@ -400,7 +400,7 @@ def _register_client(request: Request, name: str, uris: list[str]) -> str:
 @router.post("/oauth/register")
 async def register(request: Request):
     try:
-        _require_configured()
+        await run_in_threadpool(_require_configured)
         body = await _read_body(request)
         try:
             data = json.loads(body)
@@ -605,7 +605,7 @@ def github_callback(request: Request):
 @router.post("/oauth/consent")
 async def consent(request: Request):
     try:
-        _require_configured()
+        await run_in_threadpool(_require_configured)
         form = await _parameters(request)
     except OAuthError as error:
         return _problem(error)
@@ -786,7 +786,7 @@ def _token_grant(form: dict, client_id: str, origin: str) -> dict:
 @router.post("/oauth/token")
 async def token(request: Request):
     try:
-        _require_configured()
+        await run_in_threadpool(_require_configured)
         form = await _parameters(request)
         client_id = form.get("client_id", "")
         scheme, _, value = request.headers.get("authorization", "").partition(" ")
@@ -799,7 +799,8 @@ async def token(request: Request):
             if client_id and client_id != basic:
                 raise OAuthError("invalid_request", "Conflicting client_id.")
             client_id = basic
-        issued = await run_in_threadpool(_token_grant, form, client_id, public_origin(request))
+        origin = await run_in_threadpool(public_origin, request)
+        issued = await run_in_threadpool(_token_grant, form, client_id, origin)
     except OAuthError as error:
         return error.response()
     return JSONResponse(issued, headers=NO_STORE)

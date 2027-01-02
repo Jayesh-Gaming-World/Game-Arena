@@ -13,10 +13,10 @@ and keeps only private reports that this policy still requires.
 
 from __future__ import annotations
 
-import os
 from dataclasses import asdict, dataclass
 
 from app.db import get_connection
+from app.runtime_config import getenv
 
 DEFAULT_CLOSED_REPORT_DAYS = 90
 CLOSED_REPORT_DAYS_ENV = "RETENTION_CLOSED_REPORT_DAYS"
@@ -41,11 +41,11 @@ class RetentionResult:
 
 
 def closed_report_days(override: int | None = None) -> int:
-    """Retention window for closed private reports, from the argument, env, or default."""
+    """Retention window for closed private reports, from the argument, runtime setting, or default."""
     if override is not None:
         value = override
     else:
-        raw = os.environ.get(CLOSED_REPORT_DAYS_ENV, "").strip()
+        raw = getenv(CLOSED_REPORT_DAYS_ENV, "").strip()
         if not raw:
             return DEFAULT_CLOSED_REPORT_DAYS
         try:

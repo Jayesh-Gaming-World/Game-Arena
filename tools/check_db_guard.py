@@ -71,6 +71,25 @@ class WorkerDatabaseTests(unittest.TestCase):
             created = connect.call_args_list
         self.assertEqual([call.args[0] for call in created], [LOCAL] * 3)
 
+    def test_repeat_selection_rechecks_guard_without_reprovisioning(self):
+        fake = types.ModuleType("psycopg")
+        fake.sql = types.ModuleType("psycopg.sql")
+        with patch.dict(sys.modules, {"psycopg": fake}), patch.object(fake, "connect", create=True) as connect, \
+                patch.dict(os.environ, TEST_DATABASE_URL=LOCAL, PYTEST_XDIST_WORKER="gw1"):
+            select = runpy.run_path(str(GUARD), run_name="__main__")["select_test_database"]
+            os.environ.update(DATABASE_URL="production", PGOPTIONS="unsafe")
+            select()
+            self.assertEqual(os.environ["DATABASE_URL"], LOCAL + "_gw1")
+            self.assertNotIn("PGOPTIONS", os.environ)
+            self.assertEqual(connect.call_count, 1)
+            os.environ["TEST_DATABASE_URL"] = LOCAL + "?dbname=production"
+            with self.assertRaises(RuntimeError):
+                select()
+            os.environ.update(TEST_DATABASE_URL=LOCAL, PYTEST_XDIST_WORKER="gw2")
+            select()
+            self.assertEqual(os.environ["DATABASE_URL"], LOCAL + "_gw2")
+            self.assertEqual(connect.call_count, 2)
+
     def test_rejects_unexpected_worker_ids(self):
         for worker in ("", "gw", "GW0", "gw0;drop", "../gw1", "gw1234"):
             with self.subTest(worker=worker), self.assertRaises(RuntimeError):
