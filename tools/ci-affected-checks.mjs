@@ -204,7 +204,7 @@ const RULES = [
   // existing developer page checks.
   [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
   [/^backend\/(app\/(dev_)?agent_(work|management)|app\/(distributed_review|maintainer_(ci|merge))|tests\/test_(dev_)?agent_(work|management)|tests\/test_(distributed_review|maintainer_(ci|merge)))\.py$/, scoped("agent collaboration", ["Agent Communication UI"])],
-  [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
+  [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|pr_workflow|workflow_backfill|workflow_dashboard|workflow_evidence|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
   [/^backend\/.*garage/, game("turbo-rush")],
@@ -535,7 +535,7 @@ function backendTestsForModules(modules, index, dependents, root = repoRoot) {
       const leaf = m.split(".").pop();
       if (name.split(".").pop() === "test_" + leaf || meta.imports.includes(m) ||
           legacyImports.has(leaf) || mentionsModule(text, leaf) || mentionsModule(text, leaf.replace(/_/g, "-")) ||
-          index[m].routes.some(route => text.includes(route))) {
+          index[m].routes.some(route => route === "/" ? meta.has_root_path_literal : text.includes(route))) {
         selected.add(name);
         break;
       }

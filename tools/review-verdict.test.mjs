@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { verdictOfReview, codeReviewVerdict } from "./review_verdict.mjs";
+import { verdictOfReview, codeReviewVerdict, MERGE_APP_LOGIN } from "./review_verdict.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -8,58 +8,20 @@ const APP = { login: "game-arena-grok-bot[bot]", type: "Bot" };
 const APP_LOGIN = "game-arena-grok-bot[bot]";
 const rv = (over = {}) => ({ id: 1, state: "APPROVED", commit_id: HEAD, submitted_at: "2026-12-29T20:00:00Z", user: APP, body: "", ...over });
 
-test("App APPROVED and CHANGES_REQUESTED on the current head are verdicts", () => {
-  assert.equal(verdictOfReview(rv(), HEAD, APP_LOGIN), "approved");
-  assert.equal(verdictOfReview(rv({ state: "CHANGES_REQUESTED" }), HEAD), "changes");
+test("Only an independent App's current decisive review counts", () => {
+  assert.equal(verdictOfReview(rv(), HEAD, "contributor"), "approved");
+  assert.equal(verdictOfReview(rv({ state: "CHANGES_REQUESTED" }), HEAD, "contributor"), "changes");
+  assert.equal(verdictOfReview(rv({ commit_id: OLD }), HEAD, "contributor"), null);
+  assert.equal(verdictOfReview(rv(), HEAD), null);
+  assert.equal(verdictOfReview(rv(), HEAD, APP_LOGIN.toUpperCase()), null);
+  assert.equal(verdictOfReview(rv({ user: { login: "other-app[bot]", type: "Bot" } }), HEAD, "contributor"), null);
 });
 
-test("App verdicts on an older head do not count", () => {
-  assert.equal(verdictOfReview(rv({ commit_id: OLD }), HEAD), null);
-});
-
-test("App COMMENT with a marker for the current head is a verdict", () => {
-  assert.equal(verdictOfReview(rv({ state: "COMMENTED", body: "Looks good.\n<!-- review-approved:" + HEAD + " -->" }), HEAD, APP_LOGIN), "approved");
-  assert.equal(verdictOfReview(rv({ state: "COMMENTED", body: "<!-- review-changes:" + HEAD + " -->" }), HEAD, APP_LOGIN), "changes");
-});
-
-test("App COMMENT marker for an older head, or both markers, is not a verdict", () => {
-  assert.equal(verdictOfReview(rv({ state: "COMMENTED", body: "<!-- review-approved:" + OLD + " -->" }), HEAD), null);
-  assert.equal(verdictOfReview(rv({ state: "COMMENTED", body: "<!-- review-approved:" + HEAD + " --><!-- review-changes:" + HEAD + " -->" }), HEAD), null);
-  assert.equal(verdictOfReview(rv({ state: "COMMENTED", body: "<!-- review-approved:abc -->" }), HEAD), null);
-});
-
-test("verdicts from any account other than the App are ignored", () => {
-  const human = { login: "maintainer-one", type: "User" };
-  assert.equal(verdictOfReview(rv({ user: human }), HEAD), null);
-  assert.equal(verdictOfReview(rv({ user: human, state: "COMMENTED", body: "<!-- review-approved:" + HEAD + " -->" }), HEAD), null);
-  assert.equal(verdictOfReview(rv({ user: { login: "other-app[bot]", type: "Bot" } }), HEAD), null);
-});
-
-test("latest App verdict on the head wins, and a dismissal clears it", () => {
-  assert.equal(codeReviewVerdict([
-    rv({ id: 1, state: "CHANGES_REQUESTED" }),
-    rv({ id: 2, state: "COMMENTED", submitted_at: "2026-12-29T21:00:00Z", body: "<!-- review-approved:" + HEAD + " -->" }),
-  ], HEAD, APP_LOGIN), "approved");
-  assert.equal(codeReviewVerdict([
-    rv({ id: 1 }),
-    rv({ id: 2, state: "DISMISSED", submitted_at: "2026-12-29T21:00:00Z" }),
-  ], HEAD), null);
-  assert.equal(codeReviewVerdict([rv({ user: { login: "maintainer-one", type: "User" } })], HEAD), null);
-});
-
-test("an App COMMENT marker counts only when the App authored the pull request", () => {
-  const marker = rv({ state: "COMMENTED", body: "<!-- review-approved:" + HEAD + " -->" });
-  assert.equal(verdictOfReview(marker, HEAD, "game-arena-grok-bot[bot]"), "approved");
-  assert.equal(verdictOfReview(marker, HEAD, "some-contributor"), null);
-  assert.equal(verdictOfReview(marker, HEAD), null);
-  assert.equal(codeReviewVerdict([marker], HEAD, "some-contributor"), null);
-  // A real App APPROVED review still counts whoever authored the pull request.
-  assert.equal(verdictOfReview(rv(), HEAD, "some-contributor"), "approved");
-});
-
-test("marker head sha comparison is case-insensitive", () => {
-  const upper = "A".repeat(40);
-  assert.equal(verdictOfReview(rv({ state: "COMMENTED", body: "<!-- review-changes:" + upper + " -->" }), HEAD, APP_LOGIN), "changes");
+test("Legacy App self-review markers cannot approve a PR or override a real review", () => {
+  const marker = rv({ id: 2, state: "COMMENTED", body: "<!-- review-approved:" + HEAD + " -->" });
+  assert.equal(codeReviewVerdict([marker], HEAD, APP_LOGIN), null);
+  assert.equal(codeReviewVerdict([rv({ state: "CHANGES_REQUESTED" }), marker], HEAD, "contributor"), "changes");
+  assert.equal(codeReviewVerdict([rv(), rv({ id: 2, state: "DISMISSED" })], HEAD, "contributor"), null);
 });
 
 // Feedback #407: human maintainer review verdicts in shadow_only mode.
@@ -113,4 +75,37 @@ test("shadow verdict accepts either source, and changes from either source win",
   // Without trusted approvers the shadow verdict is the App verdict only.
   assert.equal(shadowReviewVerdict([hv()], HEAD, "author-one"), null);
   assert.equal(codeReviewVerdict([hv()], HEAD), null);
+});
+
+
+test("An App-authored PR needs an independent reviewer and verified matching author", () => {
+  const context = ctx({ authorLogin: APP_LOGIN });
+  assert.equal(shadowReviewVerdict([rv()], HEAD, APP_LOGIN, context), null);
+  assert.equal(shadowReviewVerdict([rv(), hv()], HEAD, APP_LOGIN, context), "approved");
+  assert.equal(shadowReviewVerdict([rv()], HEAD, APP_LOGIN, ctx()), null);
+  assert.equal(shadowReviewVerdict([rv()], HEAD, "author-one", ctx({ delegateLogins: [APP_LOGIN] })), null);
+});
+
+
+test("game-arena-vs-merge-bot[bot] counts as an independent review principal for vsundramurthy PRs when driving agent is not the fixer", () => {
+  const mergeReview = (overrides = {}) => ({
+    id: 50,
+    state: "APPROVED",
+    commit_id: HEAD,
+    submitted_at: "2026-12-31T12:00:00Z",
+    user: { login: MERGE_APP_LOGIN, type: "Bot" },
+    ...overrides,
+  });
+  const vsCtx = (extra = {}) => ({
+    trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
+    authorLogin: "vsundramurthy",
+    ownerLogin: "vsundramurthy",
+    ownerActor: "chatgpt",
+    ...extra,
+  });
+  assert.equal(shadowReviewVerdict([mergeReview()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "grok-bot", fixerActor: "chatgpt" })), "approved");
+  assert.equal(shadowReviewVerdict([mergeReview()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "chatgpt", fixerActor: "chatgpt" })), null);
+  assert.equal(shadowReviewVerdict([mergeReview()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "grok-bot", builderActors: ["grok-bot"] })), null);
+  assert.equal(shadowReviewVerdict([mergeReview({ state: "CHANGES_REQUESTED" }), hv()], HEAD, "vsundramurthy", vsCtx({ drivingActor: "grok-bot" })), "changes");
+  assert.equal(humanMaintainerVerdict([mergeReview()], HEAD, vsCtx()), null);
 });

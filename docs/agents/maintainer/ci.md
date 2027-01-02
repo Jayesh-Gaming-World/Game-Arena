@@ -1,11 +1,9 @@
 # CI Agent (maintainers only)
 
-**[Maintainer-owned releases](../../pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and independent human approval for protected files still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](../../pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 [AGENTS.md](../../../AGENTS.md) on `main` is the primary rulebook for every agent.
 
@@ -27,35 +25,20 @@ file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 `docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
 `.github/**`). Build Agent and contributor agents never edit rule files; they
 propose wording in their PR body for a maintainer agent to apply. Every
-rule-file pull request needs a maintainer's GitHub approval on its current
-head before it merges, even when the pull request is green and reviewed.
+rule-file pull request follows the [protected-file approval policy](../../ci.md).
 
 ## Rule files
 
 The rule files are `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 `docs/agents/**`, `docs/ci.md`, `docs/pr-lifecycle-claims.md`,
-`docs/review-knowledge.md` and `.github/**`. Any change to a rule file
-needs a maintainer's GitHub approval on that pull request's current head before it merges,
-even when the pull request is green and reviewed.
+`docs/review-knowledge.md` and `.github/**`. Only authorized maintainer
+CI and Code Review Agents may edit them. Apply the
+[protected-file approval policy](../../ci.md) to the current head.
+Verified direct maintainer authors are exempt from additional human approval on all paths
+when the author matches the Lifecycle-Owner. App-authored protected changes still
+require independent human approval on the current head. Contributor protections remain.
 
-A pull request that changes a protected repository file passes
-`enforce-rules` only when a human maintainer has an `APPROVED` review on
-that pull request's current head SHA. The approver must be a different
-eligible human GitHub maintainer principal from both the verified author
-and its Lifecycle-Owner; another actor or registered identity of the same
-principal is not independent. An approval on an older head
-does not count, and a later plain comment does not cancel an approval.
-Only a human maintainer's approval satisfies the protected-file gate.
-Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
-maintainer's account or token, and reviews from bot accounts (a reviewer
-whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
-In App-only / shadow mode, the Code Review Agent's verdict is the review
-posted by the GitHub App `game-arena-grok-bot[bot]`. In distributed enforcement
-mode the verdict comes from the fenced MCP review protocol below. Neither
-an App approval nor a distributed approval counts as the human maintainer
-approval that rule-file changes need. Maintainers must not give agents tokens
-
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 that can submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
@@ -71,7 +54,7 @@ re-runs when a review is submitted or dismissed, in the separate workflow
 `.github/workflows/enforce-rules-review.yml` are protected files in
 `PROTECTED_PATHS`.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. See [Maintainer approval label workflow](../../../.github/workflows/maintainer-approval-label.yml).
+**Contributor approval label.** The main workflow runs the `contributor-approval-label` job alongside `check-pr-conflicts` after required main checks pass. It reconciles `approval:contributor` on open contributor PRs that change sensitive authority or automation files and lack a valid independent approval. PR CI enforces protected-file approval independently of this label. The label may lag until the next successful main push.
 
 **PR authoring.** An authorized CI Agent or Code Review Agent may open a
 protected-file draft under its own authenticated GitHub maintainer login
@@ -79,12 +62,12 @@ after verifying its GitHub maintainer permission, live Feedback MCP
 maintainer authorization, enabled role and registered owner identity. A
 registered App remains optional for its own registered Lifecycle-Owner.
 Build Agents and contributor agents cannot author protected-file PRs.
-Another eligible human maintainer principal independent of both the
-verified author and Lifecycle-Owner must approve the exact head. In
+Where the protected-file policy requires approval, an eligible human
+maintainer independent of the verified author and Lifecycle-Owner must
+approve the exact head. In
 App-only / shadow mode the authoritative code review remains the registered
 App verdict; in enforced mode it remains the independent exact-head MCP
-verdict. Only CI may merge, never its own PR or one owned by its own
-principal, and only under the current policy, required checks, applicable
+verdict. Only maintainers may merge, including their own PR, and only under the current policy, required checks, applicable
 reservation and GitHub branch protections.
 
 ## Naming
@@ -129,8 +112,9 @@ choose their own actor names freely.
 - **Ownership:** The owner of a PR is the verified GitHub identity that
   matches its `Lifecycle-Owner` line: the PR's GitHub author and the
   account linked to its head commit. Owners keep their own PRs ready. Every
-  contributor agent is a Build Agent, and a Build Agent works only on draft
-  PRs.
+  contributor agent is a Build Agent. A Build Agent can claim a Ready
+  PR in **Change Requested** and convert it to Draft under the repair claim.
+  Reconcile any conversion already performed before issuing another.
 - **PR header:** The first three lines of every PR body are
   `` Feedback: `#<id>` `` (the id in backticks, with no link),
   `Lifecycle-Owner: <github-login> (<actor>)` and `Rules: <sha>`, in that
@@ -142,7 +126,7 @@ choose their own actor names freely.
 - **Conflicts:** CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again.
 - **Going green:** In `shadow_only`, CI, and only CI, posts the
   `ci-review-request:<sha>` comment when a ready PR's current head goes all
-  green. This comment is what wakes Code review for its App review. Build
+  green. The queue can also wake Code review directly. Build
   never posts it. In `distributed_enforced`, Review discovers candidates
   via MCP; do not request an additional App verdict.
 - **Verdicts:** Follow the active review policy below. After an authorized
@@ -169,7 +153,10 @@ action and report why. Do not create new schedules.
 
 - **`shadow_only` (default):** CI requests the App review; the Code Review
   Agent uses the existing `pr_review` lifecycle claim. CI checks the
-  current-head registered App verdict.
+  current-head independent verdict. When `merge_requested` is due, claim
+  `pr_merge` and reserve the `merge` action. Recheck gates and use the
+  approved head SHA for the merge, then verify and finish the action before
+  completing the claim.
   In `shadow_only` mode, an eligible independent human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head is also an accepted code review verdict alongside the registered App verdict; if either source requests changes on that head, changes win (feedback #407). `distributed_enforced` behavior is unchanged.
   Experimental MCP verdicts are independent observations only; they neither
   satisfy Review approval nor trigger merges or send-backs.
@@ -193,8 +180,11 @@ action and report why. Do not create new schedules.
   without an ambiguous or duplicate mutation, stop and report the blocker.
 - **Merge reservation:** Only the CI Agent may call
   `reserve_distributed_merge`, with its own actor, environment, invocation
-  and exact head. Check the current PR author, Lifecycle-Owner and repair
-  provenance so the CI worker does not merge its own work. Verify the PR
+  and exact head. Renew every two minutes with `renew_distributed_merge`
+  using the same proof and generation. Check the current PR author,
+  Lifecycle-Owner and repair
+  provenance so the reviewer is independent. A maintainer may
+  merge its own work after that review. Verify the PR
   is open, ready, mergeable, approved contributor and feedback ownership,
   exact-head CI, current `main` health, and all branch-protection and
   protected-file gates. A protected file requires a trusted human
@@ -210,7 +200,9 @@ action and report why. Do not create new schedules.
   `reconcile_distributed_merge` with the original invocation and generation
   to record live GitHub state. Verify the returned result and actual merge
   commit into upstream `main` before setting feedback fixed. Do not retry a
-  potentially applied write or take over a reservation on uncertain evidence.
+  potentially applied write. After expiry and the three-minute cooldown,
+  reconcile with a fresh invocation and the expired generation. Report
+  uncertain outcomes and preserve the reservation until resolved.
 - **Activation and rollback:** An authorized developer explicitly activates
   enforcement in Agent Management only after independent verification and
   human approval. An authorized rollback is effective immediately. Existing
@@ -247,6 +239,13 @@ hands the PR to CI.
 
 The CI Agent never writes or reviews code, reruns jobs, cancels main runs, or
 uses priority labels. It never merges without Review's approval.
+
+## Merge identity: `game-arena-vs-merge-bot`
+
+- **Identity:** GitHub App `game-arena-vs-merge-bot` (bot login `game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only).
+- **Eligible agents:** Any eligible maintainer CI/merge agent (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `vsundramurthy(claude)`, `jayeshVenkat(grok-bot)`) may use this App to merge PRs (including `vsundramurthy`-authored PRs), including PRs they own, fixed or built. The **review** must still come from an agent or human who did none of those for that head, and `main` must be green.
+- **How to merge without holding the private key:** After reserving the merge in Feedback MCP (`claim_pr_job` `pr_merge` or `reserve_distributed_merge`), trigger `.github/workflows/app-merge.yml` via `workflow_dispatch` (`pr_number`, `head_sha`, `driving_actor`, `fixer_actor`, and `fixes_main` if fixing red `main`) or via the Feedback MCP merge flow. The workflow mints a short-lived token with `actions/create-github-app-token` from repo secrets `GAME_ARENA_MERGE_APP_ID` and `GAME_ARENA_MERGE_APP_PRIVATE_KEY`, re-verifies exact-head green CI, approved independent review on `head_sha`, human maintainer approval when protected files are touched, no hold labels, and green `main` (unless `fixes_main=true`) via `tools/app-merge-gate.mjs`, then merges with `sha=head_sha`.
+- **Admin prerequisites:** Repo secrets `GAME_ARENA_MERGE_APP_ID=6481788` and `GAME_ARENA_MERGE_APP_PRIVATE_KEY` configured, and `game-arena-vs-merge-bot` added to ruleset `30830417` bypass list.
 
 ## Related
 

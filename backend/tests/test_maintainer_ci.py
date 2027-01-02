@@ -12,14 +12,13 @@ RULES = "enforce-rules-review"
 FULL = ("plan", "ci-admission", "enforce-rules", "security-prepare", "security-node",
         "security", "game-performance", "watchdog")
 SHARDS = ("security-backend (1)", "security-backend (2)")
-WATCHER = "gate-fail-fast (enforce-rules)"
 
 
 class MaintainerCiTests(TestCase):
     def setUp(self):
         self.runs = {LOBBY: [], LABELS: [], RULES: []}
         self.jobs = {}
-        self.add_run(10, LOBBY, FULL + SHARDS + ("notify-green",), ("production-alias", WATCHER))
+        self.add_run(10, LOBBY, FULL + SHARDS + ("notify-green",), ("production-alias",))
         self.add_run(11, LABELS, (LABELS,))
         get = patch.object(review, "_github_get", side_effect=self.get)
         self.requests = get.start()
@@ -61,6 +60,37 @@ class MaintainerCiTests(TestCase):
         shard.update(name="security-backend", conclusion="skipped")
         self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
 
+    def test_unexpanded_backend_matrix_name_counts_only_when_skipped(self):
+        # GitHub shows this literal name when the whole matrix job is skipped.
+        literal = "security-backend (${{ matrix.shard }})"
+        rules_only = tuple(name for name in FULL if name != "enforce-rules") + (literal,)
+        self.add_run(12, LOBBY, ("enforce-rules",), rules_only)
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        # A full run whose change needs no backend tests.
+        self.add_run(13, LOBBY, FULL, (literal, "production-alias"))
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 13)
+        job = next(j for j in self.jobs[13] if j["name"] == literal)
+        for changed in (dict(conclusion="success"), dict(conclusion="failure"), dict(conclusion="cancelled"),
+                        dict(name=SHARDS[0]), dict(name="security-backend (${{ matrix.other }})")):
+            with self.subTest(changed=changed), patch.dict(job, changed):
+                self.blocked()
+        # It cannot sit beside real shards.
+        self.jobs[13].append(dict(job, name=SHARDS[0], conclusion="success"))
+        self.blocked()
+
+    def test_post_merge_jobs_are_skipped_on_pull_requests(self):
+        post_merge_jobs = ("post-merge-owner-labels", "post-merge-test-catalog",
+                           "post-merge-test-catalog / regenerate-test-catalog")
+        self.add_run(12, LOBBY, FULL + SHARDS, post_merge_jobs)
+        self.add_run(13, LOBBY, ("enforce-rules",),
+                     tuple(name for name in FULL if name != "enforce-rules") + post_merge_jobs)
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 12)
+        for number in (12, 13):
+            job = self.jobs[number][-1]
+            for conclusion in ("success", "failure"):
+                with self.subTest(run=number, conclusion=conclusion), patch.dict(job, conclusion=conclusion):
+                    self.blocked()
+
     def test_missing_and_skipped_children_block_even_with_green_aggregate(self):
         jobs = self.jobs[10]
         for name in FULL + (SHARDS[0],):
@@ -73,9 +103,15 @@ class MaintainerCiTests(TestCase):
                 self.blocked()
         self.jobs[10] = jobs + [dict(jobs[0], name="future-suite", conclusion="skipped")]
         self.blocked()
-        self.jobs[10] = jobs + [dict(jobs[0], name="security-backend (3)")]
+        third = dict(jobs[0], name="security-backend (3)")
+        self.jobs[10] = jobs + [third]
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        for conclusion in ("skipped", "failure", "cancelled"):
+            with patch.dict(third, conclusion=conclusion):
+                self.blocked()
+        self.jobs[10] = [j for j in jobs if j["name"] != SHARDS[1]] + [third]
         self.blocked()
-        self.jobs[10] = [dict(j, conclusion="success") if j["name"] == WATCHER else j for j in jobs]
+        self.jobs[10] = jobs + [third, dict(jobs[0], name="security-backend (4)")]
         self.blocked()
 
     def test_job_evidence_is_bound_and_unique(self):
@@ -153,8 +189,8 @@ class MaintainerCiTests(TestCase):
             with self.subTest(changed=changed), patch.dict(approval, changed):
                 self.blocked(protected=True)
         for job in self.jobs[10]:
-            if job["name"] in (WATCHER, "security", SHARDS[0]):
-                result = "success" if job["name"] == WATCHER else "failure"
+            if job["name"] in ("security", SHARDS[0]):
+                result = "failure"
                 with self.subTest(job=job["name"]), patch.dict(job, conclusion=result):
                     self.blocked(protected=True)
 

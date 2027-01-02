@@ -45,7 +45,7 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
+  const expectedFiles = ["app-merge.yml", "app-review.yml", "browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
   // The conflict-draft workflow is proposed separately; include it once installed.
   if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
   assert.deepEqual(files.sort(), expectedFiles.sort());
@@ -109,6 +109,15 @@ test("no workflow cancels superseded runs on main", () => {
       assert.equal((doc.on ?? doc[true]).pull_request, undefined);
       continue;
     }
+    if (name === "app-merge.yml" || name === "app-review.yml") {
+      // Feedback #440 and #482: the gated App workflows run only on workflow_dispatch,
+      // one run per pull request, and never cancels a run.
+      const doc = loadYaml(text);
+      assert.equal(doc.concurrency.group, name.replace(".yml", "-") + "$" + "{{ inputs.pr_number }}");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      assert.deepEqual(Object.keys(doc.on ?? doc[true]), ["workflow_dispatch"]);
+      continue;
+    }
     if (name === "browser-tests.yml") {
       // Feedback #371: the browser workflow has its own group and never
       // cancels a run, so it cannot cancel a main run.
@@ -125,28 +134,21 @@ test("no workflow cancels superseded runs on main", () => {
       continue;
     }
     if (name === "pr-owner-labels.yml") {
-      // The PR owner labeler has its own group, shared with no other
-      // workflow, and never cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
-      assert.equal(doc.concurrency.group, "pr-owner-labels");
-      assert.equal(doc.concurrency["cancel-in-progress"], false);
-      continue;
-    }
-    if (name === "maintainer-approval-label.yml") {
-      // Its own groups, and it never cancels a run.
-      const doc = loadYaml(text);
-      const groups = [...doc.concurrency.group.matchAll(/'([^']*)'/g)].map(m => m[1]).filter(s => s.includes('{0}'));
-      assert.equal(groups.length, 2);
-      for (const group of groups) assert.match(group, /^maintainer-approval-label-/);
-      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      const ownerLabels = doc.jobs["pr-owner-labels"];
+      const mainOwnerLabels = loadYaml(workflow).jobs["post-merge-owner-labels"];
+      assert.equal(ownerLabels.concurrency.group, "pr-owner-labels");
+      assert.equal(ownerLabels.concurrency["cancel-in-progress"], false);
+      assert.deepEqual(mainOwnerLabels.concurrency, ownerLabels.concurrency);
       continue;
     }
     if (name === "test-catalog-post-merge.yml") {
       // Feedback #379: the post-merge catalog job runs one at a time in its own
       // group and never cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
-      assert.equal(doc.concurrency.group, "test-catalog-main");
-      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      const catalog = doc.jobs["regenerate-test-catalog"];
+      assert.equal(catalog.concurrency.group, "test-catalog-main");
+      assert.equal(catalog.concurrency["cancel-in-progress"], false);
       continue;
     }
     const top = text.split(/\njobs:/)[0];
@@ -235,19 +237,8 @@ test("browser jobs consume a successful same-revision artifact without rebuildin
   assert.doesNotMatch(lobby, /npm ci|build-web|build:models|npm run build/);
 });
 
-test("each mandatory check has a fail-fast watcher that cancels only this run", () => {
-  for (const gate of MANDATORY) {
-    const watcher = job("gate-fail-fast-" + gate);
-    assert.match(watcher, new RegExp("^    needs: " + gate + "$", "m"), gate);
-    if (gate === "enforce-rules") {
-      // A missing human maintainer approval fails enforce-rules without cancelling the other checks.
-      assert.match(watcher, /^    if: failure\(\) && needs\.enforce-rules\.outputs\.approval_pending != 'true'$/m, gate);
-    } else {
-      assert.match(watcher, /^    if: failure\(\)$/m, gate);
-    }
-    assert.match(watcher, /actions: write/);
-    assert.match(watcher, /actions\/runs\/\$\{GITHUB_RUN_ID\}\/cancel/);
-    assert.doesNotMatch(watcher, /actions\/runs\?(?!\/\$\{GITHUB_RUN_ID\})/, "must not target other runs");
-  }
+test("mandatory failures remain visible without cancellation jobs", () => {
+  for (const gate of MANDATORY) assert.doesNotMatch(workflow, new RegExp("\\n  gate-fail-fast-" + gate + ":"));
+  assert.doesNotMatch(workflow, /cancel-pr-run-on-mandatory-failure/);
   assert.match(browserJob("lobby"), /Wait for the shared browser build/);
 });

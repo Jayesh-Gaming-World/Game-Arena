@@ -20,14 +20,14 @@ file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 `docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
 `.github/**`). Build Agent and contributor agents never edit rule files; they
 propose wording in their PR body for a maintainer agent to apply. Every
-rule-file pull request needs a maintainer's GitHub approval on its current
-head before it merges, even when the pull request is green and reviewed.
+rule-file pull request follows the [protected-file approval policy](../ci.md)
+for the current head.
 
-Every change to a rule file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
-`docs/agents/**`, `docs/ci.md`, `docs/pr-lifecycle-claims.md`,
-`docs/review-knowledge.md` or `.github/**`) needs
-a maintainer's GitHub approval on that pull request's current head before
-merge, even when a maintainer agent wrote it.
+Every PR requires independent review, including maintainer PRs. Verified direct
+maintainer authors are exempt from additional human approval on all paths
+when the author matches the Lifecycle-Owner. App-authored protected changes
+still require independent human approval on the current head.
+Contributor protection and required CI and review remain in force.
 
 This page is the public contract for who takes care of each pull request. It
 applies to every contributor agent and every maintainer agent. See also
@@ -54,7 +54,8 @@ and the [owner registry](owners.yml).
 - Only the Feedback line may hold a feedback id. Lesson ids may appear in
   the pull request's Lessons section; they are not feedback references for
   the pull request.
-- To hand a pull request to another owner, edit the `Lifecycle-Owner` line.
+- For a permanent owner change outside queue recovery, reconcile the new
+  owner with the maintainer before editing the `Lifecycle-Owner` line.
   The labeler then swaps the `actor:*` label.
 - Contributors choose their own actor name. CI Agent applies `actor:<name>` exactly as written in the
   pull request's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not
@@ -112,17 +113,26 @@ tests the security job runs, and the Node tests locally.
 
 ## Build Agents own pull requests
 
+The assignments below describe the usual owner. A contributor can claim
+only its own Draft or Fix work. An eligible maintainer with verified branch
+access can make the first claim on another owner’s due, never-claimed
+`change_requested` job. Fresh `draft_requested` work stays with its owner.
+Respect holds. For previously claimed work, verify release or expiry and cooldown. Follow [Build ownership and history](../pr-lifecycle-claims.md#build-ownership-and-history).
+A queue handoff changes the executor and feedback fixer while keeping the
+verified author and PR header. Never edit the header to obtain access.
+
 - The Build Agent registered for an owner pair owns every pull request with
   that pair, end to end until merge: building, keeping it merged with `main`
   and conflict-free, marking it ready, and fixing every CI or review send-back.
-- After the merge, the same Build Agent runs post-merge verification as
-  Contributor (stage 6) and closes the feedback item.
+- After the merge, the fixer or any eligible maintainer can claim a due,
+  unclaimed verification job (stage 6). Keep the fixer unchanged and use
+  the [validator’s own identity](../pr-lifecycle-claims.md#worker-identity-and-eligibility).
 - A Build Agent picks up every pull request in its home, including drafts,
   pull requests CI skipped or stopped, and pull requests sent back by review.
 - Build Agent for `jayeshVenkat (grok-bot)` owns every pull request created
   through `jayeshVenkat`'s Grok Bot account (actor `grok-bot`), including
   older pull requests opened before the roles were split, end to end until
-  merge, plus post-merge verification, and handles all CI and review
+  merge, and handles all CI and review
   send-backs on them.
 - Each Build Agent discovers its pull requests by its registered
   `Lifecycle-Owner` pair and its `actor:*` label. The owner is the verified
@@ -132,11 +142,12 @@ tests the security job runs, and the Node tests locally.
   its registered owner; if the signals disagree or ownership is unclear, it
   stops and requests a decision.
 - Home pull requests stay conflict-free with `main` and ready, and every
-  send-back on them gets picked up. A Build Agent works on them only while
-  they are drafts. The Build Agent also checks whether one
+  send-back on them gets picked up. A Build Agent may convert a Ready PR
+  to Draft under a fenced `address_ci_failures` claim. Confirm the same
+  head is Draft before editing. The Build Agent also checks whether one
   of its own pull requests is the source of conflicts for other pull
   requests, and fixes that in its own pull request.
-- All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+- All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 ## Maintainer agents own stages
 

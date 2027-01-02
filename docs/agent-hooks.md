@@ -57,9 +57,10 @@ match is uncertain, check each PR’s **Checks** tab directly.
   Follow the [fork CI guide](ci.md#checks-for-pull-requests-from-forks)
   to verify the change and post linked results for `enforce-rules`,
   `security`, `game-performance` and `watchdog`. Mark a finished,
-  locally tested PR ready for the first time with no claim and no CI wait.
-  If CI converts it back to draft, acquire `address_ci_failures` with
-  `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes and
+  locally tested PR ready under `draft_build` without waiting for CI.
+  On **Change Requested**, acquire `address_ci_failures` for the open PR with
+  `claim_pr_job` (`job_type: "address_ci_failures"`). Follow the
+  [repair protocol](pr-lifecycle-claims.md#change-requested) before editing and
   mark it ready again under that `address_ci_failures` claim. All four checks
   and every selected path-scoped check must pass on the same head before
   Code review claims `pr_review` and CI merges. Recheck the head immediately before
@@ -102,7 +103,7 @@ Use one real assigned feedback item and its draft PR, not fake production
 player feedback or scores. For the pilot the owner must:
 
 - Record feedback ID, stable owner ID, branch, PR and exact head SHA.
-- Mark that head ready after local testing, with no claim and no CI wait,
+- Mark that head ready after local testing, under `draft_build` without waiting for CI,
   and continue tracking the required checks.
   A stale head, failed check or unmerged closure cannot advance to fixed.
 - Observe the maintainer merge via GitHub and reconcile feedback status.
@@ -114,15 +115,47 @@ player feedback or scores. For the pilot the owner must:
   interactions, with any test writes isolated.
 - Close only after successful verification, read back closed and record
   evidence. Repeat reconciliation to confirm no duplicate writes.
-- On pending/failed verification leave fixed with a blocker and retry.
+- Leave feedback fixed on pending or failed verification. Use `retry` for
+  temporary delays or `validation_failed` for a confirmed defect.
   A different assistant sharing the GitHub account must not write without
   explicit handoff or the applicable lifecycle claim acquired with
-  `claim_pr_job`: `address_ci_failures` for stage 4 (Fix) or
+  `claim_pr_job` using `draft_build` for initial work, `address_ci_failures` for fixes or
   `post_merge_verification` after merge.
 
 A document review or simulated walkthrough is not proof of a successful
 live event-to-closure pilot. Report the verified step and remaining gap
 until the real PR merges and feedback closes.
+
+## Workflow queue reconciliation
+
+On each relevant event, refresh the affected PR with `sync_pr_workflow`.
+The daily Vercel cron (05:17 UTC) calls `/api/internal/reconcile-pr-workflow`
+using the existing `CRON_SECRET`. It reconciles up to eight PRs per run,
+including missed deliveries from the cached inventory. It never performs
+GitHub writes. Configure a read-only `GITHUB_TOKEN` for upstream metadata,
+Actions, reviews and branch permission checks. Missing evidence cannot
+authorize an action. Configure the following instruction for each
+assigned stage. Use the actual MCP actor and a stage such as `review`.
+
+```text
+Call list_pr_workflow(actor="<actor>", stage="<stage>", limit=50).
+For each due PR call sync_pr_workflow(actor="<actor>", pr_number=<number>).
+Recheck live prerequisites and use the policy-specific claim only if this
+stage is still due. Stop on a denied claim. Follow docs/pr-lifecycle-claims.md.
+```
+
+Signed GitHub events queue affected PRs for a live check. An event can
+end a prerequisite wait early. Each `list_pr_workflow` request checks up to
+three queued events or overdue retries before returning work. Contributors
+can refresh only their own tracked PRs. Maintainers can also discover new PRs.
+If delivery fails, a pending prerequisite becomes eligible for another
+check after three minutes. An agent must request work to run that check.
+
+Schedule renewal independently of discovery. A worker holding a lease
+must renew every two minutes. The daily fallback never renews a
+five-minute lease. Observe the three-minute expiry cooldown
+even when an event wakes the worker. The hook never grants a claim or
+authorizes a GitHub mutation.
 
 ## Developer Git Workflow live monitor
 
@@ -135,15 +168,16 @@ For faster GitHub transitions, the maintainer may configure an additional
 repository webhook on the fixed upstream Game Arena repository:
 
 - Payload URL: the production API origin plus `/api/github/workflow-webhook`.
-- Content type: `application/json`; subscribe to **Pull requests** only.
+- Use `application/json` and subscribe to **Pull requests**, **Workflow runs**,
+  **Pull request reviews** and **Pushes**. Only pushes to `main` apply.
 - Set a strong, fresh shared secret both in the webhook configuration and the
   API environment variable `GIT_WORKFLOW_WEBHOOK_SECRET`. Never commit or
   share the value. Without it the endpoint is disabled.
 
-This is a cache invalidation only. A valid bounded, HMAC-SHA256-signed delivery
-for upstream `main` increments a durable cache hint in PostgreSQL. No PR state,
-feedback, claims, worker ownership, or action is updated from webhook payloads.
-Duplicate or older event timestamps are coalesced; the full inventory
+Signed upstream events provide durable hints for workflow reconciliation.
+Check live GitHub before changing any claim, feedback or PR state.
+For monitor cache invalidation, PR events also update a timestamp in
+PostgreSQL. Duplicate and older timestamps are coalesced. The full inventory
 reconciliation also covers missed deliveries and same-timestamp changes. On the
 next monitor request, the backend can refresh authoritative public GitHub PR
 data, subject to a 15-second coalescing interval. The optional shared cache

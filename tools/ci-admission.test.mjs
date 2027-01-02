@@ -31,7 +31,9 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
   body = body.replaceAll("needs.*.result", "Object.values(needs).map((n) => n.result)");
   body = body.replace(/\bneeds\.([A-Za-z0-9_-]+)/g, (_, name) => "needs[" + JSON.stringify(name) + "]");
   const format = (pattern, ...args) => pattern.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
-  const contains = (values, item) => Array.isArray(values) && values.includes(item);
+  const startsWith = (value, prefix) => String(value ?? "").toLowerCase().startsWith(prefix.toLowerCase());
+  const contains = (values, item) => typeof values === "string"
+    ? values.toLowerCase().includes(item.toLowerCase()) : Array.isArray(values) && values.includes(item);
   const success = { success: true, result: "success", outputs: { has_suites: "true", browser: "true", backend_required: "true" } };
   // Feedback #371: browser jobs moved to browser-tests.yml, and security also
   // runs on manual Lobby startup runs.
@@ -47,7 +49,7 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
       };
     }
   }
-  return new Function("github", "format", "contains", "needs", "cancelled", "failure", "return (" + body + ");")(github, format, contains, needs, () => false, () => false);
+  return new Function("github", "format", "startsWith", "contains", "needs", "cancelled", "failure", "return (" + body + ");")(github, format, startsWith, contains, needs, () => false, () => false);
 }
 
 const prEvent = (number, action, labels = [], draft = false) => ({
@@ -61,7 +63,7 @@ const prEvent = (number, action, labels = [], draft = false) => ({
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
+  const expectedFiles = ["app-merge.yml", "app-review.yml", "browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
   // The conflict-draft workflow is proposed separately; include it once installed.
   if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
   assert.deepEqual(files, expectedFiles.sort());
@@ -71,7 +73,10 @@ test("only Lobby startup runs on pull requests; multiplayer and preview are call
   for (const name of ["lobby", "browser", "multiplayer", "preview", "manual-browser-build"]) {
     assert.equal(lobby.jobs[name], undefined, name + " no longer runs in Lobby startup");
   }
-  assert.doesNotMatch(lobbyText, /uses: \.\/\.github\/workflows\//);
+  assert.deepEqual(
+    Object.values(lobby.jobs).map((job) => job.uses).filter(Boolean),
+    ["./.github/workflows/test-catalog-post-merge.yml"],
+  );
   assert.equal(browsers.jobs.multiplayer.uses, "./.github/workflows/multiplayer-browser.yml");
   assert.equal(browsers.jobs.preview.uses, "./.github/workflows/isolated-preview.yml");
   assert.ok(!existsSync(new URL(".github/workflows/priority-lane.yml", root)));
@@ -127,12 +132,49 @@ test("ready and non-admission label events neither start jobs nor cancel running
     assert.deepEqual(selected(prEvent(321, "edited", labels, true)), [], "edited on a draft");
   }
   const main = { event_name: "push", ref: "refs/heads/main", run_id: 600, repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
-  assert.deepEqual(selected(main), ["plan", "ci-admission", "security-prepare", "security-backend", "security-node", "security", "game-performance", "watchdog", "production-alias"]);
+  assert.deepEqual(selected(main).sort(), ["plan", "ci-admission", "security-prepare", "security-backend", "security-node", "security", "game-performance", "watchdog", "production-alias", "check-pr-conflicts", "contributor-approval-label", "post-merge-owner-labels", "post-merge-test-catalog"].sort());
   const manual = { ...main, event_name: "workflow_dispatch" };
   assert.deepEqual(selected(manual), ["plan", "ci-admission", "security-prepare", "security-backend", "security-node", "security", "game-performance", "watchdog"]);
   for (const e of [main, manual]) {
     assert.equal(evaluate(lobby.concurrency.group, e), "lobby-run-600");
     assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], e), false);
+  }
+});
+
+test("main merges display one GameArena Workflow run with independent post-merge jobs", () => {
+  const main = { event_name: "push", ref: "refs/heads/main", repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
+  const labeler = lobby.jobs["post-merge-owner-labels"];
+  const catalog = lobby.jobs["post-merge-test-catalog"];
+  assert.equal(lobby.name, "Lobby startup");
+  const title = (message, overrides = {}) => evaluate(lobby["run-name"], {
+    ...main, run_number: 601, event: { head_commit: { message } }, ...overrides,
+  });
+  assert.equal(title("(PR #488) (Feedback #480)"), "GameArena Workflow (PR #488) (Feedback #480)");
+  assert.equal(title("PR #470 · Feedback #279"), "GameArena Workflow · PR #470 · Feedback #279");
+  assert.equal(title("Fix input (#279) (#470)"), "GameArena Workflow · Fix input (#279) (#470)");
+  assert.equal(title("PR #470"), "GameArena Workflow · PR #470");
+  assert.equal(title("Maintenance"), "GameArena Workflow · Push 601");
+  assert.equal(title("", { event: {} }), "GameArena Workflow · Push 601");
+  assert.equal(title("PR #470", { ref: "refs/heads/backend-test-isolation" }), "");
+  assert.equal(title("PR #470", { event_name: "workflow_dispatch" }), "");
+  assert.equal(evaluate(lobby["run-name"], prEvent(321, "synchronize")), "");
+  assert.equal(labeler.needs, undefined);
+  assert.deepEqual(catalog.needs, ["plan", "ci-admission", "security", "game-performance", "watchdog", "production-alias"]);
+  assert.equal(evaluate(catalog.if, main, [], { result: "failure" }), false);
+  for (const name of catalog.needs) {
+    if (name !== "ci-admission") assert.equal(evaluate(catalog.if, main, [name]), false);
+  }
+  assert.equal(evaluate(catalog.if, { ...main, repository: "other/fork" }), false);
+  for (const job of [labeler, catalog]) {
+    assert.equal(evaluate(job.if, main), true);
+    for (const event of [
+      prEvent(321, "synchronize"),
+      { ...main, event_name: "workflow_dispatch" },
+      { ...main, ref: "refs/heads/backend-test-isolation" },
+    ]) {
+      assert.equal(evaluate(job.if, event), false);
+      assert.notEqual(evaluate(lobby["run-name"], event), "GameArena Workflow");
+    }
   }
 });
 
@@ -170,9 +212,9 @@ test("admission gate retries API errors and fails loudly without admitting when 
 
 test("security shards wait for cheap gates for the runner budget; browser suites stay outside admission", () => {
   const dependents = Object.entries(lobby.jobs).filter(([name, job]) => name !== "notify-green" && [job.needs ?? []].flat().includes("ci-admission"));
-  assert.deepEqual(dependents.map(([name]) => name), ["security-backend", "security-node", "production-alias"]);
+  assert.deepEqual(dependents.map(([name]) => name), ["security-backend", "security-node", "production-alias", "check-pr-conflicts", "contributor-approval-label", "post-merge-test-catalog"]);
   for (const [name, job] of Object.entries(lobby.jobs)) {
-    if (name === "production-alias") {
+    if (["production-alias", "check-pr-conflicts", "contributor-approval-label", "post-merge-test-catalog"].includes(name)) {
       assert.match(String(job.if), /github\.event_name == 'push'/);
       continue;
     }
@@ -224,10 +266,16 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
   assert.ok(checks.some((entry) => entry.check === "Agent Skillset UI"));
 
   // The initial phase starts plan and the four mandatory checks together.
-  const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);
+  const readyPr = prEvent(321, "synchronize");
+  const initialRoots = Object.entries(lobby.jobs)
+    .filter(([, job]) => !job.needs && evaluate(job.if, readyPr))
+    .map(([name]) => name);
   assert.deepEqual(initialRoots, ["plan", "enforce-rules", "security-prepare", "game-performance", "watchdog"]);
   for (const name of ["security-backend", "security-node"]) assert.deepEqual(lobby.jobs[name].needs, ["security-prepare", "ci-admission", "game-performance", "watchdog"]);
-  assert.equal(lobby.jobs["security-backend"].strategy["max-parallel"], 2);
+  const backendParallel = lobby.jobs["security-backend"].strategy["max-parallel"];
+  assert.equal(backendParallel, 3);
+  // One Node job and at most one remaining rules or production alias job.
+  assert.ok(backendParallel + 2 <= 5);
   assert.deepEqual(lobby.jobs.security.needs, ["security-prepare", "security-backend", "security-node"]);
   const gate = lobby.jobs["ci-admission"];
   assert.equal(gate.needs, "plan");
@@ -239,8 +287,8 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
   }
 
   // Every Lobby startup job is one of the kept checks (feedback #371).
-  const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
-  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "security-backend", "security-node", "security", "ci-admission", "production-alias", ...watchers, "notify-green"].sort());
+  const watchers = [];
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "security-backend", "security-node", "security", "ci-admission", "production-alias", ...watchers, "notify-green", "check-pr-conflicts", "contributor-approval-label", "post-merge-owner-labels", "post-merge-test-catalog"].sort());
   assert.ok(initialRoots.length <= 5);
   assert.deepEqual(Object.keys(browsers.jobs), ["resolve-ref", "plan", "browser-build", "lobby", "browser", "multiplayer", "preview", "notify-browser-failure"]);
   assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);

@@ -7,11 +7,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
-import hmac
 import json
 import logging
 import math
-import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,6 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.auth import require_developer
 from app.db import get_connection
 from app.pr_lifecycle import REPOSITORY
+from app.runtime_config import getenv
+from app.safe_text import same_secret
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +214,7 @@ def _verify_ingest_secret(
     x_ci_metrics_secret: str | None,
     authorization: str | None,
 ) -> None:
-    configured = os.environ.get("CI_TEST_METRICS_SECRET", "").strip()
+    configured = getenv("CI_TEST_METRICS_SECRET", "").strip()
     if not configured:
         raise HTTPException(
             status_code=503,
@@ -225,7 +225,7 @@ def _verify_ingest_secret(
         parts = authorization.strip().split(None, 1)
         if len(parts) == 2 and parts[0].lower() == "bearer":
             candidate = parts[1].strip()
-    if not candidate or not hmac.compare_digest(candidate, configured):
+    if not candidate or not same_secret(configured, candidate):
         raise HTTPException(status_code=401, detail="Invalid CI metrics secret.")
 
 
@@ -961,7 +961,7 @@ def _fetch_github_actions_runs_and_jobs(max_runs: int = 12) -> tuple[int, list[S
         "Accept": "application/vnd.github+json",
         "User-Agent": "Game-Arena-Test-Suites",
     }
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    token = getenv("GITHUB_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
 

@@ -1,4 +1,13 @@
 name: Lobby startup
+# Only main pushes get a custom title. The merge subject supplies both IDs.
+run-name: >-
+  ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (startsWith(github.event.head_commit.message, '(PR #') &&
+       format('GameArena Workflow {0}', github.event.head_commit.message) ||
+       (startsWith(github.event.head_commit.message, 'PR #') ||
+        contains(github.event.head_commit.message, '(#')) &&
+       format('GameArena Workflow · {0}', github.event.head_commit.message) ||
+       format('GameArena Workflow · Push {0}', github.run_number)) || '' }}
 on:
   push:
     branches: [main, backend-test-isolation]
@@ -137,9 +146,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     runs-on: ubuntu-latest
     outputs:
       approval_pending: ${{ steps.rules.outputs.approval_pending }}
@@ -167,6 +173,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -177,7 +184,21 @@ jobs:
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));
-            const files = pages.flat().map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status }));
+            const { loadInstructionContents, decodeInstructionContent } = await import("./tools/check_pr_rules.mjs");
+            const listed = pages.flat().map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status }));
+            // The base checkout can still be on the previous policy during rollout.
+            const files = !loadInstructionContents ? listed : await loadInstructionContents(
+              listed, process.env.PR_BASE_SHA, process.env.PR_HEAD_SHA, async (path, ref) => {
+                const encoded = path.split("/").map(encodeURIComponent).join("/");
+                const response = await fetch("https://api.github.com/repos/" + process.env.REPO +
+                  "/contents/" + encoded + "?ref=" + ref, {
+                    headers: { Authorization: "Bearer " + process.env.GH_TOKEN,
+                      Accept: "application/vnd.github+json", "User-Agent": "game-arena-rules" },
+                  });
+                if (!response.ok) throw new Error("Instruction content unavailable");
+                return decodeInstructionContent(await response.json());
+              });
+
             const reviewPages = JSON.parse(readFileSync("pr-reviews-pages.json", "utf8"));
             const reviews = reviewPages.flat().map((r) => ({
               id: r.id,
@@ -198,7 +219,7 @@ jobs:
             }));
           '
           # Exit 3 means the only failure is a missing human maintainer
-          # approval. Record it so gate-fail-fast leaves the other checks alone.
+          # approval. Other checks continue and report their own results.
           set +e
           node tools/check_pr_rules.mjs pr-rules-input.json
           status=$?
@@ -215,33 +236,6 @@ jobs:
           REPO: ${{ github.repository }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels) }}
         run: node tools/ci-priority-lane.mjs check-labels
-
-      - name: Cancel the pull request run after enforce-rules fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        # Waiting only for human approval does not cancel the other checks.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited' && steps.rules.outputs.approval_pending != 'true'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: enforce-rules
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check enforce-rules failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
 
   security-prepare:
     # Prepare the exact candidate and shard plan on full Lobby startup runs.
@@ -344,7 +338,7 @@ jobs:
           if-no-files-found: error
       - run: python3 tools/check_db_guard.py
 
-  # Two file-balanced shards, each with its own PostgreSQL service and xdist workers.
+  # Up to three duration-balanced shards, each with its own PostgreSQL service and xdist workers.
   security-backend:
     name: security-backend (${{ matrix.shard }})
     needs: [security-prepare, ci-admission, game-performance, watchdog]
@@ -359,7 +353,7 @@ jobs:
       needs.security-prepare.outputs.backend_required == 'true'
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix: ${{ fromJSON(needs.security-prepare.outputs.backend_matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -494,9 +488,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -537,31 +528,6 @@ jobs:
         if: needs.security-prepare.outputs.web == 'true'
         run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
 
-      - name: Cancel the pull request run after security fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: security
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check security failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
   game-performance:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
@@ -571,9 +537,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -595,31 +558,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
-      - name: Cancel the pull request run after game-performance fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: game-performance
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check game-performance failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
   watchdog:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
@@ -628,9 +566,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -648,161 +583,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "watchdog" --type rules_infra --junit /tmp/watchdog-junit.xml --status "${{ steps.watchdog-tests.outcome }}"
 
-      - name: Cancel the pull request run after watchdog fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: watchdog
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check watchdog failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
-  # Fail-fast (feedback #317). Each watcher needs only its own mandatory check,
-  # so it starts as soon as that check fails. It cancels only github.run_id and
-  # never looks at any other run. A cancelled mandatory check is not a failure,
-  # so a run cancelled by a newer pull request event does not trigger it.
-  gate-fail-fast-enforce-rules:
-    name: gate-fail-fast (enforce-rules)
-    needs: enforce-rules
-    # A missing human maintainer approval fails enforce-rules but does not
-    # cancel the other mandatory checks, so a later approval can make the
-    # head green by re-running only enforce-rules.
-    if: failure() && needs.enforce-rules.outputs.approval_pending != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Cancel this run after a mandatory check failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
-              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
-              exit 0
-            fi
-            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
-            if [ "$status" = "completed" ]; then
-              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
-              exit 0
-            fi
-            sleep $((attempt * 5))
-          done
-          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
-          exit 1
-
-  gate-fail-fast-security:
-    name: gate-fail-fast (security)
-    needs: security
-    if: failure()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Cancel this run after a mandatory check failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
-              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
-              exit 0
-            fi
-            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
-            if [ "$status" = "completed" ]; then
-              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
-              exit 0
-            fi
-            sleep $((attempt * 5))
-          done
-          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
-          exit 1
-
-  gate-fail-fast-game-performance:
-    name: gate-fail-fast (game-performance)
-    needs: game-performance
-    if: failure()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Cancel this run after a mandatory check failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
-              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
-              exit 0
-            fi
-            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
-            if [ "$status" = "completed" ]; then
-              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
-              exit 0
-            fi
-            sleep $((attempt * 5))
-          done
-          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
-          exit 1
-
-  gate-fail-fast-watchdog:
-    name: gate-fail-fast (watchdog)
-    needs: watchdog
-    if: failure()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Cancel this run after a mandatory check failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
-              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
-              exit 0
-            fi
-            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
-            if [ "$status" = "completed" ]; then
-              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
-              exit 0
-            fi
-            sleep $((attempt * 5))
-          done
-          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
-          exit 1
-
-  # Feedback #371: production monitoring stays on every push to main.
-  # Vercel deploys the pushed commit; the alias check waits for that deploy.
-  # This job tests the deployed site and builds nothing.
   production-alias:
     name: production-alias
     needs: [plan, ci-admission]
@@ -859,13 +639,125 @@ jobs:
   # pull request ready for review. Browser suites are not part of this run
   # (feedback #371); they run in browser-tests.yml.
   # Skipped needs are allowed: enforce-rules is skipped on pushes, and
-  # gate-fail-fast watchers are skipped unless their check failed.
   # success() would skip this job whenever a need was skipped, so the
   # condition checks for failure and cancellation instead. Title or body edits
   # only re-run enforce-rules, so edited runs send nothing.
+  check-pr-conflicts:
+    name: check-pr-conflicts
+    # Run only after the main CI checks pass. enforce-rules is PR-only.
+    # The script also checks the live main SHA before changing labels.
+    needs: [plan, ci-admission, security, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      needs.plan.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.security.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Convert confirmed conflicting PRs to draft. Only this job needs PR write.
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reconcile conflict labels and drafts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/check-pr-conflicts.mjs
+
+  contributor-approval-label:
+    name: contributor-approval-label
+    needs: [plan, ci-admission, security, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      needs.plan.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.security.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reconcile contributor approval labels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_API_RETRY_BUDGET_MINUTES: "8"
+        run: node tools/maintainer-approval-label.mjs
+
+  # These jobs previously ran in separate workflows on main. Keep their
+  # failures visible without making them part of the main CI success gate.
+  post-merge-owner-labels:
+    name: post-merge-owner-labels
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    continue-on-error: true
+    concurrency:
+      group: pr-owner-labels
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check out the default branch only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reconcile owner labels and notes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/pr-owner-labels.mjs
+
+  post-merge-test-catalog:
+    name: post-merge-test-catalog
+    needs: [plan, ci-admission, security, game-performance, watchdog, production-alias]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      needs.plan.result == 'success' && needs.ci-admission.result == 'success' &&
+      needs.security.result == 'success' && needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' && needs.production-alias.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-catalog-post-merge.yml
+    secrets:
+      CATALOG_APP_ID: ${{ secrets.CATALOG_APP_ID }}
+      CATALOG_APP_PRIVATE_KEY: ${{ secrets.CATALOG_APP_PRIVATE_KEY }}
+
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, check-pr-conflicts, contributor-approval-label]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&

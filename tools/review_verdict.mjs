@@ -1,37 +1,44 @@
 // Reads the Code Review Agent's verdict from pull request reviews
-// (feedback #365, decision of Dec 29, 2026), and, in shadow_only mode, an
-// eligible human maintainer's GitHub review verdict (feedback #407).
+// (feedback #365, decision of Dec 29, 2026), an eligible human maintainer's
+// GitHub review verdict in shadow_only mode (feedback #407), and the dedicated
+// review/merge GitHub App game-arena-vs-merge-bot[bot] (feedback #440).
 //
-// The Code Review Agent posts verdicts only as the GitHub App
-// game-arena-grok-bot[bot]:
-//   - APPROVED or CHANGES_REQUESTED reviews from the App, or
-//   - on a pull request the App itself authored (GitHub blocks self-review),
-//     a COMMENTED review from the App (only when the PR author is the App) whose body carries
-//     <!-- review-approved:<full head sha> --> or
-//     <!-- review-changes:<full head sha> -->.
-// In shadow_only mode, an APPROVED or CHANGES_REQUESTED review on the exact
-// current head from an eligible human maintainer is also an accepted code
-// review verdict. Eligibility uses the same trusted-approver source as
-// tools/maintainer_approvers.mjs, and the reviewer must be independent of the
-// verified author, the Lifecycle-Owner and any repair delegates. If either
-// source requests changes on that head, changes win. Dismissed and stale
-// reviews and plain comments do not count. distributed_enforced mode is
-// unchanged: only the independent exact-head MCP verdict is authoritative.
-// Reviews from any other account are never read as a verdict. A verdict
-// counts only for the pull request's current head SHA.
+// Registered review Apps:
+//   - game-arena-grok-bot[bot] (Jayesh's review App)
+//   - game-arena-vs-merge-bot[bot] (App ID 6481788, installation 199830389,
+//     owned by vsundramurthy, installed on Jayesh-Gaming-World/Game-Arena only).
+//     Treated as a separate review/merge principal for vsundramurthy-authored
+//     PRs as long as the driving agent is not the PR's fixer/claim holder for
+//     that head.
+//
+// A COMMENTED marker never authorizes a merge. Bot/App reviews never satisfy
+// required human protected-file approval. If any eligible source requests
+// changes on the current head, changes win. Dismissed and stale reviews and
+// plain comments do not count. distributed_enforced mode uses the exact-head
+// MCP verdict.
 
 export const REVIEW_APP_LOGIN = "game-arena-grok-bot[bot]";
+export const MERGE_APP_LOGIN = "game-arena-vs-merge-bot[bot]";
+export const MERGE_APP_ID = 6481788;
+export const MERGE_APP_INSTALLATION_ID = 199830389;
+export const MERGE_APP_OWNER_LOGIN = "vsundramurthy";
+export const REVIEW_APP_LOGINS = [REVIEW_APP_LOGIN, MERGE_APP_LOGIN];
 
-const MARKER = /<!--\s*review-(approved|changes):([0-9a-fA-F]{40})\s*-->/g;
+const REVIEW_APP_SET = new Set(REVIEW_APP_LOGINS);
 
 const loginOf = (review) => String(review?.user?.login ?? "").trim().toLowerCase();
 const sha = (v) => String(v ?? "").trim().toLowerCase();
+const actorOf = (v) => String(v ?? "").trim().toLowerCase();
 const time = (review) => Date.parse(review?.submitted_at ?? "") || 0;
 const logins = (values) => new Set((Array.isArray(values) ? values : [])
   .map((v) => String(v ?? "").trim().toLowerCase()).filter(Boolean));
 
+export function isMergeApp(review) {
+  return loginOf(review) === MERGE_APP_LOGIN;
+}
+
 export function isReviewApp(review) {
-  return loginOf(review) === REVIEW_APP_LOGIN;
+  return REVIEW_APP_SET.has(loginOf(review));
 }
 
 /** A bot account is never a human maintainer. */
@@ -41,11 +48,42 @@ export function isBotReview(review) {
 }
 
 /**
+ * True when game-arena-vs-merge-bot[bot] is allowed to count as an independent
+ * review/merge principal for this PR context.
+ *
+ * When a drivingActor is provided alongside fixerActor or ownerActor (for a
+ * vsundramurthy-authored PR), the driving agent must not be the PR's fixer or
+ * Lifecycle-Owner actor for that head (nobody reviews their own fix through
+ * the App).
+ */
+export function isMergeAppDrivingAgentIndependent(context = {}) {
+  const driving = actorOf(context?.drivingActor);
+  if (!driving) return true;
+  const fixer = actorOf(context?.fixerActor);
+  if (fixer && driving === fixer) return false;
+  const ownerActor = actorOf(context?.ownerActor);
+  const authorLogin = actorOf(context?.authorLogin);
+  const ownerLogin = actorOf(context?.ownerLogin);
+  if (ownerActor && driving === ownerActor &&
+      (!authorLogin || authorLogin === MERGE_APP_OWNER_LOGIN) &&
+      (!ownerLogin || ownerLogin === MERGE_APP_OWNER_LOGIN)) {
+    return false;
+  }
+  const builderActors = Array.isArray(context?.builderActors)
+    ? context.builderActors.map(actorOf).filter(Boolean)
+    : [];
+  if (builderActors.includes(driving)) return false;
+  return true;
+}
+
+/**
  * Verdict carried by one review: "approved", "changes", or null.
  * headSha is the pull request's current head.
  */
 export function verdictOfReview(review, headSha, prAuthor = "") {
-  if (!isReviewApp(review)) return null;
+  const author = String(prAuthor ?? "").trim().toLowerCase();
+  const reviewer = loginOf(review);
+  if (!isReviewApp(review) || !author || author === reviewer) return null;
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   const state = String(review?.state ?? "").toUpperCase();
@@ -53,37 +91,39 @@ export function verdictOfReview(review, headSha, prAuthor = "") {
     if (sha(review?.commit_id) !== head) return null;
     return state === "APPROVED" ? "approved" : "changes";
   }
-  if (state === "COMMENTED") {
-    const found = [...String(review?.body ?? "").matchAll(MARKER)];
-    // A marker COMMENT is the verdict only on a pull request the App authored,
-    // where GitHub blocks the App's own APPROVE / REQUEST_CHANGES review.
-    if (String(prAuthor ?? "").trim().toLowerCase() !== REVIEW_APP_LOGIN) return null;
-    const onHead = found.filter((m) => m[2].toLowerCase() === head);
-    const kinds = new Set(onHead.map((m) => m[1]));
-    if (kinds.size !== 1) return null;
-    return [...kinds][0] === "approved" ? "approved" : "changes";
-  }
   return null;
 }
 
 /**
- * Latest Code Review Agent verdict on the current head, or null.
- * A DISMISSED review from the App clears its earlier verdicts.
+ * Latest Code Review Agent verdict on the current head across registered
+ * review Apps, or null. A DISMISSED review from an App clears that App's
+ * earlier verdicts. If any eligible App requests changes on the current head,
+ * changes win.
  */
-export function codeReviewVerdict(reviews, headSha, prAuthor = "") {
+export function codeReviewVerdict(reviews, headSha, prAuthor = "", options = {}) {
+  const excludedApps = logins(options?.excludedApps);
+  const head = sha(headSha);
+  const latestByApp = new Map();
   const list = (Array.isArray(reviews) ? reviews : [])
-    .filter(isReviewApp)
+    .filter((review) => isReviewApp(review) && !excludedApps.has(loginOf(review)))
     .sort((a, b) => time(a) - time(b) || Number(a?.id ?? 0) - Number(b?.id ?? 0));
-  let verdict = null;
   for (const review of list) {
+    const app = loginOf(review);
     const state = String(review?.state ?? "").toUpperCase();
-    if (state === "DISMISSED") { verdict = null; continue; }
+    if (state === "DISMISSED") { latestByApp.set(app, null); continue; }
     if (state === "PENDING") continue;
     const v = verdictOfReview(review, headSha, prAuthor);
-    if (v) verdict = v;
-    else if ((state === "APPROVED" || state === "CHANGES_REQUESTED") && sha(review?.commit_id) !== sha(headSha)) verdict = null;
+    if (v) latestByApp.set(app, v);
+    else if ((state === "APPROVED" || state === "CHANGES_REQUESTED") && sha(review?.commit_id) !== head) {
+      latestByApp.set(app, null);
+    }
   }
-  return verdict;
+  let approved = false;
+  for (const verdict of latestByApp.values()) {
+    if (verdict === "changes") return "changes";
+    if (verdict === "approved") approved = true;
+  }
+  return approved ? "approved" : null;
 }
 
 /**
@@ -106,7 +146,7 @@ export function humanMaintainerVerdict(reviews, headSha, context = {}) {
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   const trusted = logins(context?.trustedApprovers);
-  if (!trusted.size) return null;
+  if (!trusted.size || !context?.authorLogin || !context?.ownerLogin) return null;
   const excluded = logins([context?.authorLogin, context?.ownerLogin, ...(Array.isArray(context?.delegateLogins) ? context.delegateLogins : [])]);
   const latest = new Map();
   for (const review of Array.isArray(reviews) ? reviews : []) {
@@ -132,14 +172,23 @@ export function humanMaintainerVerdict(reviews, headSha, context = {}) {
 
 /**
  * Authoritative code review verdict for CI in shadow_only mode, or null.
- * Combines the registered App verdict with the eligible human maintainer
- * verdict. Changes requested by either source on the current head wins.
+ * Combines the registered App verdicts (including game-arena-vs-merge-bot[bot]
+ * as a separate principal when the driving agent is independent of the PR's
+ * fixer/claim holder) with the eligible human maintainer verdict. Changes
+ * requested by any source on the current head wins.
  * Do not use this in distributed_enforced mode, where only the independent
  * exact-head MCP verdict is authoritative.
  */
 export function shadowReviewVerdict(reviews, headSha, prAuthor = "", context = {}) {
-  const app = codeReviewVerdict(reviews, headSha, prAuthor);
-  const human = humanMaintainerVerdict(reviews, headSha, { ...context, authorLogin: context?.authorLogin ?? prAuthor });
+  const authorLogin = String(prAuthor || context?.authorLogin || "").trim().toLowerCase();
+  if (!authorLogin || (context?.authorLogin && context.authorLogin.trim().toLowerCase() !== authorLogin)) return null;
+  const excluded = logins([context?.ownerLogin, ...(Array.isArray(context?.delegateLogins) ? context.delegateLogins : [])]);
+  const excludedApps = [...excluded].filter((l) => REVIEW_APP_SET.has(l));
+  if (!isMergeAppDrivingAgentIndependent({ ...context, authorLogin })) {
+    excludedApps.push(MERGE_APP_LOGIN);
+  }
+  const app = codeReviewVerdict(reviews, headSha, authorLogin, { excludedApps });
+  const human = humanMaintainerVerdict(reviews, headSha, { ...context, authorLogin });
   if (app === "changes" || human === "changes") return "changes";
   if (app === "approved" || human === "approved") return "approved";
   return null;

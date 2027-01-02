@@ -212,3 +212,82 @@ test("restored Club progress rejects unknown routes and prior-day events", async
   assert.deepEqual(await pending(),[]);
   assert.match(messages.at(-1), /expired/);
 });
+
+// Feedback #267: unsent Fast Hoops shots belong to the player who made them.
+const shot = (id, made = true) => ({ game: "shot", data: { event_id: id, made, session_finished: false } });
+
+test("unsent Fast Hoops shots wait for their own player and never block another", async () => {
+  const storage = memory();
+  const sent = [];
+  const queue = (owner, refuse) => challengeQueue(storage, "", owner, async event => {
+    sent.push([owner, event.data.event_id]);
+    if (refuse?.(event)) throw Object.assign(new Error("refused"), { name: "ApiError", status: refuse(event) });
+  }, noop);
+  const playerA = queue("account-a", () => 503);
+  await playerA.enqueue(shot("shot-a-1"));
+  await playerA.enqueue(shot("shot-a-2"));
+  playerA.stop();
+  sent.length = 0;
+  for (const other of ["account-b", "guest:visitor"]) {
+    await queue(other).enqueue(shot("own-" + other.slice(0, 5)));
+  }
+  assert.deepEqual(sent, [["account-b", "own-accou"], ["guest:visitor", "own-guest"]]);
+  sent.length = 0;
+  // Player A returns on the same day. A refused shot is dropped and the next one still arrives.
+  await queue("account-a", event => event.data.event_id === "shot-a-1" ? 422 : 0).flush();
+  assert.deepEqual(sent, [["account-a", "shot-a-1"], ["account-a", "shot-a-2"]]);
+  assert.deepEqual(await storage.getAllKeys(), []);
+});
+
+test("restored shots are sent in the order they were taken", async () => {
+  const storage = memory();
+  const prefix = "arena-progress:" + JSON.stringify(["", "player"]) + ":";
+  const now = Date.now();
+  for (const [id, age] of [["third-shot", 0], ["first-shot", 2], ["second-shot", 1]]) {
+    await storage.setItem(prefix + id, JSON.stringify({ ...shot(id), created: now - age }));
+  }
+  const sent = [];
+  await challengeQueue(storage, "", "player", async event => { sent.push(event.data.event_id); }, noop).flush();
+  assert.deepEqual(sent, ["first-shot", "second-shot", "third-shot"]);
+});
+
+test("the old shared shot list keeps guest shots for that guest and credits nobody with account shots", async () => {
+  const oldKey = "mini-basketball-pending-shots";
+  const id = (name, when = Date.now()) => when.toString(36) + "-" + name;
+  const row = (event_id, token, guestId) => ({ event_id, made: true, session_finished: false, token, guestId });
+  const mine = id("mine"), other = id("other");
+  const rows = [row(id("account"), "cookie", "me"), row(mine, "", "me"), row(other, "", "other"),
+    row(id("yesterday", Date.now() - 86400000 * 2), "", "me"), row(id("nobody"), "", ""), null, { event_id: 7, guestId: "me" }];
+  const storage = memory();
+  await storage.setItem(oldKey, JSON.stringify(rows));
+  const sent = [];
+  const replay = owner => challengeQueue(storage, "", owner, async event => { sent.push([owner, event.data]); }, noop).flush();
+  await replay("account-b");
+  assert.deepEqual(sent, []);
+  assert.equal(await storage.getItem(oldKey), null);
+  await replay("guest:me");
+  await replay("guest:other");
+  assert.deepEqual(sent, [
+    ["guest:me", { event_id: mine, made: true, session_finished: false }],
+    ["guest:other", { event_id: other, made: true, session_finished: false }],
+  ]);
+  assert.deepEqual(await storage.getAllKeys(), []);
+  // An unreadable list must not stay behind or stop new progress.
+  await storage.setItem(oldKey, "{broken");
+  await replay("guest:me");
+  assert.deepEqual(await storage.getAllKeys(), []);
+  // If storage refuses the move, the old list stays for the next visit.
+  await storage.setItem(oldKey, JSON.stringify([row(mine, "", "me")]));
+  const full = { ...storage, setItem: async () => { throw Error("full"); } };
+  await challengeQueue(full, "", "guest:me", assert.fail, noop).flush();
+  assert.notEqual(await storage.getItem(oldKey), null);
+});
+
+test("Fast Hoops records shots only through the owner-scoped queue", () => {
+  const source = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  const app = source("client/App.tsx");
+  assert.match(app, /reportQueuedProgress\(\{ game: "shot"/);
+  for (const file of ["client/App.tsx", "client/src/storage.ts", "client/src/wallet.ts"]) {
+    assert.doesNotMatch(source(file), /PendingShots|recordShot|wallet\/shot/, file);
+  }
+});

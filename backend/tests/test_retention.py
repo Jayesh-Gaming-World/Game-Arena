@@ -235,10 +235,17 @@ def _seed_cleanup_candidates(database):
 
 def test_cron_schedule_targets_the_cleanup_endpoint():
     import json
+    import re
 
     config = json.loads((BACKEND.parent / "vercel.json").read_text())
     crons = config.get("crons", [])
     assert {"path": CLEANUP_PATH, "schedule": "15 3 * * *"} in crons
+    paths = [cron["path"] for cron in crons]
+    assert paths.count(CLEANUP_PATH) == 1
+    assert paths.count("/api/internal/reconcile-pr-workflow") == 1
+    # Vercel Hobby allows one fixed UTC time per day for each cron.
+    for cron in crons:
+        assert re.fullmatch(r"[0-5]?[0-9] (?:[01]?[0-9]|2[0-3]) \* \* \*", cron["schedule"]), cron
     assert CLEANUP_PATH not in app.openapi()["paths"]  # internal endpoint stays out of the schema
 
 

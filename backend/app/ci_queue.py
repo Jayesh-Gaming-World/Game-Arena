@@ -5,7 +5,6 @@ All progress metrics are explicitly reported by the authenticated queue owner
 and are hidden when stale or when the reported head does not match GitHub.
 """
 from datetime import timedelta
-import os
 import re
 
 from fastapi import APIRouter, Header, HTTPException, Response
@@ -17,6 +16,7 @@ from app.contributors import is_approved_contributor, is_mcp_owner
 from app.db import get_connection
 from app.dev_git_workflow import github_snapshot
 from app.mcp_oauth import READ, WRITE, Identity
+from app.runtime_config import getenv
 
 router = APIRouter(prefix="/api/dev/ci-queue", tags=["ci-queue"])
 TIERS = ("main", "critical", "high", "standard", "paused")
@@ -120,7 +120,7 @@ def _require_scope(identity: Identity, scope: str) -> None:
 def queue_role(identity: Identity, *, connection=None) -> str:
     if is_mcp_owner(identity, connection=connection):
         return "owner"
-    configured = {s.strip().lower() for s in os.environ.get("CI_QUEUE_TEAM_LOGINS", "").split(",") if s.strip()}
+    configured = {s.strip().lower() for s in getenv("CI_QUEUE_TEAM_LOGINS", "").split(",") if s.strip()}
     if WRITE in identity.scopes and identity.login.lower() in configured and is_approved_contributor(identity.login):
         return "team_member"
     return "contributor"
