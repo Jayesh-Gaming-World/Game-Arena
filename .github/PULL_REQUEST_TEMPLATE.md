@@ -13,7 +13,7 @@ Rules: <sha>
   bare id, because GitHub turns a bare id into a link and a feedback id is not a
   pull request or issue number.
 
-  The pull request title must end with (#<id>) matching Feedback: `#<id>` above, for example: Fix lobby layout (#220).
+  The pull request title must end with (Feedback #<id>) matching Feedback: `#<id>` above, for example: Fix lobby layout (Feedback #<id>).
 
   <github_login> is the GitHub login that owns this pull request's lifecycle.
   <actor> is who does the work: human, grok-bot, chatgpt, claude, gemini, or another assistant.

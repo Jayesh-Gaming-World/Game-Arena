@@ -344,6 +344,8 @@ TOOL_DEFINITIONS = [
           "Atomically claim a verified eligible PR for 5 minutes. Renew every two minutes during work. "
           "address_ci_failures covers CI failures, merge conflicts and review send-backs; ready_for_review is its deprecated alias. "
           "pr_review is claimed by the reviewer when a review round starts; actor is the reviewer actor. "
+          "For a blocked review inspect error_code and next_action in the text or structured result. "
+          "AGENT_INACTIVE requires a heartbeat. Respect retry_at when present. "
           "Maintainers can claim due unclaimed post_merge_verification across fixers under their own actor. "
           "Dropped claims cool down for three minutes. After lease expiry and action grace, an "
           "unresolved action can be inherited only for reconciliation; do not blindly retry.",
