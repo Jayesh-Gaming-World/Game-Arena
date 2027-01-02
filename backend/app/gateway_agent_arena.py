@@ -121,8 +121,9 @@ class ArenaAgent:
             schema = tool.get("inputSchema")
             if not isinstance(schema, dict):
                 continue
-            schema = {**schema, "properties": {k: v for k, v in schema.get("properties", {}).items() if k != "actor"},
-                      "required": [k for k in schema.get("required", []) if k != "actor"]}
+            bound = {"actor", "environment"} if name in ("get_agent_management_policy", "list_distributed_review_candidates", "list_agent_requests") else {"actor"}
+            schema = {**schema, "properties": {k: v for k, v in schema.get("properties", {}).items() if k not in bound},
+                      "required": [k for k in schema.get("required", []) if k not in bound]}
             definitions.append(("arena", not read, ToolDefinition(type="function", function={
                 "name": "arena__"+name, "description": str(tool.get("description", ""))[:1200],
                 "parameters": schema})))
@@ -155,6 +156,8 @@ class ArenaAgent:
                 _require("actor" not in args)
                 if "actor" in self.tools[tool]["inputSchema"].get("properties", {}):
                     args = {**args, "actor": self.actor}
+                if tool in ("get_agent_management_policy", "list_distributed_review_candidates", "list_agent_requests"):
+                    args = {**args, "environment": "local"}
                 read = permitted[name]
                 if not read:
                     value = await self._rpc(tool, **args)

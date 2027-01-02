@@ -23,7 +23,7 @@ from app.gateway_inference import ToolDefinition
 _ARENA = "https://game-arena-live.vercel.app"
 _DEFAULT = {"name": "Game Arena", "url": _ARENA + "/mcp", "enabled": False}
 # Discovery of PR jobs can reconcile leases. Only vetted reads may run unattended.
-_READS = {"who_am_i", "list_feedback", "list_my_requests", "get_request_status",
+_READS = {"get_agent_management_policy", "list_distributed_review_candidates", "list_agent_requests", "who_am_i", "list_feedback", "list_my_requests", "get_request_status",
           "ci_queue_state", "list_ci_queue_work_orders", "list_dev_lifecycle_log",
           "list_pr_jobs", "get_pr_job"}
 _VERSION = "2025-06-18"

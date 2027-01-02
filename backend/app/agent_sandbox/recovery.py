@@ -19,6 +19,7 @@ Stop and report stale claims, changed heads, access failures and exhausted retri
 
 _STALE = {
     "Draft head changed.", "Draft changed.",
+    "PR head changed. Refresh github_get_pr and restart the review.",
     "PR head changed.", "Fork branch changed.", "PR head no longer available.",
     "The PR must be Draft on the claimed head.", "The claimed branch, head or Draft status changed.",
     "The pushed commit is not the live PR head.", "Live PR no longer matches the claim.",
@@ -84,6 +85,22 @@ class Recovery:
         if name in {"git_checkout_pr", "git_branch"} and detail == "Commit local edits before changing branches.":
             return self._result(name, args, "dirty_workspace", "Local edits prevent switching branches.",
                                 "Inspect git_status and git_diff. Preserve edits and use a separate clean workspace.")
+        if not mutating and name == "files_search" and detail == "Use one literal search string of 1–256 characters.":
+            return self._result(name, args, "invalid_input", detail, "Shorten the query and search again.", error=detail)
+        if not mutating and name.startswith("arena__") and detail.startswith("Game Arena rejected "):
+            hint = "Check the active actor, roles and tool access. Never infer approval."
+            if name == "arena__list_distributed_review_candidates":
+                hint = "Check local Review eligibility. Use native GitHub reads for advisory work only."
+            return self._result(name, args, "read_failed", "Arena rejected this read. No evidence returned.", hint)
+        if not mutating and name in {"github_pr_file", "github_pr_diff", "github_pr_comments", "github_pr_reviews"} and detail in {
+                "Use a full github_get_pr head_sha and a nonnegative offset.",
+                "Use a returned next_offset.", "Offset exceeds file length.",
+                "GitHub review data incomplete or too large. Do not approve incomplete evidence.",
+                "File missing, binary or too large at this PR head.", "GitHub review page too large.",
+                "Check required and allowed argument names.", "Check argument types and remove null characters.",
+                "Workspace action denied."}:
+            return self._result(name, args, "invalid_input", detail,
+                                "Check the head, source path and offset. Never approve incomplete evidence.")
         if name in {"files_read", "files_list", "files_search"} and detail in {
                 "Workspace action denied.",
                 "File unavailable. Check files_list or use github_pr_file for PR source.",
