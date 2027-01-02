@@ -232,6 +232,11 @@ def test_maintainer_merges_own_pr_only_after_independent_review_and_green_main(l
     with pytest.raises(jobs.LifecycleError, match="green"):
         action(merge, "merge")
     live["ci"] = "green"
+    for unsafe in (None, False):  # unknown or conflicting
+        live["mergeable"] = unsafe
+        with pytest.raises(jobs.LifecycleError, match="mergeable"):
+            action(merge, "merge")
+    live["mergeable"] = True
     action(merge, "merge")
     live.update(state="merged", merge_sha="c"*40)
     action(merge, "merge", done=True)
