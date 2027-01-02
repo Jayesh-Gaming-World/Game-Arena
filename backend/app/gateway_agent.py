@@ -10,6 +10,7 @@ import time
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
+from app import gateway_policy
 from app.gateway_agent_arena import ArenaAgent
 from app.gateway_auth import GatewayAuthError
 from app.gateway_inference import GatewayInferenceError, Message, StreamOptions, _DONE, _sse
@@ -154,6 +155,7 @@ class AgentTurn:
         self.bindings = {}
         self.agent = None
         self.spent = 0
+        self.central = None
         self.remaining = 32
 
     async def close(self):
@@ -168,6 +170,8 @@ class AgentTurn:
     def add(self, group, mutating, tool, invoke):
         mode = self.cfg.permissions.get(group)
         name = tool.function.name
+        if self.central and not gateway_policy.allowed(self.central, group, name, mutating, self.scheduled):
+            return
         if not mode or (mutating and mode == "read"):
             return
         ask = mutating and (mode == "ask" or name in PUBLISH)
@@ -182,11 +186,20 @@ class AgentTurn:
         permissions = self.cfg.permissions
         identity = await self.workspace.identity()
         arena = {}
-        if "arena" in permissions:
+        arena_enabled = "arena" in permissions
+        if arena_enabled and self.central:
+            # A read-only policy must not trigger write-side registration.
+            policy = self.central["policies"][self.central["role"]]
+            arena_enabled = policy.get("arena") != "disabled" or any(
+                key.startswith("arena.") and mode != "disabled" for key, mode in policy.items())
+        if arena_enabled:
             self.agent = self.runtime.arena(self.workspace, self.cfg.actor, identity)
+            if self.central and self.central.get("account"):
+                self.agent.policy_account = self.central["account"]
             self.runtime.active[self.cfg.actor] = self.agent
             arena = await self.agent.connect(register=False)
-            if permissions["arena"] != "read":
+            if permissions["arena"] != "read" and (not self.central or gateway_policy.allowed(
+                    self.central, "arena", "register_agent", True, scheduled=True)):
                 if (not identity.get("login") or identity["login"] != arena.get("login")
                         or not self.runtime.store.registered(self.cfg.actor, self.body.model, arena.get("login"))):
                     raise HTTPException(403, "Register this model and actor with the same GitHub account first.")
@@ -251,6 +264,12 @@ class AgentTurn:
             raise HTTPException(403, "Tool disabled or call limit reached.")
         self.remaining -= 1
         group, mutating, ask, invoke = self.bindings[name]
+        policy = await gateway_policy.current(self.runtime.tools)
+        constraint = gateway_policy.decision(policy, group, name, mutating)
+        if constraint == "ask":
+            if self.scheduled:
+                raise HTTPException(403, "Scheduled runs cannot confirm tools.")
+            ask = True
         args = json.loads(call.function.arguments)
         if not isinstance(args, dict):
             raise HTTPException(422, "Invalid tool arguments.")
@@ -268,9 +287,11 @@ class AgentTurn:
         yield self.activity(name, "running", group)
         start = time.monotonic()
         try:
+            if ask or mutating:
+                await gateway_policy.recheck(self.runtime.tools, policy, group, name, mutating, ask)
             if group in GROUPS and name not in self.runtime.local.allowed():
                 raise HTTPException(403, "Local tool was disabled.")
-            output = await invoke(name, args)
+            output = await gateway_policy.invoke_confirmed(invoke, name, args, policy, constraint)
             if name == "git_push" and number:
                 await self.agent.after_push(number, output.strip())
         except HTTPException:
@@ -281,6 +302,7 @@ class AgentTurn:
 
     async def execute(self, ids, prepare):
         yield self.activity("run", "starting", "Scheduled" if self.scheduled else "Interactive")
+        self.central = await gateway_policy.current(self.runtime.tools)
         await self.setup(ids)
         for _ in range(24):
             calls, text, cost, finished = {}, [], None, False

@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from app import agent_management, agent_work, distributed_review, bot_actions, bot_collaboration, ci_queue, lesson_catalog, mcp_oauth, pr_inbox, pr_lifecycle, pr_workflow, review_knowledge
+from app import tool_policy
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
@@ -866,10 +867,12 @@ def _dispatch(message: dict, headers, identity: Identity, origin: str) -> Respon
         result = {}
     elif method == "tools/list":
         maintainer = bot_collaboration.is_maintainer(identity)
+        _, ceiling = tool_policy.arena_policy(identity)
         result = {"tools": [tool for tool in TOOLS
                             if tool["securitySchemes"][0]["scopes"][0] in identity.scopes
                             and (tool["name"] not in MAINTAINER_BOT_TOOLS
                                  or maintainer)
+                            and tool_policy.arena_rule(ceiling, tool) != "disabled"
                             and _ci_queue_tool_allowed(tool["name"], identity)
                             and (tool["name"] not in bot_actions.ADMIN_TOOLS
                                  or bot_actions.is_admin(identity))]}
@@ -880,7 +883,12 @@ def _dispatch(message: dict, headers, identity: Identity, origin: str) -> Respon
             return _error(request_id, -32602, "Unknown tool.")
         if arguments is not None and not isinstance(arguments, dict):
             return _error(request_id, -32602, "arguments must be an object.")
-        result = _tool_result(name, arguments or {}, identity, origin)
+        receipt = meta.get("arena/confirmation") if isinstance(meta, dict) else None
+        if tool_policy.permitted(identity, TOOLS_BY_NAME[name], arguments or {}, receipt):
+            result = _tool_result(name, arguments or {}, identity, origin)
+        else:
+            result = {"isError": True, "content": [{"type": "text", "text":
+                      "Central permissions block this tool or require confirmation in the gateway."}]}
     else:
         return _error(request_id, -32601, "Method not found", 404 if modern else 200)
 
@@ -954,3 +962,15 @@ def mcp_get() -> Response:
 @router.delete("/mcp")
 def mcp_delete() -> Response:
     return Response(status_code=204)
+
+
+@router.post("/mcp/tool-policy")
+def gateway_policy(request: Request, payload: tool_policy.Update | None = None, compact: bool = False):
+    data = tool_policy.snapshot(identity=tool_policy.gateway_identity(request), update=payload, compact=compact)
+    return JSONResponse(jsonable_encoder(data), headers=NO_STORE)
+
+
+@router.post("/mcp/tool-policy/confirm")
+def confirm_tool(request: Request, payload: tool_policy.Confirmation):
+    data = tool_policy.confirm(tool_policy.gateway_identity(request), payload)
+    return JSONResponse(data, headers=NO_STORE)

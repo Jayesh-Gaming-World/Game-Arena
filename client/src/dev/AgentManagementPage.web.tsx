@@ -9,6 +9,7 @@ import {
   ciChanged, ciDraft, parseLimit, roleAssignable, toggleRole, type AgentDraft, type AgentManagementSnapshot,
   type AgentRole, type CiDraft, type CiSettings, type ManagedAgent, type ReviewHistory,
 } from "./agentManagementModel";
+import { ToolPermissions } from "./ToolPermissions";
 import "./feedbacks.css";
 import "./agentManagement.css";
 
@@ -245,6 +246,7 @@ export function AgentManagementPage({ apiBase, token, onBack, onClose }: AgentMa
           <span className="devam-muted">As of <time dateTime={snapshot.server_time}>{formatAgentTime(snapshot.server_time)}</time></span>
         </div>
         {!snapshot.can_edit && <p className="devam-warning" role="status">Read-only: your account cannot configure agent policy.</p>}
+        <ToolPermissions key={JSON.stringify([apiBase, token])} apiBase={apiBase} token={token} />
         <CiForm ci={snapshot.ci} draft={globalDraft ?? ciDraft(snapshot.ci)} disabled={working || !snapshot.can_edit}
           onChange={setGlobalDraft} onReset={() => setGlobalDraft(null)} onSave={() => void saveCi()} />
         <section className="devam-section" aria-labelledby="devam-agents-heading">

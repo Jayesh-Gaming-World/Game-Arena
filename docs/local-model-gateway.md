@@ -186,3 +186,31 @@ credentials are in `chatgpt.providers.json` and `chatgpt.mcp.json`.
 The local `chatgpt.router.sqlite3` database stores hashed app keys, daily
 totals, scheduled prompts and latest results. These files use filesystem
 permissions, without additional encryption. Avoid secrets in saved prompts.
+
+## Central tool permissions
+
+Open **Developer → Agent Management → Tool permissions** as a verified
+Developer, or **Central permissions** in the gateway with a Game Arena
+GitHub writer session belonging to an active maintainer. Both editors
+save to the same versioned policy. Refresh and reapply edits if another
+maintainer saved first. The history records the account, time, revision
+and changed modes without storing tool arguments.
+
+Each role has group defaults and individual exceptions. Inherit leaves
+the group rule in effect. With no central rule the existing local rules
+apply. Disabled blocks calls. Read blocks writes. Group Ask requests
+confirmation for writes, and individual Ask requests it even for reads.
+Auto still respects local restrictions, mandatory confirmations, OAuth
+scopes, branch access, registration and claim checks. A background job
+cannot confirm an interactive request. Keep the required registration
+and heartbeat tools available if using agent presence.
+
+Deploy the central API before upgrading clients. Gateways consult it
+before tool execution, including external localhost/mcp requests. They
+stop tool execution if the policy is unavailable. A gateway without an
+Arena login receives contributor restrictions for local tools. The
+hosted MCP service independently enforces its own rules, including
+short-lived, single-use confirmations scoped to the user, revision,
+tool and arguments. Ask is confirmation by the acting user, not a
+second maintainer's approval. An operator who controls a computer can
+still run programs outside the gateway.

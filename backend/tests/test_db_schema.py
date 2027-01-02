@@ -54,6 +54,9 @@ _CORE_TABLES = [
     "scores",
     "score_posts",
     "login_limits",
+    "agent_tool_policy",
+    "agent_tool_policy_history",
+    "agent_tool_confirmations",
 ]
 
 _FEATURE_INITIALIZERS = [

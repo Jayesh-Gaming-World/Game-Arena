@@ -29,6 +29,8 @@ def initialize_core_schema(
     init_identity_schema(connection)
     init_scores_schema(connection)
     init_login_limits_schema(connection)
+    from app.tool_policy import init_schema as init_tool_policy
+    init_tool_policy(connection)
 
 
 def initialize_feature_schemas() -> None:

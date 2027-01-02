@@ -7,6 +7,7 @@ import secrets
 
 from fastapi import HTTPException, Request, Response
 
+from app import gateway_policy
 from app.gateway_store import digest
 from app.gateway_workspace import Workspace
 
@@ -126,10 +127,14 @@ class LocalMCP:
             with self.runtime.exclusive(actor):
                 if self.state()[-1] != revision or name not in selected:
                     raise HTTPException(403, "Tool permissions changed.")
+                group, write, _ = TOOLS[name]
+                policy = await gateway_policy.current(self.runtime.tools)
+                ask = gateway_policy.decision(policy, group, name, write) == "ask"
                 if name == "files_write" and workspace.binding().get("number"):
                     raise HTTPException(403, "Use the claimed development agent to edit an existing PR.")
-                if TOOLS[name][1]:
+                if write or ask:
                     await self.confirm(actor, name, args)
+                await gateway_policy.recheck(self.runtime.tools, policy, group, name, write, write or ask)
                 if self.state()[-1] != revision:
                     raise HTTPException(403, "Tool permissions changed.")
                 self.store.log("localhost/mcp", actor, name, "running", "External client")
@@ -166,9 +171,11 @@ class LocalMCP:
         elif method == "ping":
             result = {}
         elif method == "tools/list":
+            policy = await gateway_policy.current(self.runtime.tools)
             result = {"tools": [dict(name=name, description=fn.description, inputSchema=fn.parameters,
                                     annotations={"readOnlyHint": not mutation, "destructiveHint": mutation})
-                                for name, (_, mutation, fn) in TOOLS.items() if name in auth[0]]}
+                                for name, (group, mutation, fn) in TOOLS.items() if name in auth[0]
+                                and gateway_policy.allowed(policy, group, name, mutation)]}
         elif method == "tools/call":
             name, args = params.get("name"), params.get("arguments", {})
             if not isinstance(name, str) or name not in auth[0] or not isinstance(args, dict):

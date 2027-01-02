@@ -4,6 +4,7 @@ import json
 
 from fastapi import HTTPException, Request
 
+from app import gateway_policy
 from app.gateway_inference import ChatRequest, GatewayInferenceError, Message, _sse, _DONE
 from app.gateway_agent import AgentRuntime
 from app.gateway_auth import GatewayAuthError
@@ -114,6 +115,7 @@ class Router:
 
     def install(self, app, origin, browser_request, read_body, model_list):
         self.tools.install(app, origin, browser_request)
+        gateway_policy.install(app, self.tools, browser_request, read_body)
 
         self.agents.local.install(app, origin, browser_request, read_body)
         self.agents.install(app, browser_request, read_body, model_list)
