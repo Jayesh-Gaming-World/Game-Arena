@@ -230,3 +230,26 @@ def test_after_push_retries_only_stale_reads(monkeypatch, case):
             await agent.close()
 
     asyncio.run(run())
+
+
+def test_gateway_uses_shared_build_and_test_capability():
+    from app.agent_capabilities import BUILD, CAPABILITY_LABELS, FIX, PREFLIGHT, detected_capabilities
+    from app.agent_work import capabilities_for
+
+    checks = dict.fromkeys(PREFLIGHT, True)
+    assert CAPABILITY_LABELS[BUILD] == "Build & Test"
+    assert capabilities_for(checks) == detected_capabilities(checks) == [BUILD, FIX]
+    agent = Arena().agent()
+    agent.identity = {"registered": True, "roles": [BUILD, FIX]}
+    agent.tools = dict.fromkeys(("claim_pr_job", "renew_pr_claim", "release_pr_claim", "complete_pr_job"))
+    assert agent._can_build()
+    agent.identity["roles"] = [FIX]
+    assert not agent._can_build()
+    agent.identity["roles"] = [BUILD]
+    assert agent._can_build()
+    for check in PREFLIGHT:
+        agent.workspace[check] = False
+        assert BUILD not in capabilities_for(agent.workspace)
+        assert not agent._can_build()
+        agent.workspace[check] = True
+        assert agent._can_build()
