@@ -47,7 +47,14 @@ asks its human to refresh or reconnect the MCP. The agent never skips the
 step or works around it without the MCP. See
 [Connect](docs/feedback-mcp.md#connect).
 
-1. **Track the work.** Find the matching Game Arena feedback report or create
+**Say "feedback ticket", not "feedback" or "review".** When writing to people
+(chat, step names, PR text and comments), call an item tracked in the Feedback
+MCP a "feedback ticket", for example "feedback ticket 485". Use "review" only
+for a code review of a pull request. "Feedback item" and "feedback report" in
+older text mean the same thing. Tool names, arguments and the required
+``Feedback: `#<id>` `` header line do not change.
+
+1. **Track the work.** Find the matching Game Arena feedback ticket or create
    one with the requested behavior and acceptance criteria. Mark it
    `in_progress`, verify the status and record its ID before making changes.
    Reuse the same report through revisions. When filing a report, include the
