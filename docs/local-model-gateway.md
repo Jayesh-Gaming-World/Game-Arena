@@ -83,6 +83,16 @@ Instances using the same home share settings even if their ports differ.
   Completions base URL over HTTPS or loopback HTTP, for example
   `http://127.0.0.1:11434/v1`. Each API provider has one editable profile.
   API calls can incur separate charges. Switching models clears the chat.
+* **Ollama.** Start Ollama and open **Upstream models → Configure providers →
+  Ollama**. Enter a loopback or private network IP and a port (defaults
+  `127.0.0.1` and `11434`). Use **Test connection** before **Save provider**.
+  The router checks `/v1/models` without sending a prompt or API key. Choose
+  a discovered model in the prompt picker. **Refresh models** reloads the
+  list after installing or removing a model. Compatible models can use
+  selected tools. Usage is grouped under Ollama. On a LAN, HTTP sends
+  prompts and tool results unencrypted. Use a trusted network.
+  The browser remembers expanded panels and sidebar visibility locally.
+  Desktop and narrow screens have separate sidebar preferences.
 * **Downstream apps.** Select OpenClaw or add an app, check its allowed models,
   and create its key. Copy the configuration when shown. Save models keeps
   that key. Rotation or removal revokes it for future requests and socket

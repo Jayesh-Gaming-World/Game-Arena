@@ -25,7 +25,7 @@ const frequency = byId("frequency");
 const at = byId("at");
 const filter = byId("usage-filter");
 let runUsage = {};
-const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", custom: "Custom API" };
+const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", ollama: "Ollama", custom: "Custom API" };
 let router = {providers: [], apps: [], tools: [], schedules: [], usage: {}};
 let version = 0;
 let online = [];
@@ -50,14 +50,39 @@ function button(text, action, cls = "quiet") {
   return node;
 }
 
-function sidebar(open) {
+// Store only open/closed flags, never form values or credentials.
+const narrow = matchMedia("(max-width: 48rem)");
+const panels = new Map();
+const panelKey = id => "game-arena.router.panel." + id;
+function isOpen(id, fallback) {
+  if (panels.has(id)) return panels.get(id);
+  try {
+    const stored = localStorage.getItem(panelKey(id));
+    if (stored === "1" || stored === "0") return stored === "1";
+  } catch { /* Browser storage may be disabled. */ }
+  return fallback;
+}
+function remember(id, open) {
+  panels.set(id,open);
+  try { localStorage.setItem(panelKey(id), open ? "1" : "0"); }
+  catch { /* In-memory preferences still work for this page. */ }
+}
+function restorePanel(panel, id) {
+  panel.open = isOpen(id,panel.open);
+  panel.addEventListener("toggle", () => {
+    if (panel.isConnected) remember(id,panel.open);
+  });
+}
+for (const panel of document.querySelectorAll("details[id]")) restorePanel(panel,panel.id);
+
+const sidebarId = () => narrow.matches ? "sidebar-mobile" : "sidebar-desktop";
+function sidebar(open = isOpen(sidebarId(),!narrow.matches)) {
   byId("sidebar").hidden = !open;
   byId("sidebar-toggle").setAttribute("aria-expanded", String(open));
+  remember(sidebarId(), open);
 }
-
-const narrow = matchMedia("(max-width: 48rem)");
-sidebar(!narrow.matches);
-narrow.onchange = () => sidebar(!narrow.matches);
+sidebar();
+narrow.onchange = () => sidebar();
 byId("sidebar-toggle").onclick = () => sidebar(byId("sidebar").hidden);
 byId("gateway-address").textContent = "Local gateway · " + location.host;
 byId("setup").onclick = () => {
@@ -84,7 +109,7 @@ function refreshControls() {
   clear.disabled = !emptyChat.hidden || busy;
   byId("sidebar").inert = busy;
   byId("setup").hidden = ready;
-  byId("empty-hint").textContent = ready ? "Send a prompt or schedule a recurring task." : "Connect ChatGPT or configure an API model to start.";
+  byId("empty-hint").textContent = ready ? "Send a prompt or schedule a recurring task." : "Connect ChatGPT, Ollama or an API provider to start.";
   byId("schedule-hint").hidden = !schedule.checked;
   byId("schedule-hint").textContent = "Local time · Runs only while the gateway is running. Saves this prompt and model with " +
     (toolIds(true).length ? "read-only Game Arena tools." : "no tools. Custom tools are excluded.");
@@ -185,7 +210,9 @@ async function loadSession() {
   if (arena?.enabled && arena.authorized) {
     post("/local/tools/refresh", {id:"arena"}).then(readJson).catch(() => {}).finally(poll);
   }
-  if (!model.value) byId("configure-providers").open = byId("chatgpt").open = true;
+  if (!model.value) {
+    for (const id of ["configure-providers","chatgpt"]) byId(id).open = isOpen(id,true);
+  }
 }
 
 function post(path, body, signal) {
@@ -540,7 +567,8 @@ async function save(kind, body) {
   if (kind === "providers") {
     if (model.value.startsWith(body.id + "/")) clearConversation();
     online = online.filter(p => p.id !== body.id);
-    if (!body.delete) settingsError.textContent = "Saved. Online models refresh within one minute.";
+    if (body.id === "ollama") nextProbe = 0;
+    else if (!body.delete) settingsError.textContent = "Saved. Online models refresh within one minute.";
   }
   await loadRouter();
   if (kind === "tools" && body.enabled) {
@@ -563,11 +591,12 @@ function remove(kind, item, label = "Remove") {
   }, "mini");
 }
 
-function box(name, status) {
+function box(id, name, status) {
   const panel = element("details");
   const title = element("summary", name);
   if (status) title.append(element("small", status, "active"));
   panel.append(title);
+  restorePanel(panel,id);
   return panel;
 }
 
@@ -583,6 +612,59 @@ function field(form, label, type, value = "") {
   return input;
 }
 
+function ollamaForm(form, profile) {
+  form.parentElement.id = "ollama";
+  const ip = field(form, "IP address", "text", profile?.ip ?? "127.0.0.1");
+  ip.id = "ollama-ip";
+  ip.spellcheck = false;
+  const port = field(form, "Port", "number", profile?.port ?? 11434);
+  Object.assign(port, {id:"ollama-port", min:"1", max:"65535", step:"1"});
+  const endpoint = () => ({ip:ip.value.trim(),port:port.valueAsNumber});
+  const status = element("small");
+  status.setAttribute("role","status");
+  const count = n => n ? n + (n === 1 ? " model" : " models") + " available." : "Connected. Install a model in Ollama first.";
+  const current = online.find(p => p.id === "ollama");
+  if (profile) status.textContent = current ? count(current.models.length) : "No models available. Check the connection.";
+  const probe = async refresh => {
+    ++version;
+    status.className = "";
+    status.textContent = refresh ? "Refreshing models…" : "Testing connection…";
+    try {
+      const result = await readJson(await post("/local/ollama/test",endpoint()));
+      status.textContent = count(result.models.length);
+    } catch (error) {
+      status.className = "error";
+      status.textContent = error.message;
+    }
+    if (refresh) {
+      nextProbe = 0;
+      await probeProviders();
+      models();
+      renderApps();
+    }
+  };
+  const test = button("Test connection", () => {
+    if (form.reportValidity()) runSettings(() => probe(false));
+  });
+  form.append(element("small","No API key required. HTTP is unencrypted. Use a trusted network."), test, status,
+    element("button","Save provider"));
+  if (profile) {
+    const refresh = button("Refresh models", () => runSettings(() => probe(true)));
+    form.append(refresh,remove("providers",profile));
+    form.oninput = () => {
+      refresh.disabled = ip.value.trim() !== profile.ip || port.valueAsNumber !== profile.port;
+      status.textContent = "";
+    };
+  } else form.oninput = () => { status.textContent = ""; };
+  form.onsubmit = event => {
+    event.preventDefault();
+    runSettings(async () => {
+      await save("providers", {id:"ollama",...endpoint()});
+      byId("ollama").open = true;
+    });
+  };
+}
+
 function renderProviders() {
   byId("providers").replaceChildren();
   for (const id of Object.keys(names)) {
@@ -593,9 +675,13 @@ function renderProviders() {
       form.append(element("b", "OpenAI API" + (profile ? " · Saved" : "")));
       byId("openai-api").replaceChildren(form);
     } else {
-      const panel = box(names[id] + (profile ? " · Saved" : ""));
+      const panel = box("provider-" + id,names[id] + (profile ? " · Saved" : ""));
       panel.append(form);
       byId("providers").append(panel);
+    }
+    if (id === "ollama") {
+      ollamaForm(form,profile);
+      continue;
     }
     const base = id === "custom" && field(form, "Base URL", "url", profile?.base_url);
     const upstream = field(form, "Model ID", "text", profile?.model);
@@ -660,12 +746,11 @@ function renderApps() {
   const apps = [...router.apps];
   if (!apps.some(a => a.name.toLowerCase() === "openclaw")) apps.unshift({name:"OpenClaw"});
   byId("apps").replaceChildren(...apps.map(item => {
-    const panel = box(item.name, item.id && "Configured");
+    const panel = box("app-" + (item.id || "openclaw"),item.name, item.id && "Configured");
     panel.append(appForm(item));
     return panel;
   }));
   byId("app-form").replaceChildren(appForm({}));
-  byId("add-app").open = false;
 }
 
 function toolIds(scheduled) {
@@ -706,7 +791,7 @@ function renderTools() {
       panel.append(button(item.authorized ? "Reconnect with GitHub" : "Sign in with GitHub", () => connectArena(false)));
     }
     if (!arena || item.authorized) {
-      const info = box("Settings");
+      const info = box("server-" + item.id,"Settings");
       info.append(element("small",item.url),remove("tools",item,arena ? "Disconnect" : "Remove"));
       panel.append(info);
     }
