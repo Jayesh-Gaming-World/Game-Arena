@@ -186,3 +186,18 @@ details[open] > summary:after { transform: rotate(90deg); }
 #policy-message:empty { display: none; }
 #policy-history p { font-size: .85rem; padding-block: .4rem; border-top: 1px solid var(--line); }
 #permissions .central-lock { color: var(--gold); font-size: .78rem; grid-column: 1 / -1; flex-basis: 100%; padding: 0 0 .15rem; }
+
+.run-progress { color: var(--sub); font-size: .86rem; margin: .15rem 0 .5rem; overflow-wrap: anywhere; }
+.run-progress summary { font-weight: 450; padding: .25rem 0; width: fit-content; }
+.run-progress:not([data-finished]) summary::before {
+  content: ""; width: .48rem; height: .48rem; flex: none; border-radius: 50%; background: var(--gold);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-progress:not([data-finished]) summary::before { animation: progress-pulse 1s ease-in-out infinite alternate; }
+}
+@keyframes progress-pulse { to { opacity: .3; } }
+.run-progress ol { margin: .2rem 0; padding: .2rem .7rem; border-left: 2px solid var(--line); max-height: 14rem; overflow: auto; }
+.run-progress li { display: grid; grid-template-columns: 4em minmax(0,1fr) auto; gap: .45rem; padding: .2rem 0; }
+.run-progress li span:last-child, .run-progress summary span:last-child { font-variant-numeric: tabular-nums; }
+.run-progress li[data-status="Done"] span:first-child { color: var(--green); }
+.run-progress li[data-status="Failed"] span:first-child, .run-progress[data-finished="Failed"] summary { color: var(--red); }

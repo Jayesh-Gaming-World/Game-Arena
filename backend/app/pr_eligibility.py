@@ -1,5 +1,5 @@
 """Advisory PR eligibility. Never use discovery, normalization, or claim paths here."""
-from app import agent_management as management, agent_work, pr_workflow as flow
+from app import agent_management as management, agent_work, github_verification, pr_workflow as flow
 from app.db import get_connection
 
 REQUIRED = {"draft": {"build", "test"}, "change": {"build", "test", "fix"},
@@ -100,7 +100,8 @@ def _snapshot(identity, args):
 
 
 def _verify(row, stage, performer):
-    live = flow._observe(row["pr_number"], stage, performer[0])
+    with github_verification.advisory_preview(row["head_sha"]):
+        live = flow._observe(row["pr_number"], stage, performer[0])
     if any(row[k] != live[k] for k in ("pr_number", "feedback_id", "owner_login", "owner_actor")):
         return "Ownership changed"
     target, head, reason = flow._classify(live, row)
@@ -117,7 +118,7 @@ def _verify(row, stage, performer):
         if not current or any(current[k] != row[k] for k in current):
             return "Workflow changed"
         if stage in ("review", "merge"):
-            flow._independent(conn, live, performer)
+            flow._check_performer(conn, live, performer, stage)
         found = conn.execute("""
             SELECT status, fixer, fixer_actor FROM private_feedback WHERE id=%s
             UNION ALL SELECT status, fixer, fixer_actor FROM feedback WHERE id=%s LIMIT 1
@@ -133,8 +134,8 @@ def _verify(row, stage, performer):
 def preview(identity, args):
     performer, now, items, truncated = _snapshot(identity, args)
     candidates = [item for item in items if "row" in item]
-    # Rotate live GitHub checks each minute. Never advertise unchecked rows as eligible.
-    offset = (int(now.timestamp() // 60) * MAX_LIVE) % max(1, len(candidates))
+    # Rotate checks at the three-minute gateway cadence. Never advertise unchecked rows as eligible.
+    offset = (int(now.timestamp() // 180) * MAX_LIVE) % max(1, len(candidates))
     for index, item in enumerate(candidates[offset:] + candidates[:offset]):
         row = item.pop("row")
         if index >= MAX_LIVE:
@@ -150,4 +151,4 @@ def preview(identity, args):
             else:
                 item["status"] = "eligible"
     return dict(actor=performer[1], environment=args["environment"], server_time=now.isoformat(),
-                jobs=items, truncated=truncated)
+                jobs=items, truncated=truncated, github_quota=github_verification.quota_snapshot())
