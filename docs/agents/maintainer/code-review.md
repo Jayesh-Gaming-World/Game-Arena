@@ -139,13 +139,9 @@ Request changes, and list the fix, when a PR:
 ## Rule-file changes
 
 - Apply the [protected-file approval policy](../../ci.md) to the exact
-  current head. Verified maintainer authors can change ordinary code and
-  workflows without separate human approval. Only recognized safe edits
-  to agent instructions qualify for the routine documentation exemption.
-- Unclassified agent-instruction edits, CODEOWNERS and trusted-approver
-  changes require an independent eligible human maintainer's GitHub
-  approval. Contributor protections remain in force. An App or distributed
-  verdict cannot satisfy a required human approval.
+  current head. Verified direct maintainer authors are exempt from additional human approval
+  on all paths when the author matches the Lifecycle-Owner. App-authored protected
+  changes still require independent human approval. Contributor protections remain.
 - Authorized CI or Code Review Agents may author rule-file PRs under
   their verified identity. Agents must never submit reviews through a human
   maintainer's account or token.

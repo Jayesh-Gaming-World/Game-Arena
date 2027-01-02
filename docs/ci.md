@@ -167,19 +167,17 @@ administrator must separately align the GitHub ruleset with this policy before
 such PRs can merge without a human review. Keep contributor and safeguard
 protections enforced. This change does not configure a direct-main bypass.
 
-The protected-file approval policy distinguishes verified maintainer authors
-from contributors. Verified maintainers may change ordinary protected code
-and workflows without a separate human approval. The checker permits only
-recognized safe edits to agent instructions without human approval. Currently
-these are exact allowlisted spelling corrections in plain prose, such as
-`teh` to `the`, with unchanged file structure. Other edits need approval.
-Unclassified agent-instruction changes and changes to CODEOWNERS, trusted
-approvers, or approval and merge enforcement code and workflows require an
-independent eligible human maintainer's `APPROVED`
-review on the current head. Contributor protected-file changes retain the
-existing approval requirement. Contributor protections remain in force.
-Missing or ambiguous identity or diff evidence
-cannot establish an exemption.
+Under the protected-file approval policy, verified direct maintainer authors
+are exempt from additional human approval on all paths. This includes agent
+instructions, workflows, CODEOWNERS, trusted approvers and enforcement code.
+The verified GitHub author must match the Lifecycle-Owner. Contributor protections
+remain in force. App-authored protected changes require independent human approval
+on the current head. Every PR still requires independent review and green CI.
+
+To restore the earlier path-specific checks, set
+`REQUIRE_EXTRA_MAINTAINER_APPROVAL` to true in both `tools/check_pr_rules.mjs`
+and `backend/app/distributed_review.py` in a reviewed change. Update the
+policy tests and instructions in that change.
 
 The human approver must be a different principal from the verified author
 and Lifecycle-Owner. An older head, bot approval or another identity for the

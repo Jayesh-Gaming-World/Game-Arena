@@ -366,6 +366,7 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
     monkeypatch.setattr(review, "_verified_main_green", lambda: 20001)
 
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md"}])
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", True)
     with pytest.raises(review.DistributedReviewError, match="human maintainer"):
         invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-no-human"))
     monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [{
@@ -386,6 +387,8 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
         invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-contributor"))
     with db.get_connection() as connection:
         connection.execute("UPDATE approved_contributors SET role='owner' WHERE github_login_lower=%s", (OWNER.login,))
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", False)
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [])
     reserved = invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-ok"))
     assert reserved["acquired"] is True and reserved["rule_files_touched"] is True
     assert reserved["reservation"]["state"] == "reserved"
@@ -620,7 +623,7 @@ def test_agent_instruction_classifier_matches_shared_cases():
                                                  case["beforeText"], case["afterText"]), case["name"]
 
 
-def test_maintainer_protected_policy_requires_approval_for_safeguards(review_db, monkeypatch):
+def test_only_verified_direct_maintainers_exempt_on_all_paths(review_db, monkeypatch):
     binding = review._pr_binding(make_pr(PR, 1), PR)
     with db.get_connection() as connection:
         ordinary = [{"filename": ".github/workflows/browser-tests.yml", "status": "modified"}]
@@ -629,8 +632,10 @@ def test_maintainer_protected_policy_requires_approval_for_safeguards(review_db,
                      "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
                      "backend/app/pr_lifecycle.py", "backend/app/pr_workflow.py", "backend/app/workflow_evidence.py",
                      ".github/workflows/lobby-smoke.yml", "AGENTS.md"]:
-            with pytest.raises(review.DistributedReviewError, match="human maintainer"):
-                review._verified_protected_files(connection, binding, files=[{"filename": path}], reviews=None)
+            assert review._verified_protected_files(connection, binding, files=[{"filename": path}], reviews=None)
+        with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+            review._verified_protected_files(connection, {**binding, "author_type": "Bot"},
+                                             files=ordinary, reviews=None)
         with pytest.raises(review.DistributedReviewError, match="human maintainer"):
             review._verified_protected_files(connection, {**binding, "author_login": CONTRIBUTOR.login},
                                              files=ordinary, reviews=None)
