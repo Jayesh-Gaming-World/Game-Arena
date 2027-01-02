@@ -200,7 +200,7 @@ def capabilities_for(checks: dict) -> list[str]:
     )]
 
 
-def _authorize(connection, identity: Identity) -> None:
+def _authorize(connection, identity: Identity, *, lock=True) -> None:
     # OAuth already checks the live scope allowlist; also require an active
     # approved contributor row, independently of discovery and tool schemas.
     if (not isinstance(identity, Identity) or WRITE not in identity.scopes
@@ -212,8 +212,7 @@ def _authorize(connection, identity: Identity) -> None:
     row = connection.execute("""
         SELECT mcp_github_user_id FROM approved_contributors
         WHERE github_login_lower = %s AND status = 'active'
-        FOR SHARE
-    """, (identity.login.lower(),)).fetchone()
+    """ + (" FOR SHARE" if lock else ""), (identity.login.lower(),)).fetchone()
     if row is None or row["mcp_github_user_id"] not in (None, identity.user_id):
         raise AgentWorkError("An authenticated approved Feedback MCP writer is required.")
 

@@ -23,12 +23,10 @@ propose wording in their PR body for a maintainer agent to apply. Every
 rule-file pull request follows the [protected-file approval policy](../ci.md)
 for the current head.
 
-Every PR requires independent review, including maintainer PRs. Verified
-maintainers can change ordinary code and workflows without separate human
-approval. Routine agent
-instructions qualify only for the checker's recognized safe-edit exemption.
-Unclassified agent-instruction edits and changes to CODEOWNERS or trusted
-approvers require independent human approval on the current head.
+Every PR requires independent review, including maintainer PRs. Verified direct
+maintainer authors are exempt from additional human approval on all paths
+when the author matches the Lifecycle-Owner. App-authored protected changes
+still require independent human approval on the current head.
 Contributor protection and required CI and review remain in force.
 
 This page is the public contract for who takes care of each pull request. It

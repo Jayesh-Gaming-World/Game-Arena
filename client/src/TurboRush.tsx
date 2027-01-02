@@ -74,7 +74,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
   const boosts = useBoosts("turbo_rush");
-  const garage = useGarage(useGameSessionVisible());
+  // The shop can equip a car over this game, so reload once an overlay closes.
+  const garage = useGarage(useGameSessionVisible() && !blocked);
   // Like the score multiplier, paint belongs to the run already in progress.
   const [runPaint, setRunPaint] = useState<string | null>(null);
   // Select the next Solo track in setup; a live race cannot change its theme.

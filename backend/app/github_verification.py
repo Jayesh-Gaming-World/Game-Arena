@@ -1,4 +1,8 @@
-"""Live GitHub reads for PR verification. Only cache throttling, never evidence."""
+"""Live GitHub reads. Only advisory eligibility previews may reuse PR and CI data."""
+from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
+import hashlib
 import json
 import logging
 import math
@@ -12,6 +16,51 @@ from app.runtime_config import getenv
 _log = logging.getLogger(__name__)
 _lock = threading.Lock()
 _resume = {}  # Process-local, separate anonymous and authenticated quotas.
+
+
+_preview = ContextVar("eligibility_preview", default=None)
+_cache = OrderedDict()
+_quota = {}
+_cache_gates = [threading.Lock() for _ in range(32)]
+_PREVIEW_TTL = 60
+_MAX_BYTES = 8_000_000
+
+
+@contextmanager
+def advisory_preview(head):
+    """Scope reuse to one synchronous observation, never a claim or mutation."""
+    marker = _preview.set((head, set()))
+    try:
+        yield
+    finally:
+        _preview.reset(marker)
+
+
+def _credential(token):
+    return hashlib.sha256(token.encode()).digest()
+
+
+def _record_quota(headers, token):
+    try:
+        remaining, limit, reset = (int(headers["x-ratelimit-" + name])
+                                   for name in ("remaining", "limit", "reset"))
+    except (KeyError, TypeError, ValueError):
+        return
+    if not (0 <= remaining <= limit and limit > 0 and reset > 0):
+        return
+    with _lock:
+        _quota.clear()
+        _quota[_credential(token)] = dict(authenticated=bool(token), remaining=remaining,
+                                          limit=limit, reset=reset, checked_at=int(time.time()))
+
+
+def quota_snapshot():
+    credential = _credential(getenv("GITHUB_TOKEN", "").strip())
+    with _lock:
+        sample = _quota.get(credential)
+        if sample and sample["reset"] > time.time():
+            return sample.copy()
+    return None
 
 
 class VerificationError(Exception):
@@ -49,6 +98,34 @@ def _delay(response):
 def read(path, *, limit, params=None, missing_ok=False, anonymous_limit=None):
     """Only internal API paths, no redirects, no credential downgrade on error."""
     token = getenv("GITHUB_TOKEN", "").strip()
+    scope = _preview.get()
+    if not scope or path.split("/", 4)[3:4] not in (["pulls"], ["actions"]):
+        return _fetch(path, token, limit, params, missing_ok, anonymous_limit)
+
+    # Keep the second PR read at the end of an observation live to catch head races.
+    head, seen = scope
+    key = (_credential(token), head, path, str(httpx.QueryParams(params)), limit, missing_ok, anonymous_limit)
+    if key in seen:
+        return _fetch(path, token, limit, params, missing_ok, anonymous_limit)
+    seen.add(key)
+    # Coalesce simultaneous advisory reads without holding the global lock during I/O.
+    with _cache_gates[hash(key) % len(_cache_gates)]:
+        with _lock:
+            hit = _cache.get(key)
+        if hit and hit[0] > time.monotonic():
+            return json.loads(hit[1])
+        result = _fetch(path, token, limit, params, missing_ok, anonymous_limit)
+        if result:
+            raw = json.dumps(result, separators=(",", ":")).encode()
+            with _lock:
+                _cache[key] = (time.monotonic() + _PREVIEW_TTL, raw)
+                _cache.move_to_end(key)
+                while len(_cache) > 128 or sum(len(v[1]) for v in _cache.values()) > _MAX_BYTES:
+                    _cache.popitem(last=False)
+        return result
+
+
+def _fetch(path, token, limit, params, missing_ok, anonymous_limit):
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "game-arena-distributed-review"}
     if token:
@@ -62,6 +139,7 @@ def read(path, *, limit, params=None, missing_ok=False, anonymous_limit=None):
                 with client.stream("GET", "https://api.github.com/" + path, params=params,
                                    headers=headers) as response:
                     status = response.status_code
+                    _record_quota(response.headers, token)
                     if status == 404 and missing_ok:
                         return {}
                     if status != 200:
