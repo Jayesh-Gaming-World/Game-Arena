@@ -46,12 +46,16 @@ def test_in_progress_records_the_signed_in_writer_as_fixer(client, github):
     assert created["fixer"] is None and created["in_progress_at"] is None
 
 
-def test_another_developer_taking_over_becomes_the_fixer_and_the_clock_keeps_running(client, github):
+def test_another_developer_needs_explicit_handoff_and_the_clock_keeps_running(client, github):
     report = add_report(client)
     first = triage(client, writer(client, github), report, status="in_progress", fixer_actor="grok-bot")
     again = triage(client, writer(client, github), report, status="in_progress", priority="P1")
     assert again["in_progress_at"] == first["in_progress_at"]
-    second = triage(client, writer(client, github, "second-writer"), report, status="in_progress")
+    other = writer(client, github, "second-writer")
+    blocked = call(client, other, "triage_feedback", id=report, status="in_progress")
+    assert blocked["isError"] and "already in progress" in blocked["content"][0]["text"]
+    triage(client, writer(client, github), report, fixer="second-writer (GitHub)", fixer_actor="grok-bot")
+    second = triage(client, other, report, status="in_progress")
     assert second["fixer"] == "second-writer (GitHub)"
     assert second["in_progress_at"] == first["in_progress_at"]
 

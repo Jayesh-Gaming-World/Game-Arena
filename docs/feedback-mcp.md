@@ -44,9 +44,33 @@ refresh or reconnect the MCP. The agent never skips the step or works around
 it without the MCP.
 
 Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
-`create_feedback` needs writer access. It files a new open report; only `message` is required, and
+`create_feedback` needs writer access. It requires `message` and `reporter_actor`. The
 `reporter` (who filed the report) defaults to the signed-in GitHub username. Reports return the
 name as `reporter`; the legacy argument `player_name` is still accepted as an alias for `reporter`.
+
+## Check for duplicate work
+
+Search with `list_feedback(similar_to="…")` before filing. The search accepts the
+usual filters, includes historical reports by default and returns short
+summaries in relevance order. Inspect the original report to confirm intent.
+Writers with read access see `active_claim` with the working actor, stage,
+expiry and PR number when applicable. A null claim means no live lease was
+found. The fixer can remain assigned while offline.
+
+`create_feedback` checks open, in-progress and fixed reports again inside a
+serialized transaction. It compares normalized wording and word overlap.
+Different descriptions of the same intent can still escape this check.
+A possible duplicate returns `created=false`, `reason=possible_duplicate`,
+up to five `matches` and a next action. No ticket is created or assigned.
+Write-only grants receive no report details. Successful creates keep the
+original report response. Closed or deployed work can be reported again
+for a genuine regression.
+
+Start only assigned work with `triage_feedback` and an explicit `fixer_actor`.
+Competing starts cannot replace a different fixer or actor. A deliberate
+handoff by the assigned account or a maintainer sets the new fixer and actor
+without resending `status=in_progress`. Use the normal pre-PR lease and PR
+workflow whenever applicable. A match never grants permission to take over.
 
 ## Reusable learnings
 

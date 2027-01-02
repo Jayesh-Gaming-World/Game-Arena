@@ -19,6 +19,7 @@ from app import agent_management, agent_work, distributed_review, bot_actions, b
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
+from app import feedback_duplicates
 from tools.feedback import (
     AUTHOR_BRANCH_MAX,
     AUTHOR_NOTE_MAX,
@@ -34,7 +35,6 @@ from tools.feedback import (
     all_feedback,
     apply_close,
     apply_triage,
-    create_report,
     explicitly_clears_fixer,
     filter_feedback,
     fixer_actor_required_message,
@@ -172,8 +172,10 @@ TOOLS = [
         "when filed from a game, scope, game, tags and learning, plus fixer and in_progress_at (UTC). Use scope "
         "all_games or multiplayer, or has_learning true, to collect reusable "
         "lessons before designing a new game. Combine status in_progress with fixer to find one "
-        "developer's in-progress tickets. Page through results with offset.",
+        "developer's in-progress tickets. Page through results with offset. "
+        "Search with similar_to before filing to see likely matches and assignments.",
         _schema({
+            "similar_to": {"type": "string", "minLength": 1, "maxLength": 1000},
             "status": {"type": "string", "enum": STATUSES},
             "kind": {"type": "string", "enum": KINDS},
             "game": {"type": "string", "maxLength": 80, "description":
@@ -212,7 +214,9 @@ TOOLS = [
     ),
     _tool(
         "create_feedback", "Create feedback ticket",
-        "File a new open feedback ticket. message and reporter_actor are required. reporter (the name of who "
+        "Search list_feedback with similar_to first. A likely duplicate returns created=false and matches "
+        "without filing. Stop and report the existing assignment. Otherwise file a new open feedback ticket. "
+        "message and reporter_actor are required. reporter (the name of who "
         "filed it) defaults to your GitHub username, and is tagged (GitHub) unless it already ends "
         "with an account tag. The legacy name player_name is still accepted for reporter. "
         "reporter_actor is the kebab-case actor that filed the ticket, e.g. grok-bot, chatgpt, claude, gemini or human.",
@@ -742,6 +746,15 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
             )
         except ValueError as error:
             raise ToolError(str(error)) from error
+        if "similar_to" in arguments:
+            query = arguments["similar_to"]
+            if not isinstance(query, str) or not query.strip() or len(query) > 1000:
+                raise ToolError("similar_to must be a nonblank string of up to 1000 characters.")
+            matches = feedback_duplicates.rank(query, [row.model_dump() for row in rows])
+            with get_connection() as connection:
+                page = feedback_duplicates.summaries(connection, matches[offset:offset + limit],
+                                                     show_claims=WRITE in identity.scopes)
+            return {"feedback": page, "total_matching": len(matches), "offset": offset}
         page = rows[offset:offset + limit]
         return {
             "feedback": [row.model_dump() for row in page],
@@ -760,12 +773,14 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
                 "grok-bot, chatgpt, claude, gemini or human."
             )
         try:
-            created = create_report(FeedbackMcpCreate(**arguments), identity.login)
+            created = feedback_duplicates.create_or_match(
+                FeedbackMcpCreate(**arguments), identity.login, can_read=READ in identity.scopes)
         except ValidationError as error:
             details = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
             raise ToolError(details) from error
-        log.info("Feedback MCP: %s ran create_feedback and opened report %s", identity.login, created.id)
-        return created.model_dump()
+        if "id" in created:
+            log.info("Feedback MCP: %s ran create_feedback and opened report %s", identity.login, created["id"])
+        return created
 
     feedback_id = arguments.get("id")
     if type(feedback_id) is not int or not 0 < feedback_id <= 2_147_483_647:
@@ -783,7 +798,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
                                       arguments.get("claim_id"), arguments.get("validator_actor"))
 
     try:
-        options = {"resolution_guard": guard} if name == "close_feedback" else {}
+        options = {"resolution_guard": guard} if name == "close_feedback" else {"triage_identity": identity}
         result = apply(feedback_id, model(**changes), actor_label(identity.login, "github"),
                        require_fixer_actor=True, **options)
     except pr_lifecycle.LifecycleError as error:
