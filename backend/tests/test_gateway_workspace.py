@@ -131,6 +131,14 @@ class WorkspaceTest(unittest.IsolatedAsyncioTestCase):
             await self.ws.call("git_push", {})
         self.assertFalse(any(c.args[0] == "push" for c in self.ws._git.await_args_list))
 
+    def test_draft_title_normalizes_matching_suffix_and_preserves_pr_references(self):
+        for title in ("Example", "Example (#123)", "Example (Feedback #123) "):
+            self.assertEqual(gw._draft_title(title, 123), "Example (Feedback #123)")
+        self.assertEqual(gw._draft_title("Fix PR (#88)", 123), "Fix PR (#88) (Feedback #123)")
+        for title in ("Example (#88)", "Example (Feedback #88)", "(Feedback #123)"):
+            with self.assertRaises(HTTPException):
+                gw._draft_title(title, 123)
+
     async def test_new_draft_header_and_upstream_destination(self):
         self.ws._bind(owner="octocat", branch=self.branch, head_sha="b" * 40, feedback_id=123)
         url = "https://github.com/" + gw.REPO + "/pull/10"
@@ -139,7 +147,7 @@ class WorkspaceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.ws.call("github_open_draft", dict(title="Example", body="Tests passed")), url)
         argv = self.run_tool.await_args.args
         self.assertIn("repos/" + gw.REPO + "/pulls", argv)
-        self.assertIn("title=Example (#123)", argv)
+        self.assertIn("title=Example (Feedback #123)", argv)
         self.assertIn("draft=true", argv)
         self.assertIn(f"body=Feedback: `#123`\nLifecycle-Owner: octocat (router)\nRules: {self.sha}\n\nTests passed", argv)
         self.assertEqual(self.ws.binding()["number"], 10)

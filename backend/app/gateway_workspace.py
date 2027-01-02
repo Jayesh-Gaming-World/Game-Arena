@@ -44,6 +44,19 @@ def _number(value):
     return value
 
 
+def _draft_title(title: str, feedback_id: int) -> str:
+    title = title.strip()
+    suffix = re.search(r"\((Feedback\s+)?#\s*([0-9]+)\)$", title, re.I)
+    if suffix:
+        summary = title[:suffix.start()].rstrip()
+        # A legacy "PR (#N)" refers to another pull request.
+        if suffix[1] or not re.search(r"\b(?:pr|pull\s+request)$", summary, re.I):
+            require(suffix[2] == str(feedback_id), "The title must match the branch feedback ID.")
+            title = summary
+    require(title, "Provide a pull request summary.")
+    return f"{title} (Feedback #{feedback_id})"
+
+
 def _safe_path(name, write=False):
     require(isinstance(name, str) and 0 < len(name) < 512 and name.isascii() and name.isprintable())
     require(not name.startswith(("/", "-", ":")) and "\\" not in name)
@@ -113,6 +126,10 @@ class Workspace:
             d("files", True, "files_write", "Create or replace UTF-8 source on the selected branch.", path=str, content=str),
             d("github", False, "git_status", "Show the local branch and changed paths."),
             d("github", False, "git_diff", "Show local changes to tracked source."),
+            d("github", False, "github_check_merge_pr", "Read-only GitHub App merge preflight. No claim or merge.",
+              number=int, head_sha=str),
+            d("github", True, "github_merge_pr", "Confirm and merge a reviewed PR through the gated GitHub App. Exact full head SHA required.",
+              number=int, head_sha=str),
             d("github", False, "github_list_prs", "List open Game Arena PRs."),
             d("github", False, "github_get_pr", "Get live PR identity and head.", number=int),
             d("github", False, "github_checks", "List CI check statuses.", number=int),
@@ -285,7 +302,7 @@ class Workspace:
         await self._git("fetch", "origin", "main")
         rules = await self._git("log", "-1", "--format=%H", "origin/main", "--", *RULES)
         require(SHA.fullmatch(rules))
-        title = args["title"] + f" (#{work['feedback_id']})"
+        title = _draft_title(args["title"], work["feedback_id"])
         body = (f"Feedback: `#{work['feedback_id']}`\nLifecycle-Owner: {login} ({self.actor})\n"
                 f"Rules: {rules}\n\n{args['body']}")
         opened = json.loads(await _run("gh", "api", "--hostname", "github.com", "-X", "POST",
