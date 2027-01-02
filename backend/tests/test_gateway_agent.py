@@ -148,3 +148,24 @@ def test_scheduled_local_tools_never_expand_and_revocation_blocks_dispatch(tmp_p
                 pass
 
     asyncio.run(run())
+
+
+def test_close_releases_actor_when_validation_cleanup_raises(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    import pytest
+    from app.gateway_agent import AgentTurn, validation
+
+    turn = object.__new__(AgentTurn)
+    turn.cfg = SimpleNamespace(actor="worker")
+    turn.runtime = SimpleNamespace(active={"worker": turn})
+    turn.validation = SimpleNamespace(job=object())
+    turn.agent = SimpleNamespace(close=AsyncMock())
+    cleanup = Mock(side_effect=OSError("cleanup failed"))
+    monkeypatch.setattr(validation.git, "cleanup_validation", cleanup)
+    with pytest.raises(OSError, match="cleanup failed"):
+        asyncio.run(turn.close())
+    assert not turn.runtime.active
+    turn.agent.close.assert_awaited_once()
+    cleanup.assert_called_once_with(turn.validation.job)

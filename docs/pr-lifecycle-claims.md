@@ -322,10 +322,11 @@ after positive read-back by the current claim holder:
 | `pr_merge` | `merge` | Confirm all gates and the approved head, then verify the actual merge on GitHub |
 | `draft_build` or `address_ci_failures` | `mark_ready` | Current draft head and local verification confirmed; confirm non-draft state after mutation |
 | `post_merge_verification` | `mark_fixed` | Confirm upstream merge and exact report; read back fixed status |
-| `post_merge_verification` | `sync_fork` | Verify ancestry and expected tip before a non-force update; read back new tip |
+| `post_merge_verification` | `sync_fork` | Legacy action for recovery only. New validations use upstream main without a fork sync. |
 | `post_merge_verification` | `close_feedback` | Verify merged revision, required tests and visual/docs evidence; read back closed status |
 
-The service also serializes `sync_fork` actions across all actors for the
+New validations check a clean upstream checkout and leave personal forks untouched.
+The service still serializes legacy `sync_fork` actions across all actors for the
 same contributor, because different post-merge jobs may target the same
 fork branch. The lock remains held during reconciliation. Each
 worker must still reconcile GitHub and the linked feedback before every

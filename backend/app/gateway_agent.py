@@ -10,6 +10,7 @@ import time
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
+from app import gateway_validation as validation
 from app.agent_sandbox.recovery import Recovery, RECOVERY_POLICY
 from app.agent_sandbox.turn import RecoveryTurn
 from app.gateway_agent_arena import ArenaAgent
@@ -161,13 +162,17 @@ class AgentTurn(RecoveryTurn, ReadBatches):
         self.body.tools = []
         self.bindings = {}
         self.agent = None
+        self.validation = validation.Validation(self)
         self.spent = 0
         self.remaining = 32
 
     async def close(self):
         self.runtime.active.pop(self.cfg.actor, None)
-        if self.agent:
-            await self.agent.close()
+        try:
+            if self.agent:
+                await self.agent.close()
+        finally:
+            validation.git.cleanup_validation(self.validation.job)
 
     def activity(self, name, status, detail):
         row = self.runtime.store.log(self.body.model, self.cfg.actor, name, status, detail)
@@ -211,6 +216,7 @@ class AgentTurn(RecoveryTurn, ReadBatches):
             if entry[0] in GROUPS and entry[2].function.name not in allowed:
                 continue
             self.add(*entry, self.workspace_call)
+        self.validation.install()
         custom = [key for key in ids if key != "arena"]
         if custom:
             tools, invoke = await self.runtime.tools.discover(custom, False)
@@ -238,6 +244,8 @@ class AgentTurn(RecoveryTurn, ReadBatches):
             "Report actual results and blockers. No silent retries of writes.")
         if identity.get("ready") and permissions.keys() - {"arena"}:
             policy += "\nCurrent upstream instructions:\n" + await self.workspace.rules()
+        if validation.CLAIM in self.bindings:
+            policy += validation.POLICY
         self.body.messages.insert(0, Message(role="system", content=policy))
 
     async def guard(self, name, args):
@@ -270,6 +278,9 @@ class AgentTurn(RecoveryTurn, ReadBatches):
         args = json.loads(call.function.arguments)
         if not isinstance(args, dict):
             raise HTTPException(422, "Invalid tool arguments.")
+        self.validation.guard(name, mutating)
+        if self.validation.pr and name == "docker_test":
+            invoke = self.validation.test
         destination = self.body.messages if results is None else results
         deferred = self.deferred(name, mutating)
         if deferred:

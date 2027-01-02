@@ -327,7 +327,7 @@ the owner is responsible for finishing the task, not merging it.
    assistant host cannot run it.
 4. After a verified merge, the owner resumes [AGENTS.md steps 6–8](AGENTS.md):
    record merge/implementation, confirm `fixed` (the maintainer may have
-   already set it), sync the fork and isolated workspace safely, verify
+   already set it), prepare a clean checkout of upstream main, verify
    merged behavior and close only with evidence. Recheck status and refs
    before each write. CI alone is not post-merge visual verification.
    Never write test player data to production.
@@ -752,7 +752,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   `post_merge_verification` job with `claim_pr_job` (`job_type: "post_merge_verification"`), using the merge commit
   SHA. If the claim is not acquired, do not run the verification on behalf of
   another holder and do not close the feedback item. Lock the applicable
-  `mark_fixed`, `sync_fork` and `close_feedback` actions with
+  `mark_fixed` and `close_feedback` actions with
   `begin_pr_action`, finish each verified action with `finish_pr_action`, renew
   with `renew_pr_claim` while working, and complete the job with
   `complete_pr_job` after the feedback item is closed and read back.
@@ -1045,8 +1045,8 @@ every selected check passing. See
 - Keep feedback `in_progress` until GitHub confirms a maintainer merged the
   PR into upstream `main`. Record the PR link and implementation, preserve
   the learning metadata and confirm the report is `fixed`.
-- Check that upstream contains the merge. Fast-forward your fork, then the
-  isolated checkout, and verify all three SHAs match. Stop on divergence.
+- Check that upstream contains the merge. Verify the isolated checkout matches
+  upstream main before testing and closing. Leave personal forks untouched.
   Before post-merge verification and before closing, atomically claim the
   `post_merge_verification` lifecycle job with `claim_pr_job`
   (`job_type: "post_merge_verification"`) (see
