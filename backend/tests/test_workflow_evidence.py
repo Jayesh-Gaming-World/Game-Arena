@@ -10,6 +10,8 @@ from app import workflow_evidence as evidence
 from app.pr_lifecycle import LifecycleError
 from test_distributed_review import HEAD, NEXT, OTHER, OWNER, PR, REVIEWER, review_db  # noqa: F401
 
+REAL_MAIN_GREEN = review._verified_main_green
+
 
 def test_configured_token_only_reaches_upstream_and_redirect_is_rejected(monkeypatch):
     paths = []
@@ -32,7 +34,6 @@ def ready(review_db, monkeypatch):
     raw = review_db[0][PR]
     raw["base"]["sha"] = NEXT
     raw["changed_files"] = 1
-    monkeypatch.setattr(review, "_live_main_sha", lambda: NEXT)
     monkeypatch.setattr(maintainer_ci, "verify", Mock(return_value=10001))
     monkeypatch.setattr(evidence, "_metadata", Mock(side_effect=AssertionError("Unexpected GitHub request")))
     monkeypatch.setattr(evidence, "_trusted_human", lambda login, uid: login in (REVIEWER.login, OTHER.login))
@@ -55,11 +56,39 @@ def test_current_head_independent_verdict_and_main_required(ready, monkeypatch):
     assert evidence.observe(PR)["verdict"] == "changes_requested"
     reviews.append(_review(OTHER, "DISMISSED", number=3))
     reviews.append(_review(REVIEWER, "COMMENTED", number=4))
-    monkeypatch.setattr(review, "_live_main_sha", lambda: "c" * 40)
+    monkeypatch.setattr(review, "_verified_main_green", Mock(side_effect=review.DistributedReviewError("Main is red")))
     data = evidence.observe(PR)
     assert data["verdict"] == "approved" and not data["main_green"]
     monkeypatch.setattr(pr_workflow, "was_builder", lambda connection, number, login: login == REVIEWER.login)
     assert evidence.observe(PR)["verdict"] is None
+
+
+@pytest.mark.parametrize("main, green", [
+    ({}, True),
+    ({"conclusion": "failure"}, False),
+    ({"status": "in_progress", "conclusion": None}, False),
+    ({"head_sha": NEXT}, False),  # only an older main commit has a green run
+])
+def test_pr_behind_main_needs_green_live_main_not_a_newer_base(ready, monkeypatch, main, green):
+    live_main = "c" * 40
+    assert ready["base"]["sha"] != live_main
+    monkeypatch.setattr(review, "_verified_main_green", REAL_MAIN_GREEN)
+    monkeypatch.setattr(review, "_live_main_sha", lambda: live_main)
+    monkeypatch.setattr(review, "_github_get", lambda *args: {"workflow_runs": [
+        {"id": 20001, "event": "push", "head_branch": "main", "head_sha": live_main, "status": "completed",
+         "conclusion": "success", "run_attempt": 1, **main}]})
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [_review(REVIEWER)])
+    data = evidence.observe(PR, stage="merge")
+    assert data["ci"] == "green" and data["approvals"] and data["verdict"] == "approved"
+    assert data["main_green"] is green and data["main_run_id"] == (20001 if green else None)
+
+
+def test_base_change_during_merge_verification_is_rejected(ready, monkeypatch):
+    changed = deepcopy(ready)
+    changed["base"]["sha"] = "c" * 40
+    monkeypatch.setattr(review, "_fetch_pr", Mock(side_effect=[ready, changed]))
+    with pytest.raises(LifecycleError, match="changed during verification"):
+        evidence.observe(PR, stage="merge")
 
 
 def test_untrusted_human_and_app_self_comment_cannot_authorize(ready, monkeypatch):
