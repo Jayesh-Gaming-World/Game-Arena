@@ -220,11 +220,13 @@ function explicitFeedbackIds(text) {
 }
 
 /**
- * Feedback ID in a trailing "(#N)" at the end of the PR title, or null.
+ * Feedback ID in a trailing "(Feedback #N)" or legacy "(#N)" at the end of the PR title, or null.
  * "PR (#N)" and "pull request (#N)" are pull-request mentions, not feedback IDs.
  */
 export function trailingTitleFeedbackId(title = "") {
   const trimmed = String(title ?? "").trim();
+  const labeled = /\(Feedback #([0-9]+)\)$/.exec(trimmed);
+  if (labeled) return Number(labeled[1]);
   const trailing = /\(#\s*(\d+)\)\s*$/.exec(trimmed);
   if (!trailing) return null;
   // "(PR #N)" does not match this pattern, but guard against "PR (#N)".
@@ -339,7 +341,7 @@ export function bodyFeedbackIds(body = "") {
 /**
  * Collect feedback IDs referenced in the PR title and body.
  * Recognized: "Feedback: #N", "Feedback #N", "feedback item #N" (title or body),
- * and a trailing "(#N)" in the title. Mentions of pull requests ("PR #N",
+ * and a trailing "(Feedback #N)" or legacy "(#N)" in the title. Mentions of pull requests ("PR #N",
  * "pull/N", "pull request #N") are never feedback references.
  */
 export function findFeedbackIds({ title = "", body = "" } = {}) {
@@ -450,12 +452,12 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   const bodyIds = bodyFeedbackIds(body);
   const titleId = trailingTitleFeedbackId(title);
   const titleSuffixHint =
-    'PR title must end with "(#<id>)" matching the linked feedback item, for example "Fix lobby layout (#<id>)".';
+    'PR title must end with "(Feedback #<id>)" matching the linked feedback item, for example "Fix lobby layout (Feedback #<id>)".';
   if (feedbackIds.length === 0) {
     errors.push(
       "No feedback item referenced. Every PR must reference exactly one Game Arena feedback item " +
-        'with "Feedback: `#<id>`" in the PR body, and the PR title must end with "(#<id>)" matching that item, ' +
-        'for example "Fix lobby layout (#<id>)". See AGENTS.md.',
+        'with "Feedback: `#<id>`" in the PR body, and the PR title must end with "(Feedback #<id>)" matching that item, ' +
+        'for example "Fix lobby layout (Feedback #<id>)". See AGENTS.md.',
     );
   } else if (feedbackIds.length > 1) {
     errors.push(
@@ -466,14 +468,14 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   if (bodyIds.length === 0 && feedbackIds.length > 0) {
     errors.push(
       'PR body must include "Feedback: `#<id>`" for the linked feedback item. ' +
-        'A trailing "(#<id>)" in the title does not replace the body line. See AGENTS.md.',
+        'A trailing "(Feedback #<id>)" in the title does not replace the body line. See AGENTS.md.',
     );
   }
   if (titleId === null && feedbackIds.length > 0) {
     errors.push(titleSuffixHint + " See AGENTS.md.");
   } else if (titleId !== null && bodyIds.length === 1 && titleId !== bodyIds[0]) {
     errors.push(
-      `PR title ends with "(#${titleId})" but the PR body links Feedback: #${bodyIds[0]}. ` +
+      `PR title identifies feedback #${titleId} but the PR body links Feedback: #${bodyIds[0]}. ` +
         titleSuffixHint + " See AGENTS.md.",
     );
   }

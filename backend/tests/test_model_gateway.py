@@ -68,6 +68,7 @@ def test_local_browser_and_openclaw_prompt_routing(monkeypatch, tmp_path):
                 "model": "review", "stream": True, "messages": [{"role": "user", "content": prompt}],
             })
             assert result.status_code == 200
+            assert ('"run_usage"' in result.text) == (path == "/local/chat")
             assert "Local test reply" in result.text and "data: [DONE]" in result.text
         assert [call["model"] for call in calls] == ["test-model", "test-model"]
         assert [call["input"][0]["content"] for call in calls] == ["Developer prompt", "OpenClaw prompt"]
