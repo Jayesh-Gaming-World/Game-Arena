@@ -122,7 +122,7 @@ class Workspace:
             d("github", True, "git_push", "Push this branch to your fork without force."),
             d("github", True, "github_open_draft", "Open a draft PR. Provide Summary, Checklist and Verification sections.",
               title=str, body=str),
-            d("terminal", True, "terminal_run", "Run shell in an offline disposable Docker snapshot.", command=str),
+            d("terminal", True, "terminal_run", "Use pwd, ls, cat, head, wc -l or grep in the local workspace sandbox. App runs and tests use Docker. No shell chaining.", command=str),
             d("docker", True, "docker_build", "Run npm run build in an offline Docker snapshot."),
             d("docker", True, "docker_test", "Run a single tools/*.test.mjs or backend/tests/test_*.py in Docker.", path=str),
         ]
@@ -424,7 +424,11 @@ class Workspace:
                         await asyncio.sleep(.5)
                     else:
                         raise HTTPException(503, "Disposable PostgreSQL did not start.")
-                script = ('set -e; mkdir /tmp/source; cd /tmp/source; cp -R /snapshot/. .; '
+                # Some offline images ship npm's npx entry point without a PATH link.
+                script = ('set -e; export npm_config_offline=true EXPO_OFFLINE=1 CI=1; '
+                          'if ! command -v npx >/dev/null && [ -x /usr/local/lib/node_modules/npm/bin/npx-cli.js ]; then '
+                          'ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /tmp/npx; export PATH="/tmp:$PATH"; fi; '
+                          'mkdir /tmp/source; cd /tmp/source; cp -R /snapshot/. .; '
                           'mkdir -p client; ln -s /app/node_modules node_modules; ln -s /app/client/node_modules client/node_modules; exec "$@"')
                 return await _run("docker", "run", "--rm", "--pull=never", "--name", tag, "--network", network,
                                   "--read-only", "--user=1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges",
@@ -463,6 +467,9 @@ class Workspace:
             if not names:
                 return ""
             return (await self._git("diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", *names))[:LIMIT]
-        if name in ("terminal_run", "docker_build", "docker_test"):
+        if name == "terminal_run":
+            from app.agent_sandbox.dispatch import terminal
+            return await terminal(self, args["command"])
+        if name in ("docker_build", "docker_test"):
             return await self._docker(name, args)
         return await self._git_change(name, args)
