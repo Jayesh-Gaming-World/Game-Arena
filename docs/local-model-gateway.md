@@ -241,3 +241,19 @@ credentials are in `chatgpt.providers.json` and `chatgpt.mcp.json`.
 The local `chatgpt.router.sqlite3` database stores hashed app keys, daily
 totals, scheduled prompts and latest results. These files use filesystem
 permissions, without additional encryption. Avoid secrets in saved prompts.
+
+### Agent checkout recovery
+
+Check Git status before claiming work. For local Draft PRs the gateway verifies
+the claim, branch, fork access and exact head, then uses a separate clone under
+`.jobs/<actor>/pr-<number>/<head>` beside the profile workspace. Later calls
+in the turn use that clone. A matching checkout can resume with uncommitted
+edits. A changed binding or unexpected local commit requires inspection.
+The gateway never stashes or resets the original branch.
+
+Recoverable reads and failed sandbox commands return a code, a reason and a
+suggested next step. Pending writes in that batch are deferred. The model must
+reassess before trying again. An immediate identical retry stops, as does a
+second identical failure or a fifth recoverable failure in one run. Permission
+loss, stale claims and uncertain writes stop execution. Publishing still
+requires confirmation.
