@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from app.gateway_agent_arena import ArenaAgent
 from app.gateway_review import REVIEW_TOOLS, Review, review_result
+from app.gateway.sandbox import install_sandbox
 from app.gateway_auth import GatewayAuthError
 from app.gateway_inference import GatewayInferenceError, Message, StreamOptions, _DONE, _sse
 from app.gateway_local_mcp import GROUPS, LocalMCP
@@ -74,6 +75,8 @@ class AgentRuntime:
                 return parse(schema, json.loads(await read_body(request)))
             except (ValueError, RecursionError):
                 raise HTTPException(422, "Invalid agent request.") from None
+
+        install_sandbox(app, self, read)
 
         @app.post("/local/agent/decision")
         async def decision(request: Request):
