@@ -53,8 +53,18 @@
         <details id="legacy">
           <summary>Legacy OpenClaw key</summary>
           <div class="stack">
-            <small>Uses your ChatGPT Web account. Creating a key replaces the previous legacy key.</small>
-            <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
+            <small>Choose which ChatGPT Web models this key allows. Creating a key replaces the previous legacy key.</small>
+            <fieldset id="openclaw-model-picker" aria-describedby="openclaw-model-status" hidden disabled>
+              <legend>Allowed models</legend>
+              <div id="openclaw-models"></div>
+            </fieldset>
+            <p id="openclaw-model-status" class="secondary" role="status"></p>
+            <p id="openclaw-sync-status" class="secondary" role="status" hidden></p>
+            <div class="openclaw-actions">
+              <button type="button" id="save-openclaw-models" disabled>Save models</button>
+              <button type="button" id="retry-openclaw-sync" class="quiet" hidden disabled>Retry sync</button>
+              <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
+            </div>
           </div>
         </details>
         <div id="openclaw-config" class="stack" hidden>

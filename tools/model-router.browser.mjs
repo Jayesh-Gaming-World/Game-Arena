@@ -36,6 +36,12 @@ try {
       assert.equal(req.headers()["x-gateway-csrf"],"local");
       if (url.pathname === "/local/router") return route.fulfill({json:state});
       const input = req.postDataJSON();
+      if (url.pathname === "/local/openclaw/models") {
+        assert.deepEqual(input, {models:["Luna"]});
+        return route.fulfill({json:input});
+      }
+      if (url.pathname === "/local/key")
+        return route.fulfill({json:{key:"legacy-demo",models:["Luna"]}});
       if (url.pathname === "/local/usage/tracking") {
         state.track_usage = input.enabled;
         return route.fulfill({json:{track_usage:state.track_usage}});
@@ -127,6 +133,18 @@ try {
     assert.equal(await get("#online-providers select").count(),0);
     assert.equal(await get("#servers .active").innerText(),"Active");
     assert.equal(await get("#providers summary").count(),4);
+    await get("#legacy summary").click();
+    assert.equal(await get("#openclaw-models input").count(),1);
+    assert.ok(await get("#create-key").isDisabled());
+    await get("#openclaw-models input").check();
+    await get("#save-openclaw-models").click();
+    await get("#create-key").click();
+    await get("#config").waitFor();
+    const legacy = JSON.parse(await get("#config").inputValue()).models.providers["game-arena"];
+    assert.deepEqual(legacy.models.map(m => m.id),["Luna"]);
+    await get("#hide-config").click();
+    assert.equal(await get("#config").inputValue(),"");
+    await get("#legacy summary").click();
     await get("#apps summary").first().click();
     assert.equal(await get("#apps input").count(),2);
     await get("#apps summary").first().click();

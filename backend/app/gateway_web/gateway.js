@@ -4,6 +4,12 @@ const byId = (id) => document.getElementById(id);
 const connect = byId("connect");
 const disconnect = byId("disconnect");
 const createKey = byId("create-key");
+const openClawPicker = byId("openclaw-model-picker");
+const openClawModels = byId("openclaw-models");
+const openClawStatus = byId("openclaw-model-status");
+const saveOpenClawModels = byId("save-openclaw-models");
+const openClawSyncStatus = byId("openclaw-sync-status");
+const retryOpenClawSync = byId("retry-openclaw-sync");
 const model = byId("model");
 const prompt = byId("prompt");
 const send = byId("send");
@@ -18,7 +24,52 @@ const config = byId("config");
 let session;
 let pending;
 let settingsBusy = false;
+let openClawKey = "";
+let savedOpenClawModels = [];
+let openClawSyncResult = null;
 const messages = [];
+
+function selectedOpenClawModels() {
+  return Array.from(openClawModels.querySelectorAll("input:checked"), input => input.value);
+}
+
+function hasOpenClawChanges() {
+  const selected = selectedOpenClawModels();
+  return selected.length !== savedOpenClawModels.length || selected.some(id => !savedOpenClawModels.includes(id));
+}
+
+function refreshOpenClaw(busy) {
+  const ready = session?.connected && session.models.length > 0;
+  const openClawChanged = hasOpenClawChanges();
+  openClawPicker.hidden = !ready;
+  openClawPicker.disabled = !ready || busy;
+  saveOpenClawModels.disabled = !ready || busy || !openClawChanged;
+  createKey.disabled = !ready || busy || openClawChanged || !savedOpenClawModels.length;
+  openClawStatus.textContent = ready
+    ? (openClawChanged ? "Save your changes to update OpenClaw access."
+      : savedOpenClawModels.length === 1 ? "1 model allowed."
+      : `${savedOpenClawModels.length} models allowed.`)
+    : "";
+  const syncEnabled = session?.openclaw_sync_enabled === true;
+  const syncFailed = openClawSyncResult?.status === "failed";
+  const showRetry = ready && syncEnabled && syncFailed;
+  retryOpenClawSync.hidden = !showRetry;
+  retryOpenClawSync.disabled = !showRetry || busy || openClawChanged;
+  openClawSyncStatus.hidden = !ready || !(openClawSyncResult || syncEnabled);
+  openClawSyncStatus.classList.toggle("error", !openClawChanged && syncFailed);
+  if (openClawChanged && syncEnabled) {
+    openClawSyncStatus.textContent = "Saving also updates OpenClaw on this Mac.";
+  } else if (syncFailed) {
+    const detail = typeof openClawSyncResult.message === "string" ? openClawSyncResult.message.slice(0, 300) : "";
+    openClawSyncStatus.textContent = "Saved to Game Arena. OpenClaw sync failed." + (detail ? " " + detail : "");
+  } else if (openClawSyncResult?.status === "synced") {
+    openClawSyncStatus.textContent = "Synced to OpenClaw.";
+  } else if (openClawSyncResult) {
+    openClawSyncStatus.textContent = "Saved to Game Arena.";
+  } else {
+    openClawSyncStatus.textContent = "OpenClaw syncs automatically when you save.";
+  }
+}
 
 const schedule = byId("schedule");
 const frequency = byId("frequency");
@@ -74,7 +125,7 @@ function refreshControls() {
   connect.disabled = !session || busy;
   disconnect.hidden = !connected;
   disconnect.disabled = busy;
-  createKey.disabled = !ready || busy || !session.models.some(m => m.id === model.value);
+  refreshOpenClaw(busy);
   model.disabled = !session || busy || !online.length;
   prompt.disabled = !ready || busy;
   send.disabled = !ready || busy;
@@ -155,6 +206,10 @@ model.onchange = () => {
 
 function showSession(next) {
   session = next;
+  openClawSyncResult = null;
+  const available = next.connected ? next.models.map(m => m.id) : [];
+  savedOpenClawModels = Array.isArray(next.openclaw_models) ? next.openclaw_models.filter(id => available.includes(id)) : [];
+  renderOpenClawModels(available);
   online = online.filter(p => p.id !== "web");
   if (session.connected && session.models.length) online.unshift({id:"web",models:session.models.map(m=>m.id)});
   if (next.model_error) settingsError.textContent = next.model_error;
@@ -239,12 +294,23 @@ disconnect.addEventListener("click", () => runSettings(async () => {
   await loadSession();
 }));
 
+function renderOpenClawModels(models) {
+  openClawModels.replaceChildren(...models.map(id => {
+    const row = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = id;
+    input.checked = savedOpenClawModels.includes(id);
+    row.append(input, id);
+    return row;
+  }));
+}
+
 function openClawConfig(key, ids) {
   if (typeof key !== "string" || !key) throw new Error("The gateway did not return a key.");
   const base = new URL(session.base_url ?? "/v1", window.location.origin);
   if (base.origin !== window.location.origin) throw new Error("Unexpected gateway address.");
   const baseUrl = base.href.replace(/\/+$/, "");
-
   return JSON.stringify({
     models: {
       mode: "merge",
@@ -260,9 +326,41 @@ function openClawConfig(key, ids) {
   }, null, 2);
 }
 
+function showOpenClawConfig() {
+  if (!openClawKey) return;
+  if (savedOpenClawModels.length) revealKey("OpenClaw", savedOpenClawModels, openClawKey);
+  else hideConfig();
+}
+
+function updateSavedOpenClawModels(models) {
+  if (!Array.isArray(models) || models.some(id => typeof id !== "string")) {
+    throw new Error("The gateway did not return the allowed model list.");
+  }
+  savedOpenClawModels = models;
+  renderOpenClawModels(session.models.map(m => m.id));
+  showOpenClawConfig();
+}
+
+openClawModels.addEventListener("change", refreshControls);
+
+function applyOpenClawSave({ models, sync }) {
+  updateSavedOpenClawModels(models);
+  openClawSyncResult = sync ?? { status: "saved" };
+}
+
+saveOpenClawModels.addEventListener("click", () => runSettings(async () => {
+  applyOpenClawSave(await readJson(await post("/local/openclaw/models", { models: selectedOpenClawModels() })));
+}));
+
+retryOpenClawSync.addEventListener("click", () => runSettings(async () => {
+  applyOpenClawSave(await readJson(await post("/local/openclaw/sync")));
+}));
+
 createKey.addEventListener("click", () => runSettings(async () => {
-  const { key } = await readJson(await post("/local/key"));
-  revealKey("OpenClaw", [model.value], key);
+  const { key, models } = await readJson(await post("/local/key"));
+  if (typeof key !== "string" || !key) throw new Error("The gateway did not return a key.");
+  openClawKey = key;
+  updateSavedOpenClawModels(models);
 }));
 
 byId("copy-config").addEventListener("click", async () => {
@@ -519,11 +617,13 @@ loadSession().catch((error) => {
 });
 
 function hideConfig() {
+  openClawKey = "";
   config.value = "";
   byId("openclaw-config").hidden = true;
 }
 byId("hide-config").onclick = hideConfig;
 function revealKey(name, ids, key) {
+  if (key !== openClawKey) openClawKey = "";
   const openClaw = name.toLowerCase() === "openclaw";
   byId("openclaw-config").querySelector("label").textContent = name + " configuration";
   config.value = openClaw ? openClawConfig(key, ids) : JSON.stringify({baseURL: session.base_url, apiKey:key, models:ids}, null, 2);

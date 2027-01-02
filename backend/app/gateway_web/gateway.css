@@ -191,3 +191,17 @@ details[open] > summary:after { transform: rotate(90deg); }
 .run-progress li span:last-child, .run-progress summary span:last-child { font-variant-numeric: tabular-nums; }
 .run-progress li[data-status="Done"] span:first-child { color: var(--green); }
 .run-progress li[data-status="Failed"] span:first-child, .run-progress[data-finished="Failed"] summary { color: var(--red); }
+
+#openclaw-model-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0.25rem 0.55rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+#openclaw-model-picker legend { padding-inline: 0.25rem; font-size: 0.9rem; font-weight: 650; }
+#openclaw-models label { display: flex; align-items: center; gap: 0.55rem; min-height: 2rem; overflow-wrap: anywhere; }
+#openclaw-models input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--gold); }
+#openclaw-model-status:empty { display: none; }
+.openclaw-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+#openclaw-sync-status.error { color: var(--red); }

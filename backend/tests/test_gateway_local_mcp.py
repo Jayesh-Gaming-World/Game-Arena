@@ -6,8 +6,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.gateway_workspace import Workspace
-from app.model_gateway import create_gateway
-from test_model_gateway import ORIGIN
+from test_model_gateway import ORIGIN, gateway_factory
 
 
 def browser(client):
@@ -46,7 +45,8 @@ def gateway(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Workspace, "_verify", verify)
     monkeypatch.setattr(Workspace, "call", invoke)
-    with TestClient(create_gateway(8765, tmp_path / "state.json"), base_url=ORIGIN) as client:
+    new_app, _, _ = gateway_factory(monkeypatch, tmp_path / "state.json")
+    with TestClient(new_app(), base_url=ORIGIN) as client:
         yield client, browser(client), calls
 
 
@@ -78,7 +78,7 @@ def test_local_mcp_separate_credential_rotation_and_revocation(gateway):
     auth = issue(client, headers)
     assert rpc(client, auth).is_success
     assert rpc(client, headers).status_code == 401
-    other = client.post("/local/key", headers=headers).json()["key"]
+    other = client.post("/local/key", headers=headers).raise_for_status().json()["key"]
     assert rpc(client, {"Authorization": "Bearer " + other}).status_code == 401
     assert client.get("/v1/models", headers=auth).status_code == 401
     assert auth["Authorization"].removeprefix("Bearer ") not in client.post("/local/router", headers=headers).text
