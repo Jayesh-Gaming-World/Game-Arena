@@ -19,7 +19,7 @@ and do not ask anyone to.
 ## Handle a failed check
 
 1. Inspect the failed job log and confirm the run belongs to the current head.
-2. CI Agent removes `ci:admitted`, converts the pull request to draft and posts
+2. CI Agent converts the pull request to draft and posts
    a note listing what failed.
 3. The owner's Build Agent claims `address_ci_failures`, then fixes the problem
    in the pull request, or merges current `main` into the branch once an

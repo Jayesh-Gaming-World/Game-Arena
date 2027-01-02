@@ -1,21 +1,21 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, db
+from app import auth
 from app.main import app
 from tools.feedback import tag_provider
+
+pytestmark = pytest.mark.reuse_schema
 
 SESSION = {"X-Feedback-Session": "0f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f"}
 
 
 @pytest.fixture()
-def client(disposable_database) -> TestClient:
-    db.init_db()
-    with db.get_connection() as connection:
+def client(disposable_database, api_database) -> TestClient:
+    with api_database() as connection:
         connection.execute(
             "TRUNCATE login_limits, feedback, private_feedback, sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
-        connection.commit()
     with TestClient(app) as test_client:
         yield test_client
 

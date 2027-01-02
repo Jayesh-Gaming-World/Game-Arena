@@ -220,12 +220,19 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
 });
 
+test("PR workflow and evidence changes select the same developer checks as lifecycle claims", () => {
+  for (const path of ["backend/app/pr_workflow.py", "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
+    "backend/tests/test_pr_workflow.py", "backend/tests/test_workflow_backfill.py", "backend/tests/test_workflow_dashboard.py", "backend/tests/test_workflow_evidence.py"]) {
+    assert.deepEqual(run([path]), run(["backend/app/pr_lifecycle.py"]), path);
+  }
+});
+
 test("Agent Communication dashboard changes run the Agent Communication UI browser check", () => {
   assert.deepEqual(run(["tools/agent-communication.browser.mjs"]), ["Agent Communication UI"]);
   assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);
   assert.deepEqual(run(["client/src/dev/agentCommunicationModel.ts"]), ["Agent Communication UI"]);
   assert.ok(run(["backend/app/dev_agent_communication.py"]).includes("Agent Communication UI"));
-  for (const path of ["tools/agent-collaboration.browser.mjs", "client/src/dev/AgentCollaborationPage.web.tsx", "client/src/dev/agentCollaborationModel.ts", "backend/app/agent_work.py", "backend/app/dev_agent_work.py", "backend/tests/test_agent_work.py", "backend/tests/test_dev_agent_work.py"]) {
+  for (const path of ["tools/agent-collaboration.browser.mjs", "client/src/dev/AgentCollaborationPage.web.tsx", "client/src/dev/agentCollaborationModel.ts", "backend/app/agent_work.py", "backend/app/dev_agent_work.py", "backend/tests/test_agent_work.py", "backend/tests/test_dev_agent_work.py", "tools/agent-management.browser.mjs", "client/src/dev/AgentManagementPage.web.tsx", "client/src/dev/agentManagementModel.ts", "backend/app/agent_management.py", "backend/app/dev_agent_management.py", "backend/app/distributed_review.py", "backend/tests/test_agent_management.py", "backend/tests/test_dev_agent_management.py", "backend/tests/test_distributed_review.py", "backend/app/maintainer_merge.py", "backend/app/maintainer_ci.py", "backend/tests/test_maintainer_merge.py", "backend/tests/test_maintainer_ci.py"]) {
     assert.deepEqual(run([path]), ["Agent Communication UI"], path + " selects the collaboration browser checks");
   }
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Communication UI" && entry.suite === "Agent Communication UI"));
@@ -375,7 +382,8 @@ test("an unknown path runs every backend and Node test", () => {
 test("the security job uses the gate scope and keeps the full commands for main", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   assert.match(workflow, /--gate-scope/);
-  assert.match(workflow, /bash tools\/test-backend\.sh\n/);
+  assert.match(workflow, /bash tools\/test-backend\.sh \$BACKEND_SCOPE/);
+  assert.match(workflow, /python3 tools\/ci-security-shards\.py plan/);
   assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
   assert.match(workflow, /python3 tools\/check_db_guard\.py/);
 });
@@ -413,6 +421,39 @@ test("nested imports, HTTP route-only helpers and unresolved ownership fail open
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a literal root route selects exact root references without broadening unrelated scopes", t => {
+  const dir = mkdtempSync(join(tmpdir(), "arena-ci-root-route-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = pathToFileURL(dir + "/");
+  function write(path, source) {
+    const filename = join(dir, path);
+    mkdirSync(dirname(filename), { recursive: true });
+    writeFileSync(filename, source);
+  }
+
+  const landing = "backend/app/landing_page.py";
+  const status = "backend/app/status_feed.py";
+  write(landing, "@app.get('/')\ndef index(): return 1\n");
+  write(status, "value = 2\n");
+  write("backend/tests/test_importer.py", "from app.landing_page import index\n");
+  write("backend/tests/test_root_double.py", 'def test_index(): client.get("/")\n');
+  write("backend/tests/test_root_single.py", "def test_index(): client.get('/')\n");
+  write("backend/tests/test_status_feed.py", "from app import status_feed\n");
+  write("backend/tests/test_other_path.py", "def test_other(): client.get('/api/ping')  # Different from '/'\n");
+  write("backend/tests/test_division.py", "assert 4 / 2 == 2\n");
+
+  assert.deepEqual(backendTestsForPaths([landing], root), [
+    "backend/tests/test_importer.py",
+    "backend/tests/test_root_double.py",
+    "backend/tests/test_root_single.py",
+  ]);
+  assert.deepEqual(backendTestsForPaths([status], root), ["backend/tests/test_status_feed.py"]);
+
+  // A catch-all starts at root too, but its route cannot be statically narrowed.
+  write(landing, "@app.get('/{path:path}')\ndef catch_all(path): return path\n");
+  assert.equal(backendTestsForPaths([status], root), "all");
 });
 
 // Feedback #317: generated metadata and feature-scoped developer backend files.

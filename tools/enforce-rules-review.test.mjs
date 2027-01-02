@@ -34,7 +34,12 @@ test("a separate workflow re-runs enforce-rules when a review is submitted or di
   assert.match(review, /trustedApprovers,/);
   assert.match(review, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(review, /if \[ "\$status" -eq 3 \]; then\n\s+echo "approval_pending=true" >> "\$GITHUB_OUTPUT"/);
-  assert.deepEqual(job.steps, yaml.load(workflow).jobs["enforce-rules"].steps);
+  // Feedback #260 adds a fail-fast cancellation step to Lobby startup's
+  // enforce-rules job only. The review workflow runs on pull_request_review
+  // events, where the helper never cancels anything, so it does not get it.
+  const lobbySteps = yaml.load(workflow).jobs["enforce-rules"].steps
+    .filter((step) => step.name !== "Cancel the pull request run after enforce-rules fails");
+  assert.deepEqual(job.steps, lobbySteps);
   assert.equal(job.outputs.approval_pending, yaml.load(workflow).jobs["enforce-rules"].outputs.approval_pending);
   for (const name of ["security", "game-performance", "watchdog", "notify-green"]) {
     assert.ok(!Object.keys(doc.jobs).includes(name), name);
@@ -60,7 +65,7 @@ test("no pull_request_review workflow defines security, game-performance or watc
       assert.equal(job.uses, undefined, file + ": " + id + " must not call another workflow");
     }
   }
-  assert.deepEqual(reviewed, ["enforce-rules-review.yml", "maintainer-approval-label.yml"]);
+  assert.deepEqual(reviewed, ["enforce-rules-review.yml"]);
   assert.doesNotMatch(workflow, /pull_request_review/);
 });
 
@@ -71,12 +76,7 @@ test("enforce-rules runs the checker and approver config from the base commit", 
   assert.match(job, /outputs:\n      approval_pending: \$\{\{ steps\.rules\.outputs\.approval_pending \}\}/);
 });
 
-test("a missing maintainer approval fails enforce-rules without fail-fast cancellation", () => {
-  const start = workflow.indexOf("\n  gate-fail-fast-enforce-rules:\n");
-  const job = workflow.slice(start, start + 600);
-  assert.match(job, /if: failure\(\) && needs\.enforce-rules\.outputs\.approval_pending != 'true'/);
-  for (const name of ["security", "game-performance", "watchdog"]) {
-    const s = workflow.indexOf("\n  gate-fail-fast-" + name + ":\n");
-    assert.doesNotMatch(workflow.slice(s, s + 300), /approval_pending/, name);
-  }
+test("missing approval leaves the other checks running", () => {
+  assert.doesNotMatch(workflow, /gate-fail-fast-/);
+  assert.doesNotMatch(workflow, /cancel-pr-run-on-mandatory-failure/);
 });

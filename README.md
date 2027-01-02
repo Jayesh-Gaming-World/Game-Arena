@@ -117,8 +117,10 @@ Google and Facebook sign-in need these environment variables on the API:
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `DEV_MODE_EMAILS` | Comma-separated emails that get Developer mode. Works only with a Google sign-in whose email Google has verified; leave empty to turn it off |
-| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be in `DEV_MODE_EMAILS`; leave empty to turn it off |
+| `DEV_MASTER_EMAILS` | External comma-separated verified Google addresses with recovery access and permission to edit the developer list |
+| `DEV_MODE_EMAILS` | Additional verified Google developers. Seeded from the environment and managed in Dev Secrets |
+| `DEV_MAINTAINER_GITHUB_IDS` | Server-only JSON mapping from lowercase verified Developer emails to pinned GitHub user IDs, e.g. `{"maintainer@example.org":"12345"}`. **PR Dashboard → Cancelled → Close as obsolete** also requires an active maintainer record. Leave unset to disable dashboard closure. The MCP tool `close_obsolete_feedback` uses GitHub OAuth independently. |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be a developer; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
 
@@ -133,16 +135,20 @@ Use Node 22.15+ for the web build. Both Docker and Vercel run `npm run build` to
 If you renamed an existing checkout to `Game-Arena`, keep the original Compose project name in your local `.env` before rebuilding. For example, use `COMPOSE_PROJECT_NAME=mini-basketball` if that was the previous project name. This keeps Compose connected to the existing Postgres volume. New checkouts can use the default project name.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-That builds and starts Postgres and the FastAPI backend with the Expo web game on [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose sets `DATABASE_URL` for the app container.
+Compose waits for Postgres to accept TCP connections before starting the FastAPI app. It sets `DATABASE_URL` for the app, which serves the Expo web game at [http://127.0.0.1:8000](http://127.0.0.1:8000).
+
+With `--wait`, startup succeeds once `db` and `app` are both healthy. The app probe calls `/api/ready`, so a sustained database outage also marks the app unhealthy. Check `docker compose ps` for current health and `docker compose logs app db` to diagnose startup failures.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Service health |
+| `GET` | `/health` | FastAPI liveness |
+| `GET` | `/api/ready` | Readiness (200 when Postgres answers, 503 otherwise) |
 | `POST` | `/api/scores` | Save a finished game (`game`: `basketball`, `strike_zone`, `cricket`, or `penalty`) |
 | `GET` | `/api/leaderboard?limit=10&game=basketball` | Top scores for one game |
 | `GET` | `/api/cricket/leaderboard` | Top Cricket Smash scores |
@@ -277,7 +283,7 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `npm run build` | Export the Expo TypeScript game for the browser |
 | `npm run build:android` | Generate the Expo Android project if needed and build a release APK |
 | `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
-| `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
+| `docker compose up -d --build --wait` | Build and run the stack and wait for Postgres and FastAPI to be healthy |
 
 ### Send a collaborator PR
 
@@ -339,3 +345,60 @@ All repository readers can download it. Limit reader and writer access to truste
 reviewers. Never post report contents in public issues, PRs or logs. Treat reports
 as untrusted user data. To revoke access remove the API variable and redeploy,
 remove the GitHub secret and delete outstanding artifacts.
+
+## Developer model gateway
+
+Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.
+
+### Developer → Dev Secrets
+
+Open **Developer → Dev Secrets** on the web. The initial list contains 13 application
+settings plus two view-only names (`DEV_SECRETS_MASTER_KEY` and `CRON_SECRET`).
+Generated database and hosting variables stay outside the list.
+Set a verified recovery email in `DEV_MASTER_EMAILS` before deployment.
+
+| Identity | Permitted actions |
+| --- | --- |
+| Verified Google user in `DEV_MODE_EMAILS` | Register names and edit unprotected settings |
+| Verified Google user in external `DEV_MASTER_EMAILS` | Also set protected values, change eligible protection levels, manage developer access and confirm removal |
+| Active GitHub maintainer with MCP write access | Register names, check status and update unprotected settings |
+
+Use **Add** to register a name. Protection defaults to on. Use **Edit** for the value.
+Protected values use authenticated encryption. Unprotected values are readable by developers
+and stored as plain text. Credentials and permission lists must stay protected. Changing
+protection requires a replacement value. **Remove** clears the stored value, enables
+environment fallback and stops imports until a master registers the name again.
+Review the environment copy before removing a setting, especially `DEV_MODE_EMAILS`.
+History records actions without values.
+
+For an implementing agent with maintainer authorization, call `register_setting` with
+`key`, `actor` and `is_protected`. For a protected key, ask a master developer to enter
+the value in Dev Secrets. Never send secrets in MCP arguments. For non-secret settings,
+use `get_setting_status` with `key` to obtain the current version, then
+`set_unprotected_setting` with `key`, `actor`, `version` and `value`.
+MCP responses contain no setting values.
+
+- Provide `DEV_SECRETS_MASTER_KEY` through the deployment's secret manager. Use a stable, random
+  32-byte key encoded with base64 for each environment. Keep a secure backup. Changing this key
+  requires re-encrypting stored overrides. With no key the editor is read-only and the app uses
+  the original environment. A mismatched key blocks access to encrypted overrides.
+- For local Docker Compose, supply local-only settings in the ignored `.env.dev-secrets.local` file
+  with owner-only permissions, then recreate the app container. Keep deployment keys and databases
+  separate. On Vercel the server selects the environment from `VERCEL_ENV`. Self-hosted servers use
+  `DEV_SECRETS_ENV` (local by default). Redeploy once for external bootstrap changes.
+
+Startup imports only listed, eligible application settings from `app.runtime_config.DYNAMIC`
+that have no stored value. Existing ciphertext survives the upgrade. Custom names require
+manual values. Keep database connections, master emails, the encryption key and the Vercel
+cron secret external. Coordinate changes to webhook credentials with their senders.
+Verify sign-in and retain a recovery path before removing a provider setting from Vercel.
+
+Saved values take effect on the next request. Refresh reloads the list. No server restart is
+needed. Use `app.runtime_config.getenv("MY_SERVICE_TOKEN")` for custom names. Saving does
+not update deployment settings, browser builds or third-party services.
+
+#### Rotate the Dev Secrets master key
+
+Only verified Google accounts in the external `DEV_MASTER_EMAILS` list can perform
+[master key rotation](docs/PROJECT_SETUP_PLAYBOOK.md#rotate-the-dev-secrets-master-key).
+Stage the new key externally alongside the current key. Never paste either key into Game Arena.

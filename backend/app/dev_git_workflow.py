@@ -13,7 +13,6 @@ import hashlib
 import hmac
 import logging
 import json
-import os
 import re
 from threading import Lock
 from contextvars import ContextVar
@@ -26,7 +25,8 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_connection
-from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url, get_repair_delegations
+from app.pr_lifecycle import ACTION_GRACE_SECONDS, REPOSITORY, LifecycleError, _review_url, get_repair_delegations
+from app.runtime_config import getenv
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_COMMITS_URL = f"https://api.github.com/repos/{REPOSITORY}/commits"
@@ -658,7 +658,7 @@ def init_workflow_monitor() -> None:
 
 
 def _webhook_secret() -> str:
-    return os.environ.get("GIT_WORKFLOW_WEBHOOK_SECRET", "")
+    return getenv("GIT_WORKFLOW_WEBHOOK_SECRET", "")
 
 
 def _record_webhook_hint(event_at: datetime) -> None:
@@ -721,7 +721,7 @@ def _event_time(payload: object) -> datetime | None:
 async def receive_workflow_webhook(request: Request) -> Response:
     # Disabled by default. Only a maintainer-configured, separately signed
     # GitHub delivery can affect cache freshness; no browser token is accepted.
-    secret = _webhook_secret()
+    secret = await run_in_threadpool(_webhook_secret)
     if not secret:
         raise HTTPException(404, "Not found.")
     signature = request.headers.get("x-hub-signature-256", "")
@@ -738,12 +738,15 @@ async def receive_workflow_webhook(request: Request) -> Response:
     expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature, expected):
         raise HTTPException(403, "Invalid webhook signature.")
-    if request.headers.get("x-github-event") == "pull_request":
+    event = request.headers.get("x-github-event")
+    if event in ("pull_request","pull_request_review","push","workflow_run"):
         try:
             payload = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):
             raise HTTPException(400, "Invalid webhook payload.") from None
-        event_at = _event_time(payload)
+        from app.pr_workflow import hint
+        await run_in_threadpool(hint, event, payload)
+        event_at = _event_time(payload) if event == "pull_request" else None
         if event_at is not None and isinstance(payload, dict) and not _edited_changes_observed_data(payload):
             event_at = None
         if event_at is not None:
@@ -884,21 +887,25 @@ def github_snapshot() -> PullSnapshot:
 # Keep a single repeatable-read snapshot of feedback, claim records and DB
 # time. Active locks and leases sort ahead of ordinary rows; ID searches are
 # exact and orphaned claim records stay visible even if their report is absent.
-_REPORT_CTE = """
+_FEEDBACK_CTE = """
 WITH reports AS (
     SELECT DISTINCT ON (id) id, message, status, pr_details, fixer, fixer_actor,
-           created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at
+           created_at, updated_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at
     FROM (
         SELECT id, message, status, pr_details, fixer, fixer_actor,
-               created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
+               created_at, updated_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
                0 AS source_order FROM private_feedback
         UNION ALL
         SELECT id, message, status, pr_details, fixer, fixer_actor,
-               created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
+               created_at, updated_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
                1 AS source_order FROM feedback
     ) AS all_reports
     ORDER BY id, source_order
-), ids AS (
+)
+"""
+
+_REPORT_CTE = _FEEDBACK_CTE + """
+, ids AS (
     SELECT id FROM reports
     UNION SELECT feedback_id FROM pr_lifecycle_jobs
 ), priority AS (
@@ -909,8 +916,102 @@ WITH reports AS (
 )
 """
 
+# Keep one row per PR and show reports without a queue record once. Project
+# expired leases using the same DB time as the counts, without claiming work
+# or writing the expiry on a dashboard read.
+_DASHBOARD_CTE = _FEEDBACK_CTE + """
+, queue AS (
+    SELECT r.id AS feedback_id, r.message, w.pr_number, w.head_sha, r.status AS feedback_status,
+           CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
+                WHEN w.state IS NOT NULL THEN w.state
+                WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
+                WHEN r.status = 'closed' THEN 'closed' ELSE 'open' END AS state,
+           COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.github_login END,
+                    w.fixer_login, substring(lower(r.fixer) FROM '^([a-z0-9-]+) [(]github[)]$')) AS github_login,
+           COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.actor END, w.fixer_actor, r.fixer_actor) AS actor,
+           CASE WHEN w.lease_expires_at > now() THEN w.performer_role END AS performer_role,
+           w.started_at, w.lease_expires_at, w.next_check_at, w.reason,
+           COALESCE(w.updated_at,r.updated_at,r.in_progress_at,r.created_at) AS updated_at
+    FROM reports r LEFT JOIN pr_workflow w ON w.feedback_id = r.id
+)
+"""
+
+
+def dashboard(state: str | None, limit: int, offset: int) -> dict:
+    """Return global state counts and one page of developer-visible work, with no external reads."""
+    from app.pr_workflow import RETRY, STAGES, TERMINAL
+
+    counts = dict.fromkeys(("open", *(f"{stage}_{suffix}" for stage in STAGES.values()
+                                      for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
+    if state is not None and state not in counts:
+        raise HTTPException(422, "Unknown workflow state.")
+    with get_connection() as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        connection.execute("SET LOCAL TIME ZONE 'UTC'")
+        now = connection.execute("SELECT now() AS now").fetchone()["now"]
+        for item in connection.execute(_DASHBOARD_CTE + "SELECT state, count(*) AS n FROM queue GROUP BY state"):
+            counts[item["state"]] = item["n"]
+        rows = connection.execute(_DASHBOARD_CTE + """
+            , page AS (
+                SELECT * FROM queue WHERE %s::text IS NULL OR state = %s
+                ORDER BY updated_at DESC, feedback_id DESC, pr_number DESC LIMIT %s OFFSET %s
+            )
+            SELECT p.feedback_id, p.message, p.pr_number, p.head_sha, p.feedback_status, p.state, p.github_login, p.actor,
+                   COALESCE(p.performer_role, CASE WHEN c.role='owner' THEN 'maintainer' ELSE c.role END)
+                       AS performer_role,
+                   CASE WHEN p.lease_expires_at > now() THEN p.started_at END AS started_at,
+                   CASE WHEN p.lease_expires_at > now() THEN p.lease_expires_at END AS lease_expires_at,
+                   CASE WHEN p.lease_expires_at <= now() THEN p.lease_expires_at + %s
+                        ELSE p.next_check_at END AS next_check_at,
+                   CASE WHEN p.lease_expires_at <= now() THEN 'cooldown' ELSE p.reason END AS reason,
+                   p.updated_at,
+                   CASE WHEN p.started_at IS NOT NULL
+                        THEN EXTRACT(EPOCH FROM least(now(),p.lease_expires_at) - p.started_at)::float
+                        ELSE history.duration_seconds END AS duration_seconds,
+                   COALESCE(history.drops,0) + CASE WHEN p.lease_expires_at <= now() THEN 1 ELSE 0 END AS dropped_count
+            FROM page p
+            LEFT JOIN approved_contributors c ON c.github_login_lower=lower(p.github_login) AND c.status='active'
+            LEFT JOIN LATERAL (
+                SELECT duration_seconds, count(*) FILTER (WHERE outcome='dropped') OVER () AS drops
+                FROM dev_lifecycle_log WHERE pr_number=p.pr_number AND feedback_id=p.feedback_id
+                  AND outcome IS NOT NULL
+                ORDER BY id DESC LIMIT 1
+            ) history ON TRUE
+            ORDER BY p.updated_at DESC, p.feedback_id DESC, p.pr_number DESC
+        """, (state, state, limit, offset, RETRY)).fetchall()
+    return {"server_time": now, "counts": counts, "total": counts[state] if state else sum(counts.values()),
+            "rows": rows}
+
+
+def dashboard_history(pr_number: int, before: int | None) -> dict:
+    """Page through the full event stream without exposing claim proofs or checkpoints."""
+    with get_connection() as connection:
+        rows = connection.execute("""
+            WITH visits AS (
+                SELECT *, CASE WHEN lag(stage) OVER w IS DISTINCT FROM stage
+                                 OR lag(outcome) OVER w IN ('dropped', 'released') THEN 1 ELSE 0 END AS entered
+                FROM dev_lifecycle_log WHERE pr_number=%s WINDOW w AS (ORDER BY id)
+            ), numbered AS (
+                SELECT *, sum(entered) OVER (PARTITION BY stage ORDER BY id) AS round_no FROM visits
+            )
+            SELECT id::text AS cursor, stage, round_no, rounds,
+                   action, from_state, to_state AS state, created_at AS at,
+                   github_login AS login, actor, performer_role AS role, started_at, finished_at,
+                   expired_at, duration_seconds AS duration, outcome,
+                   CASE WHEN action IN ('begin_pr_action','finish_pr_action','retry_pr_action','deferred',
+                                        'fixer_changed','closed_obsolete') THEN details END AS detail
+            FROM (SELECT *, max(round_no) OVER (PARTITION BY stage) AS rounds FROM numbered) counted
+            WHERE (%s::bigint IS NULL OR id<%s)
+            ORDER BY id DESC LIMIT 101
+        """, (pr_number, before, before)).fetchall()
+    return {"events": rows[:100], "older": rows[99]["cursor"] if len(rows) > 100 else None}
+
+
 _CLAIMS_SQL = """
 SELECT feedback_id, pr_number, owner_login, actor, executor_login, executor_actor, job_type, worker_id,
+       (SELECT json_build_array(w.owner_login,w.owner_actor,w.fixer_login,w.fixer_actor)
+        FROM pr_workflow w WHERE w.pr_number=pr_lifecycle_jobs.pr_number
+        AND w.feedback_id=pr_lifecycle_jobs.feedback_id) AS workflow_binding,
        generation, head_sha, eligible_at, claimed_at, last_renewed_at,
        lease_expires_at, active_action, action_started_at,
        action_started_generation, action_retry_granted, completed_at,
@@ -1013,9 +1114,8 @@ def _claim_view(job: dict, now: datetime) -> dict:
         status = "active"
     recovery_at = None
     if job.get("active_action") and expiry is not None and job.get("action_started_at"):
-        # Informational only: local takeover requires both lease expiry and
-        # grace; cloud additionally waits for the worker-attested eligibility.
-        recovery_at = max(expiry, job["action_started_at"] +
+        # The same three-minute expiry cooldown applies to all workers.
+        recovery_at = max(expiry + timedelta(minutes=3), job["action_started_at"] +
                           timedelta(seconds=ACTION_GRACE_SECONDS[job["job_type"]]))
     safe = {field: job.get(field) for field in _CLAIM_FIELDS}
     if safe["checkpoint"] and job.get("invocation_id"):
@@ -1027,7 +1127,7 @@ def _claim_view(job: dict, now: datetime) -> dict:
         except LifecycleError:
             safe["review_url"] = None
     safe["recovery_eligible_at"] = recovery_at
-    safe["cloud_eligible_at"] = job["eligible_at"] + timedelta(seconds=CLOUD_DELAY_SECONDS)
+    safe["cloud_eligible_at"] = expiry + timedelta(minutes=3) if expiry else job["eligible_at"]
     return {key: value.isoformat() if isinstance(value, datetime) else value
             for key, value in safe.items()}
 
@@ -1052,17 +1152,21 @@ def _match_pull(report: dict, jobs: list[dict], snapshot: PullSnapshot) -> tuple
     for pull in referenced:
         # pr_review rows are recorded by the reviewer (often the maintainer), so
         # they neither corroborate nor contradict the PR's lifecycle owner.
-        owner_jobs = [job for job in by_number[pull.number] if job["job_type"] != "pr_review"]
+        owner_jobs = [job for job in by_number[pull.number] if job["job_type"] not in ("pr_review","pr_merge")]
         job_matches = [job for job in owner_jobs
                        if pull.login == job["owner_login"].casefold()
                        and (not pull.actor or pull.actor == job["actor"].casefold())]
-        if owner and pull.login != owner:
+        # An audited handoff preserves the original PR header and moves only
+        # the feedback assignment. Require both sides of that binding.
+        handoff = any(job.get("workflow_binding") == [pull.login, pull.actor, owner, assigned_actor]
+                      for job in owner_jobs)
+        if owner and pull.login != owner and not handoff:
             continue
-        if assigned_actor and pull.actor and pull.actor != assigned_actor:
+        if assigned_actor and pull.actor and pull.actor != assigned_actor and not handoff:
             continue
         if pull.has_owner_header and not pull.actor:
             continue
-        if owner_jobs and not job_matches:
+        if owner_jobs and not job_matches and not handoff:
             continue
         corroborated = bool(owner or job_matches)
         header = pull.feedback_id == feedback_id
@@ -1278,7 +1382,7 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
     stage = _guard_stale_open_pr_stage(status, stage, pull, claims)
     # Show a stored claim number as a claim-derived reference even when
     # GitHub is unavailable, but don't turn it into a verified PR URL/state.
-    fallback = next((job for job in jobs if job["job_type"] != "pr_review"), None) or (jobs[0] if jobs else None)
+    fallback = next((job for job in jobs if job["job_type"] not in ("pr_review","pr_merge")), None) or (jobs[0] if jobs else None)
     fixer = _GITHUB_FIXER.fullmatch(report.get("fixer") or "")
     return {
         "feedback_id": report["id"],
@@ -1381,3 +1485,18 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
         },
         "reference_count": len(reference_rows),
     }
+
+
+@webhook_router.get("/api/internal/reconcile-pr-workflow", include_in_schema=False)
+def reconcile_pr_workflow(request: Request):
+    """Same service credential as the existing retention cron. No GitHub writes."""
+    from app.retention_cron import cron_secret_matches, NO_STORE
+    from app.pr_workflow import reconcile_due
+    from fastapi.responses import JSONResponse
+
+    secret = getenv("CRON_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(503, "Scheduled workflow reconciliation disabled.")
+    if not cron_secret_matches(request.headers.get("authorization"), secret):
+        raise HTTPException(401, "Unauthorized")
+    return JSONResponse(reconcile_due(github_snapshot()), headers=NO_STORE)

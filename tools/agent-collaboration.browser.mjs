@@ -21,10 +21,26 @@ const ago = seconds => new Date(now - seconds * 1000).toISOString();
 const preflight = (docker, write = true) => ({ repo_access: true, workspace_write: write, docker_access: docker });
 const fixture = {
   server_time: ago(0),
+  can_manage_agents: true,
   agents: [
-    { agent_id: 1, login: "vsundramurthy", actor: "chatgpt", environment: "local", ...preflight(false), capabilities: ["build"], availability: "available", last_active_at: ago(12) },
-    { agent_id: 2, login: "vsundramurthy", actor: "grok-bot", environment: "local", ...preflight(true), capabilities: ["build", "test", "fix"], availability: "busy", last_active_at: ago(6) },
-    { agent_id: 3, login: "vsundramurthy", actor: "chatgpt", environment: "cloud", ...preflight(false, false), capabilities: [], availability: "inactive", last_active_at: ago(24 * 60) },
+    {
+      agent_id: 1, login: "vsundramurthy", actor: "chatgpt", environment: "local", ...preflight(false),
+      capabilities: ["build"], detected_capabilities: ["build"], allowed_capabilities: ["build", "test"],
+      effective_capabilities: ["build"], enabled: true, approved: true, config_revision: 1,
+      availability: "available", last_active_at: ago(12),
+    },
+    {
+      agent_id: 2, login: "vsundramurthy", actor: "grok-bot", environment: "local", ...preflight(true),
+      capabilities: ["build", "fix"], detected_capabilities: ["build", "test", "fix"], allowed_capabilities: ["build", "fix"],
+      effective_capabilities: ["build", "fix"], enabled: true, approved: true, config_revision: 2,
+      availability: "busy", last_active_at: ago(6),
+    },
+    {
+      agent_id: 3, login: "vsundramurthy", actor: "chatgpt", environment: "cloud", ...preflight(false, false),
+      capabilities: [], detected_capabilities: [], allowed_capabilities: [],
+      effective_capabilities: [], enabled: false, approved: true, config_revision: 1,
+      availability: "inactive", last_active_at: ago(24 * 60),
+    },
   ],
   requests: [
     {
@@ -50,7 +66,7 @@ const fixture = {
     },
     {
       request_id: 14, title: "Expired validation claim", instructions: "Reconcile earlier work before retrying.", capability: "test", requester_agent_id: 1,
-      target_agent_id: null, executor_agent_id: null, status: "pending", generation: 3, lease_expired: true, lease_expires_at: ago(120), progress: null, result: null, outcome: null,
+      target_agent_id: 2, executor_agent_id: null, status: "pending", generation: 3, lease_expired: true, lease_expires_at: ago(120), progress: null, blocked_reason: "Test permission is denied in Agent Management.", result: null, outcome: null,
       created_at: ago(1200), updated_at: ago(600), feedback_id: 392, pr_number: null, head_sha: null,
     },
   ],
@@ -64,7 +80,7 @@ async function assertLayout(dialog, label) {
     const tabs = Array.from(el.querySelectorAll('[role="tab"]')).map(box);
     const visibleCards = [...el.querySelectorAll(".devac-work-card, .devac-agent-card, .devac-summary button")]
       .filter(node => node.getClientRects().length > 0).map(box);
-    const textOverflow = [...el.querySelectorAll(".devac-card-head h3, .devac-preflight li, .devac-request-meta dd, .devac-summary button")]
+    const textOverflow = [...el.querySelectorAll(".devac-card-head h3, .devac-preflight li, .devac-perm-row span, .devac-request-meta dd, .devac-summary button")]
       .filter(node => node.getClientRects().length > 0).some(node => node.scrollWidth - node.clientWidth > 2);
     return { width: el.clientWidth, overflow: el.scrollWidth - el.clientWidth, header, tabs, visibleCards, textOverflow };
   });
@@ -127,6 +143,9 @@ async function exerciseViewport(browser, viewport, mobile, label) {
           requests.push({ method: request.method(), auth: request.headers()["authorization"] });
           return denied ? route.fulfill({ status: 403, json: { detail: "Developer access required." } }) : route.fulfill({ json: response });
         }
+        if (path === "/api/dev/agent-management") {
+          return route.fulfill({ json: { agents: [], ci: { paused: false, max_running: 3, revision: 0 }, roles: ["build", "test", "fix", "ci", "review", "merge"], audit: [], server_time: ago(0), can_edit: true } });
+        }
         return route.fulfill({ json: {} });
       }
       if (path === "/health") return route.fulfill({ json: { status: "ok" } });
@@ -154,6 +173,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     assert.match(await expired.innerText(), /Pending · Lease expired/);
     assert.match(await expired.innerText(), /Previous generation 3 expired/);
     assert.doesNotMatch(await expired.innerText(), /Executor/);
+    assert.match(await expired.innerText(), /Test permission is denied in Agent Management/);
     assert.match(await requestPanel.innerText(), /Blocked/);
     await assertLayout(dialog, label + " work requests");
     const initial = await screenshot(page, dialog, label + "-requests");
@@ -190,9 +210,16 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     await grok.waitFor();
     assert.equal(await registryPanel.locator(".devac-agent-card").count(), 3);
     assert.match(await registryPanel.innerText(), /2 active/);
-    assert.match(await grok.innerText(), /Build[\s\S]*Test[\s\S]*Fix/);
+    assert.equal(await registryPanel.locator('input[type="checkbox"]').count(), 0, label + ": Agent Collaboration must not duplicate editable checkboxes");
+    assert.match(await grok.innerText(), /Build[\s\S]*Passed[\s\S]*Allowed[\s\S]*Active/);
+    assert.match(await grok.locator('[data-capability-row="test"]').innerText(), /Test[\s\S]*Passed[\s\S]*Denied[\s\S]*Blocked/);
     assert.match(await registryPanel.locator('[data-agent-id="1"]').innerText(), /Docker access\s*× Failed/);
-    assert.match(await registryPanel.locator('[data-agent-id="3"]').innerText(), /Inactive[\s\S]*No qualified capabilities[\s\S]*24m ago/);
+    assert.match(await registryPanel.locator('[data-agent-id="1"] [data-capability-row="test"]').innerText(), /Test[\s\S]*Failed[\s\S]*Allowed[\s\S]*Blocked/);
+    assert.match(await registryPanel.locator('[data-agent-id="3"]').innerText(), /Inactive[\s\S]*Disabled[\s\S]*No effective capabilities[\s\S]*24m ago/);
+    const manageBtn = registryPanel.locator("[data-open-agent-management]");
+    await manageBtn.waitFor();
+    const manageBox = await manageBtn.boundingBox();
+    assert.ok(manageBox && manageBox.height >= 44, label + ": Manage permissions target >= 44px");
     await assertLayout(dialog, label + " registry");
     const firstRegistry = await screenshot(page, dialog, label + "-registry");
     await workTab.click();
@@ -230,6 +257,16 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     await workTab.click();
     await dialog.getByText("No agent work requests yet.").waitFor();
     assert.ok(requests.length >= 4 && requests.every(r => r.method === "GET" && r.auth !== "Bearer cookie-session"), label + ": read-only cookie-aware API only");
+    // Authorized navigation link opens Agent Management directly.
+    await registryTab.click();
+    const navBtn = registryPanel.locator("[data-open-agent-management]");
+    if (mobile) await navBtn.tap(); else await navBtn.click();
+    const mgmtDialog = page.getByRole("dialog", { name: "Developer Agent Management" });
+    await mgmtDialog.waitFor();
+    await mgmtDialog.getByRole("button", { name: "Back to Developer tools" }).click();
+    await tool.waitFor();
+    if (mobile) await tool.tap(); else await tool.click();
+    await dialog.waitFor();
     // Back and close are separate. Escape dismisses the full-screen workspace.
     await dialog.getByRole("button", { name: "Back to Developer tools" }).click();
     await tool.waitFor();

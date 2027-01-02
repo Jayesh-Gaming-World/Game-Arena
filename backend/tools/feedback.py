@@ -921,7 +921,7 @@ def fixer_matches(stored: str | None, wanted: str) -> bool:
 
 
 def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
-            require_fixer_actor: bool = False) -> FeedbackOut:
+            require_fixer_actor: bool = False, resolution_guard=None) -> FeedbackOut:
     """Apply changes, recording the fixer.
 
     An explicit fixer in changes always wins (null clears it and, unless overridden, the
@@ -943,6 +943,8 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
     assignments = [f"{key} = %s" for key in columns]
     new_status = changes.get("status")
     with get_connection() as connection:
+        if resolution_guard is not None:
+            resolution_guard(connection, changes)
         for table in ("private_feedback", "feedback"):
             current = connection.execute(
                 f"SELECT status, fixer, fixer_actor FROM {table} WHERE id = %s FOR UPDATE", (feedback_id,)
@@ -1017,7 +1019,7 @@ def close_feedback(feedback_id: int, payload: FeedbackClose, request: Request, r
 
 
 def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = None, *,
-                require_fixer_actor: bool = False) -> FeedbackOut:
+                require_fixer_actor: bool = False, resolution_guard=None) -> FeedbackOut:
     """Resolution rules shared with the MCP tools. Callers must authorize first."""
     if payload.status not in ("fixed", "closed"):
         raise HTTPException(status_code=422, detail="Expected fixed or closed.")
@@ -1025,7 +1027,8 @@ def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = No
     # A blank implementation keeps its old meaning of "leave unchanged".
     if changes.get("implementation", "") is None:
         del changes["implementation"]
-    result = _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor)
+    result = _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor,
+                     resolution_guard=resolution_guard)
     if result.status in ("fixed", "closed"):
         from app.dev_git_workflow import invalidate_github_pr_cache
         invalidate_github_pr_cache()

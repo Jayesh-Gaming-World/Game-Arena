@@ -169,7 +169,7 @@ const RULES = [
   [/^tools\/active-players\.browser\.mjs$/, scoped("active players", ["Active Players UI"])],
   [/^tools\/git-workflow\.browser\.mjs$/, scoped("git workflow", ["Git Workflow UI"])],
   [/^tools\/test-suites\.browser\.mjs$/, scoped("test suites", ["Test Suites UI"])],
-  [/^tools\/agent-(communication|collaboration)\.browser\.mjs$/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
+  [/^tools\/agent-(communication|collaboration|management)\.browser\.mjs$/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
   [/^tools\/shop\.browser\.mjs$/, scoped("arena shop", SHOP)],
   [/^tools\/agent-skillset\.browser\.mjs$/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^tools\/fast-hoops\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops UI"])],
@@ -203,8 +203,8 @@ const RULES = [
   // Agent Skillset UI is introduced separately. Until it is registered, use the
   // existing developer page checks.
   [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
-  [/^backend\/(app\/(dev_)?agent_work|tests\/test_(dev_)?agent_work)\.py$/, scoped("agent collaboration", ["Agent Communication UI"])],
-  [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
+  [/^backend\/(app\/(dev_)?agent_(work|management)|app\/(distributed_review|maintainer_(ci|merge))|tests\/test_(dev_)?agent_(work|management)|tests\/test_(distributed_review|maintainer_(ci|merge)))\.py$/, scoped("agent collaboration", ["Agent Communication UI"])],
+  [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|pr_workflow|workflow_backfill|workflow_dashboard|workflow_evidence|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
   [/^backend\/.*garage/, game("turbo-rush")],
@@ -257,7 +257,7 @@ const RULES = [
   [/^client\/src\/dev\/.*([Aa]ctive[Pp]layers)/, scoped("active players", ["Active Players UI"])],
   [/^client\/src\/dev\/.*([Gg]it[Ww]orkflow)/, scoped("git workflow", ["Git Workflow UI"])],
   [/^client\/src\/dev\/.*([Tt]est[Ss]uites)/, scoped("test suites", ["Test Suites UI"])],
-  [/^client\/src\/dev\/.*([Aa]gent[Cc](ommunication|ollaboration))/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
+  [/^client\/src\/dev\/.*([Aa]gent(?:[Cc](ommunication|ollaboration)|[Mm]anagement))/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
   [/^client\/src\/dev\/.*(Boost|AcEconomy|ReloadAc|reloadAc|acEconomy|arenaBoost)/, scoped("developer boosts", BOOSTS)],
   [/^client\/src\/dev\/.*([Aa]gent[Ss]killset)/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^client\/src\/dev\//, scoped("developer pages", DEV_PAGES)],
@@ -535,7 +535,7 @@ function backendTestsForModules(modules, index, dependents, root = repoRoot) {
       const leaf = m.split(".").pop();
       if (name.split(".").pop() === "test_" + leaf || meta.imports.includes(m) ||
           legacyImports.has(leaf) || mentionsModule(text, leaf) || mentionsModule(text, leaf.replace(/_/g, "-")) ||
-          index[m].routes.some(route => text.includes(route))) {
+          index[m].routes.some(route => route === "/" ? meta.has_root_path_literal : text.includes(route))) {
         selected.add(name);
         break;
       }

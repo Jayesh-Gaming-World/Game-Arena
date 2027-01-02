@@ -253,7 +253,42 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _serialize_agent(row: dict, now: datetime, busy: bool) -> dict:
+_CAPABILITY_LABELS = {"build": "Build", "test": "Test", "fix": "Fix"}
+
+
+def _agent_policy(connection, row: dict, *, lock: bool = False) -> dict:
+    """Read single persisted Agent Management policy for a registered agent."""
+    from app.agent_management import config_for_agent
+    config = config_for_agent(connection, row, lock=lock)
+    detected = capabilities_for(row)
+    allowed = [cap for cap in CAPABILITIES if cap in config["roles"]]
+    effective = [cap for cap in CAPABILITIES if cap in config["effective_roles"]]
+    return {
+        "detected_capabilities": detected,
+        "allowed_capabilities": allowed,
+        "effective_capabilities": effective,
+        "enabled": config["enabled"],
+        "approved": config["approved"],
+        "config_revision": config["config_revision"],
+        "concurrency_limit": config["concurrency_limit"],
+    }
+
+
+def _serialize_agent(row: dict, now: datetime, busy: bool, policy: dict | None = None) -> dict:
+    detected = capabilities_for(row)
+    if policy is None:
+        allowed = list(detected)
+        effective = list(detected)
+        enabled = True
+        approved = True
+        config_revision = 0
+    else:
+        detected = policy["detected_capabilities"]
+        allowed = policy["allowed_capabilities"]
+        effective = policy["effective_capabilities"]
+        enabled = policy["enabled"]
+        approved = policy["approved"]
+        config_revision = policy["config_revision"]
     return {
         "agent_id": row["agent_id"],
         "login": row["login"],
@@ -261,8 +296,14 @@ def _serialize_agent(row: dict, now: datetime, busy: bool) -> dict:
         "environment": row["environment"],
         "label": f'{row["login"]}({row["actor"]})',
         **{k: row[k] for k in PREFLIGHT},
-        "capabilities": capabilities_for(row),
-        "availability": ("inactive" if not _is_active(row, now) else "busy" if busy or row["reported_busy"] else "available"),
+        "capabilities": effective,
+        "detected_capabilities": detected,
+        "allowed_capabilities": allowed,
+        "effective_capabilities": effective,
+        "enabled": enabled,
+        "approved": approved,
+        "config_revision": config_revision,
+        "availability": ("inactive" if not approved or not _is_active(row, now) else "busy" if busy or row["reported_busy"] else "available"),
         "last_active_at": _iso(row["last_active_at"]),
         "preflight_checked_at": _iso(row["preflight_checked_at"]),
         "created_at": _iso(row["created_at"]),
@@ -275,7 +316,41 @@ def _status(row: dict, now: datetime) -> str:
     return row["status"]
 
 
-def _serialize_request(row: dict, now: datetime) -> dict:
+def _blocked_reason_for_target(capability: str, target_row: dict | None, policy: dict | None, now: datetime) -> str | None:
+    label = _CAPABILITY_LABELS.get(capability, capability)
+    if target_row is None or policy is None:
+        return "Target agent is no longer registered."
+    if not policy["approved"]:
+        return "Target agent is revoked or no longer an approved contributor."
+    if not policy["enabled"]:
+        return "Target agent is disabled in Agent Management."
+    if capability not in policy["allowed_capabilities"]:
+        return f"{label} permission is denied in Agent Management."
+    if capability not in policy["detected_capabilities"]:
+        return f"Target agent failed preflight checks for {label}."
+    if not _is_active(target_row, now):
+        return "Target agent is inactive (presence expired)."
+    return None
+
+
+def _request_blocked_reason(connection, row: dict, now: datetime,
+                            agents_cache: dict[int, tuple[dict, dict]] | None = None) -> str | None:
+    if _status(row, now) != "pending" or row["target_agent_id"] is None:
+        return None
+    target_id = row["target_agent_id"]
+    if agents_cache is not None and target_id in agents_cache:
+        target_row, policy = agents_cache[target_id]
+        return _blocked_reason_for_target(row["capability"], target_row, policy, now)
+    target_row = connection.execute("SELECT * FROM agent_work_agents WHERE agent_id = %s", (target_id,)).fetchone()
+    if target_row is None:
+        return _blocked_reason_for_target(row["capability"], None, None, now)
+    policy = _agent_policy(connection, target_row, lock=False)
+    if agents_cache is not None:
+        agents_cache[target_id] = (target_row, policy)
+    return _blocked_reason_for_target(row["capability"], target_row, policy, now)
+
+
+def _serialize_request(row: dict, now: datetime, blocked_reason: str | None = None) -> dict:
     status = _status(row, now)
     # An expired claim is not a live assignment; keep its generation and expiry
     # as evidence of recovery while suppressing old executor/progress as current.
@@ -289,6 +364,7 @@ def _serialize_request(row: dict, now: datetime) -> dict:
         "status": status,
         "lease_expired": expired,
         "progress": None if expired else row["progress"],
+        "blocked_reason": blocked_reason if status == "pending" else None,
         **{k: _iso(row[k]) for k in ("lease_expires_at", "created_at", "updated_at", "closed_at")},
     }
 
@@ -351,7 +427,8 @@ def _register(connection, identity: Identity, arguments: dict, now: datetime) ->
                now, detail=json.dumps({**checks, "availability": "busy" if reported_busy else "available"}, sort_keys=True))
     if previous is not None and previous["reported_busy"] != reported_busy:
         _event(connection, row["agent_id"], "availability_updated", now, detail="busy" if reported_busy else "available")
-    return {"agent": _serialize_agent(row, now, bool(_live_claim(connection, row["agent_id"], now))),
+    policy = _agent_policy(connection, row, lock=False)
+    return {"agent": _serialize_agent(row, now, bool(_live_claim(connection, row["agent_id"], now)), policy),
             "capability_contract": CAPABILITY_CONTRACT}
 
 
@@ -375,7 +452,8 @@ def _heartbeat(connection, row: dict, arguments: dict, now: datetime) -> dict:
             _event(connection, row["agent_id"], "preflight_updated", now, detail=json.dumps(checks, sort_keys=True))
     if row["reported_busy"] != reported_busy:
         _event(connection, row["agent_id"], "availability_updated", now, detail="busy" if reported_busy else "available")
-    return {"agent": _serialize_agent(updated, now, bool(_live_claim(connection, row["agent_id"], now)))}
+    policy = _agent_policy(connection, updated, lock=False)
+    return {"agent": _serialize_agent(updated, now, bool(_live_claim(connection, row["agent_id"], now)), policy)}
 
 
 def _agents(connection, now: datetime, *, historical: bool = False) -> list[dict]:
@@ -395,7 +473,8 @@ def _agents(connection, now: datetime, *, historical: bool = False) -> list[dict
     """, (now, now - PRESENCE_TTL, MAX_LIST)).fetchall()
     result = []
     for row in rows:
-        item = _serialize_agent(row, now, row["busy"])
+        policy = _agent_policy(connection, row, lock=False)
+        item = _serialize_agent(row, now, row["busy"], policy)
         if not row["approved"]:
             item["availability"] = "inactive"
         result.append(item)
@@ -417,18 +496,32 @@ def _eligible(row: dict, agent: dict, now: datetime) -> bool:
             and row["capability"] in capabilities_for(agent))
 
 
-def _visible(row: dict, agent: dict, now: datetime) -> bool:
-    return (agent["agent_id"] in (row["requester_agent_id"], row["executor_agent_id"])
-            or (_status(row, now) == "pending" and _eligible(row, agent, now)))
+def _visible(connection, row: dict, agent: dict, now: datetime) -> bool:
+    if agent["agent_id"] in (row["requester_agent_id"], row["executor_agent_id"]):
+        return True
+    if _status(row, now) != "pending" or row["requester_agent_id"] == agent["agent_id"]:
+        return False
+    # Explicitly assigned pending requests stay visible to their target so blocked reasons are never lost.
+    if row["target_agent_id"] == agent["agent_id"]:
+        return True
+    if row["target_agent_id"] is not None:
+        return False
+    policy = _agent_policy(connection, agent, lock=False)
+    return _is_active(agent, now) and policy["enabled"] and row["capability"] in policy["effective_capabilities"]
 
 
 def _list_requests(connection, agent: dict, now: datetime, limit: int) -> list[dict]:
     ident = agent["agent_id"]
+    policy = _agent_policy(connection, agent, lock=False)
+    effective = policy["effective_capabilities"] if policy["enabled"] else []
     rows = connection.execute("""
         SELECT * FROM agent_work_requests WHERE requester_agent_id = %s OR executor_agent_id = %s OR (
-            requester_agent_id <> %s AND (target_agent_id IS NULL OR target_agent_id = %s)
-            AND %s AND capability = ANY(%s)
+            requester_agent_id <> %s
             AND (status = 'pending' OR (status = 'in_progress' AND lease_expires_at <= %s))
+            AND (
+                target_agent_id = %s
+                OR (target_agent_id IS NULL AND %s AND capability = ANY(%s))
+            )
         )
         ORDER BY CASE
             WHEN status = 'in_progress' AND lease_expires_at > %s THEN 0
@@ -438,8 +531,9 @@ def _list_requests(connection, agent: dict, now: datetime, limit: int) -> list[d
             CASE WHEN status = 'pending' OR (status = 'in_progress' AND lease_expires_at <= %s)
                 THEN created_at END ASC,
             updated_at DESC, request_id DESC LIMIT %s
-    """, (ident, ident, ident, ident, _is_active(agent, now), capabilities_for(agent), now, now, ident, now, limit)).fetchall()
-    return [_serialize_request(row, now) for row in rows]
+    """, (ident, ident, ident, now, ident, _is_active(agent, now), effective, now, ident, now, limit)).fetchall()
+    cache: dict[int, tuple[dict, dict]] = {}
+    return [_serialize_request(row, now, _request_blocked_reason(connection, row, now, cache)) for row in rows]
 
 
 def _open(connection, agent: dict, arguments: dict, now: datetime) -> dict:
@@ -465,8 +559,14 @@ def _open(connection, agent: dict, arguments: dict, now: datetime) -> dict:
     target_id = values["target_agent_id"]
     if target_id is not None:
         target = _agent_by_id(connection, target_id)
-        if target is None or target_id == agent["agent_id"] or values["capability"] not in capabilities_for(target):
-            raise AgentWorkError("Target must be another approved agent that reported the requested capability.")
+        if target is None or target_id == agent["agent_id"]:
+            raise AgentWorkError("Target must be another approved agent with effective capability.")
+        target_policy = _agent_policy(connection, target, lock=True)
+        if not target_policy["enabled"] or values["capability"] not in target_policy["effective_capabilities"]:
+            raise AgentWorkError(
+                f"Target must be another approved agent with effective {_CAPABILITY_LABELS[values['capability']]} capability "
+                "(preflight passed and allowed in Agent Management)."
+            )
     outstanding = connection.execute("""
         SELECT COUNT(*) AS count FROM agent_work_requests WHERE requester_agent_id = %s AND status <> 'closed'
     """, (agent["agent_id"],)).fetchone()["count"]
@@ -499,6 +599,12 @@ def _claim(connection, row: dict, agent: dict, arguments: dict, now: datetime) -
         raise AgentWorkError("Work request already has an active claim.")
     if status != "pending":
         raise AgentWorkError("Work request is no longer claimable.")
+    # Management restrictions affect new claims only. Existing fenced claims
+    # can still report/release their results, including after a role is removed.
+    from app.agent_management import config_for_agent
+    config = config_for_agent(connection, agent)
+    if not config["enabled"] or row["capability"] not in config["effective_roles"]:
+        raise AgentWorkError("Agent management policy does not permit this new work claim.")
     previous_invocation = connection.execute("""
         SELECT 1 FROM agent_work_events WHERE request_id = %s AND agent_id = %s
         AND event = 'claimed' AND invocation_id = %s
@@ -509,6 +615,15 @@ def _claim(connection, row: dict, agent: dict, arguments: dict, now: datetime) -
         raise AgentWorkError("This agent already holds a live work claim.")
     if agent["reported_busy"]:
         raise AgentWorkError("This agent reported busy; advertise available before claiming new work.")
+    # The shadow Review claim path takes the same agent-work transaction lock.
+    # Count those live claims before allocating this agent's next work slot.
+    review_count = connection.execute("""
+        SELECT COUNT(*) AS n FROM distributed_review_claims
+        WHERE reviewer_agent_id = %s AND reviewer_github_user_id = %s
+          AND state = 'claimed' AND lease_expires_at > %s
+    """, (agent["agent_id"], agent["github_user_id"], now)).fetchone()["n"]
+    if review_count >= config["concurrency_limit"]:
+        raise AgentWorkError("Configured agent concurrency limit reached.")
     if row["status"] == "in_progress":
         _event(connection, agent["agent_id"], "expired_claim_recovered", now, row,
                json.dumps(_recovery_context(row, reason="expired")))
@@ -535,6 +650,9 @@ def _mutate_claim(connection, name: str, row: dict, agent: dict, arguments: dict
     if name == "renew_agent_claim":
         if not _eligible(row, agent, now):
             raise AgentWorkError("Publish current qualifying preflight and presence to renew work.")
+        policy = _agent_policy(connection, agent, lock=True)
+        if not policy["enabled"] or row["capability"] not in policy["effective_capabilities"]:
+            raise AgentWorkError("Agent management policy no longer permits renewing this work claim; submit the result or release it.")
         updated = connection.execute("""
             UPDATE agent_work_requests SET lease_expires_at = %s, updated_at = %s
             WHERE request_id = %s RETURNING *
@@ -599,10 +717,12 @@ def developer_snapshot() -> dict:
                 WHEN status = 'result_submitted' THEN 2 ELSE 3 END,
                 updated_at DESC, request_id DESC LIMIT %s
         """, (now, MAX_LIST)).fetchall()
+        cache: dict[int, tuple[dict, dict]] = {}
         return {
             "agents": _agents(connection, now, historical=True),
-            "requests": [_serialize_request(row, now) for row in rows],
+            "requests": [_serialize_request(row, now, _request_blocked_reason(connection, row, now, cache)) for row in rows],
             "server_time": _iso(now),
+            "can_manage_agents": True,
             "capability_contract": CAPABILITY_CONTRACT,
             "untrusted_data_notice": UNTRUSTED_DATA_NOTICE,
         }
@@ -713,10 +833,13 @@ def dispatch(name: str, arguments: dict[str, Any], identity: Identity) -> dict[s
             return {"requests": _list_requests(connection, agent, now, limit),
                     "server_time": _iso(now), "untrusted_data_notice": UNTRUSTED_DATA_NOTICE}
         row = _request(connection, arguments.get("request_id"))
-        if not _visible(row, agent, now):
+        if not _visible(connection, row, agent, now):
             raise AgentWorkError("Work request not found or not visible.")
         if name == "get_agent_request":
-            return {"request": _serialize_request(row, now), "untrusted_data_notice": UNTRUSTED_DATA_NOTICE}
+            return {
+                "request": _serialize_request(row, now, _request_blocked_reason(connection, row, now)),
+                "untrusted_data_notice": UNTRUSTED_DATA_NOTICE,
+            }
         if name == "claim_agent_request":
             return _claim(connection, row, agent, arguments, now)
         if name == "close_agent_request":

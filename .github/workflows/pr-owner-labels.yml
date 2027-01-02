@@ -10,27 +10,18 @@ name: PR owner labels
 # pull_request_target on this public repository (startup failure), and every
 # workflow here is tested to avoid it. The job checks out only the default
 # branch, never pull request code. Fork pull requests get a read-only token, so
-# their pull_request run only checks the line; pushes to main and the schedule
-# run from the default branch with a write token and backfill every open pull
-# request, forks included.
+# their pull_request run only checks the line. Scheduled runs and the
+# post-merge job in lobby-smoke.yml reconcile all open pull requests,
+# including forks, from the default branch with a write token.
 #
 # It pushes nothing and dispatches no workflow, so it starts no CI run or
-# rerun. Adding or removing an actor:* label starts a Lobby startup run whose
-# jobs are all skipped (only ci:admitted label changes run jobs).
+# rerun. Lobby startup does not run on label events, so labelling starts no CI.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
-  push:
-    branches: [main]
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
-
-# One group for this workflow only, shared with no other workflow, so it never
-# cancels a Lobby startup run or a main run. Runs queue instead of cancelling.
-concurrency:
-  group: pr-owner-labels
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -42,6 +33,9 @@ jobs:
     name: pr-owner-labels
     runs-on: ubuntu-latest
     timeout-minutes: 13
+    concurrency:
+      group: pr-owner-labels
+      cancel-in-progress: false
     steps:
       - name: Check out the default branch only
         uses: actions/checkout@v4

@@ -6,9 +6,11 @@ Domain modules own the individual handlers and their authorization.
 from fastapi import FastAPI
 
 from app.dev_code_review import router as code_review_router
+from app.dev_secrets import router as dev_secrets_router
 from app.dev_feedback import router as dev_feedback_router
 from app.dev_agent_communication import router as dev_agent_communication_router
 from app.dev_agent_work import router as dev_agent_work_router
+from app.dev_agent_management import router as dev_agent_management_router
 from app.dev_test_suites import router as dev_test_suites_router
 from app.dev_bot_actions import router as dev_bot_actions_router
 from app.dev_git_workflow import webhook_router as workflow_webhook_router
@@ -27,8 +29,10 @@ def register_dev_control_routes(app: FastAPI) -> None:
     app.include_router(mcp_oauth_router)
     app.include_router(feedback_mcp_router)
     app.include_router(dev_feedback_router)
+    app.include_router(dev_secrets_router)
     app.include_router(dev_agent_communication_router)
     app.include_router(dev_agent_work_router)
+    app.include_router(dev_agent_management_router)
     app.include_router(dev_test_suites_router)
     app.include_router(dev_bot_actions_router)
     app.include_router(workflow_webhook_router)

@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluatePrRules, findFeedbackIds, isTestFile, changedPaths, PROTECTED_PATHS } from "./check_pr_rules.mjs";
+import { evaluatePrRules, findFeedbackIds, isTestFile, changedPaths, PROTECTED_PATHS, PROTECTED_PREFIXES } from "./check_pr_rules.mjs";
 
 const CLI = fileURLToPath(new URL("./check_pr_rules.mjs", import.meta.url));
 
@@ -30,6 +30,10 @@ test("owner PR with one feedback reference passes", () => {
 test("protected path list matches CODEOWNERS scope", () => {
   assert.deepEqual(PROTECTED_PATHS, [
     "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "docs/pr-lifecycle-claims.md",
+    "docs/review-knowledge.md",
     "docs/feedback-mcp.md",
     ".github/CODEOWNERS",
     ".github/workflows/enforce-rules.yml",
@@ -38,10 +42,20 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    "tools/app-merge-gate.mjs",
+    "tools/pr-owner-labels.mjs",
+    "tools/maintainer-approval-label.mjs",
+    "backend/app/distributed_review.py",
+    "backend/app/maintainer_merge.py",
+    "backend/app/maintainer_ci.py",
+    "backend/app/pr_lifecycle.py",
+    "backend/app/pr_workflow.py",
+    "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
     ".github/workflows/lobby-smoke.yml",
     ".github/workflows/enforce-rules-review.yml",
     "docs/ci.md",
   ]);
+  assert.deepEqual(PROTECTED_PREFIXES, [".github/", "docs/agents/"]);
 });
 
 for (const p of PROTECTED_PATHS) {
@@ -62,10 +76,10 @@ for (const p of PROTECTED_PATHS) {
     const head = "a".repeat(40);
     const r = evaluatePrRules(base({
       author: "game-arena-grok-bot[bot]",
-      files: [p],
+      files: [p, "backend/tests/test_maintainer_merge.py"],
       headSha: head,
       reviews: [{ id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-29T20:00:00Z", user: { login: "maintainer-one" } }],
-      trustedApprovers: ["maintainer-one"],
+      trustedApprovers: ["maintainer-one", "jayeshVenkat"],
     }));
     assert.equal(r.ok, true, r.errors.join("\n"));
   });
@@ -85,13 +99,14 @@ test("collaborator renaming a protected file away is rejected", () => {
   assert.deepEqual(r.protectedChanges, ["AGENTS.md"]);
 });
 
-test("collaborator changing unprotected workflow files is allowed", () => {
+test("all workflow files are protected", () => {
   const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci-commands.md"] }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.protectedChanges, [".github/workflows/multiplayer-browser.yml"]);
 });
 
 test("similarly named but unprotected paths are not protected", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github/workflows/enforce-rules.yaml"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github-other/workflows/enforce-rules.yaml"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -299,7 +314,12 @@ test("isTestFile classification", () => {
 test("multiple violations are all reported", () => {
   const r = evaluatePrRules({ author: "someone", title: "No ref", body: "", files: ["AGENTS.md", "backend/app/x.py"] });
   assert.equal(r.ok, false);
-  assert.equal(r.errors.length, 4);
+  assert.equal(r.errors.length, 5);
+  assert.match(r.errors[0], /authorized maintainer author and matching Lifecycle-Owner/);
+  assert.match(r.errors[1], /APPROVED review from a human maintainer on the current head SHA/);
+  assert.match(r.errors[2], /No feedback item referenced/);
+  assert.match(r.errors[3], /No lifecycle owner line found/);
+  assert.match(r.errors[4], /without a changed test file/);
 });
 
 // ---------- CLI ----------
@@ -358,8 +378,23 @@ const protectedPr = (over = {}) => base({
   files: ["AGENTS.md"],
   headSha: HEAD,
   reviews: [],
-  trustedApprovers: ["maintainer-one", "maintainer-two"],
+  trustedApprovers: ["maintainer-one", "maintainer-two", "jayeshVenkat"],
   ...over,
+});
+
+test("direct authorized author needs independent human approval", () => {
+  const body = "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)";
+  const direct = protectedPr({ author: "Maintainer-One", body, reviews: [review({ user: { login: "maintainer-two", type: "User" } })] });
+  assert.equal(evaluatePrRules(direct).ok, true);
+  assert.equal(evaluatePrRules({ ...direct, reviews: [review()] }).ok, false);
+  assert.equal(evaluatePrRules({ ...direct, author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)" }).ok, false);
+  assert.equal(evaluatePrRules({ ...direct, body: "Feedback: #93\nLifecycle-Owner: maintainer-two (chatgpt)" }).ok, false);
+});
+
+test("a registered App owner's own approval does not count", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "JayeshVenkat", type: "User" } })] }));
+  assert.equal(r.ok, false);
+  assert.equal(r.approvalPending, true);
 });
 
 test("a maintainer author does not pass a protected-file change without an approval", () => {
@@ -477,7 +512,7 @@ test("the gate scripts and approver config are protected paths", () => {
     assert.ok(PROTECTED_PATHS.includes(p), p);
     const r = evaluatePrRules(base({ author: "some-contributor", files: [p] }));
     assert.equal(r.ok, false, p);
-    assert.equal(r.approvalPending, true, p);
+    assert.equal(r.approvalPending, false, p);
   }
 });
 
@@ -505,4 +540,27 @@ test("a catalog edit plus a missing maintainer approval is not approval-pending"
   const r = evaluatePrRules(base({ files: ["AGENTS.md", "backend/app/test_suites_catalog.json"] }));
   assert.equal(r.ok, false);
   assert.equal(r.approvalPending, false);
+});
+
+test("only verified direct maintainers get narrowly scoped protected-file exemptions", async () => {
+  const { requiresHumanApproval, safeInstructionEdit } = await import("./check_pr_rules.mjs");
+  const identity = { author: "maintainer", owner: "maintainer", trustedApprovers: ["maintainer"] };
+  assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"], identity), false);
+  for (const path of [".github/CODEOWNERS", "tools/maintainer-approvers.json",
+    "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
+    ".github/workflows/lobby-smoke.yml", "AGENTS.md"]) {
+    assert.equal(requiresHumanApproval([path], identity), true, path);
+  }
+  assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
+    { ...identity, author: "contributor" }), true);
+  assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
+    { ...identity, author: "app[bot]" }), true);
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/agent-instruction-edits.json", import.meta.url), "utf8"));
+  for (const c of cases) {
+    const file = { filename: "AGENTS.md", status: "modified", ...c };
+    assert.equal(safeInstructionEdit(file), c.safe, c.name);
+    assert.equal(requiresHumanApproval([file], identity), !c.safe, c.name);
+    assert.equal(requiresHumanApproval([file], { ...identity, author: "contributor" }), true, c.name);
+    assert.equal(safeInstructionEdit({ ...file, previous_filename: "old.md" }), false, c.name);
+  }
 });

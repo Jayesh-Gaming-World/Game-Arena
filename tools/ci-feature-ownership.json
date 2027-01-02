@@ -26,11 +26,39 @@
       "full": true
     },
     {
+      "id": "dev-secrets",
+      "paths": [
+        "backend/app/dev_secrets.py",
+        "backend/app/runtime_config.py",
+        "client/src/dev/DevSecretsPage.tsx",
+        "client/src/dev/DevSecretsPage.web.tsx",
+        "client/src/dev/devSecrets.css"
+      ],
+      "dependsOn": ["core"],
+      "browserChecks": ["Git Workflow UI"],
+      "backendTests": [
+        "backend/tests/test_dev_secrets.py",
+        "backend/tests/test_runtime_config.py",
+        "backend/tests/test_managed_settings.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {"path": "/api/dev/secrets/access", "tests": ["backend/tests/test_dev_secrets.py"]},
+        {"path": "/api/dev/secrets", "tests": ["backend/tests/test_dev_secrets.py"]},
+        {"path": "/api/dev/secrets/{name}", "tests": ["backend/tests/test_dev_secrets.py"]}
+      ],
+      "full": false
+    },
+    {
       "id": "feedback",
       "paths": [
         "backend/app/dev_feedback.py",
         "backend/app/feedback_access.py",
         "backend/app/pr_lifecycle.py",
+        "backend/app/pr_workflow.py",
+        "backend/app/pr_obsolete.py",
+        "backend/app/workflow_backfill.py",
+        "backend/app/workflow_evidence.py",
         "backend/tools/feedback.py",
         "client/src/dev/FeedbacksPage.tsx",
         "client/src/dev/FeedbacksPage.web.tsx",
@@ -58,6 +86,10 @@
         "backend/tests/test_feedback_triage_reporter.py",
         "backend/tests/test_close_feedback_claim.py",
         "backend/tests/test_pr_lifecycle.py",
+        "backend/tests/test_pr_workflow.py",
+        "backend/tests/test_workflow_dashboard.py",
+        "backend/tests/test_workflow_backfill.py",
+        "backend/tests/test_workflow_evidence.py",
         "backend/tests/test_pr_review_lifecycle.py",
         "backend/tests/test_api.py",
         "backend/tests/test_list_lessons.py"
@@ -77,6 +109,8 @@
       "id": "workflow-monitor",
       "paths": [
         "backend/app/dev_git_workflow.py",
+        "client/src/dev/WorkflowDashboard.tsx",
+        "client/src/dev/workflowDashboard.css",
         "client/src/dev/GitWorkflowPage.tsx",
         "client/src/dev/GitWorkflowTool.tsx",
         "client/src/dev/GitWorkflowTool.web.tsx",
@@ -96,12 +130,25 @@
         "Agent Communication UI"
       ],
       "backendTests": [
+        "backend/tests/test_workflow_dashboard.py",
         "backend/tests/test_dev_git_workflow.py",
         "backend/tests/test_bot_collaboration.py",
         "backend/tests/test_feedback_reporter.py"
       ],
       "nodeTests": [],
       "routeTests": [
+        {
+          "path": "/api/dev/git-workflow/dashboard/{pr_number}/close-obsolete",
+          "tests": ["backend/tests/test_workflow_dashboard.py"]
+        },
+        {
+          "path": "/api/dev/git-workflow/dashboard/{pr_number}/history",
+          "tests": ["backend/tests/test_workflow_dashboard.py"]
+        },
+        {
+          "path": "/api/dev/git-workflow/dashboard",
+          "tests": ["backend/tests/test_workflow_dashboard.py"]
+        },
         {
           "path": "/api/dev/git-workflow",
           "tests": [
@@ -613,23 +660,6 @@
       "full": false
     },
     {
-      "id": "ci-mandatory-cancellation",
-      "paths": [
-        "tools/cancel-pr-run-on-mandatory-failure.mjs",
-        "tools/cancel-pr-run-proposed-workflow.json"
-      ],
-      "dependsOn": [
-        "core"
-      ],
-      "browserChecks": [],
-      "backendTests": [],
-      "nodeTests": [
-        "tools/cancel-pr-run-on-mandatory-failure.test.mjs"
-      ],
-      "routeTests": [],
-      "full": true
-    },
-    {
       "id": "agent-skillset",
       "paths": [
         "backend/app/dev_agent_skillset.py",
@@ -696,6 +726,16 @@
       "paths": [
         "backend/app/agent_work.py",
         "backend/app/dev_agent_work.py",
+        "backend/app/agent_management.py",
+        "backend/app/dev_agent_management.py",
+        "backend/app/distributed_review.py",
+        "backend/app/maintainer_merge.py",
+        "backend/app/maintainer_ci.py",
+        "client/src/dev/AgentManagementPage.tsx",
+        "client/src/dev/AgentManagementPage.web.tsx",
+        "client/src/dev/agentManagement.css",
+        "client/src/dev/agentManagementApi.ts",
+        "client/src/dev/agentManagementModel.ts",
         "tools/agent-capability-preflight.mjs",
         "client/src/dev/AgentCollaborationPage.tsx",
         "client/src/dev/AgentCollaborationPage.web.tsx",
@@ -708,17 +748,27 @@
       "backendTests": [
         "backend/tests/test_agent_work.py",
         "backend/tests/test_dev_agent_work.py",
+        "backend/tests/test_agent_management.py",
+        "backend/tests/test_dev_agent_management.py",
+        "backend/tests/test_distributed_review.py",
+        "backend/tests/test_maintainer_merge.py",
+        "backend/tests/test_maintainer_ci.py",
         "backend/tests/test_feedback_mcp.py"
       ],
       "nodeTests": [
         "tools/dev-cookie-session-auth.test.mjs",
         "tools/agent-capability-preflight.test.mjs",
-        "tools/agent-collaboration-model.test.mjs"
+        "tools/agent-collaboration-model.test.mjs",
+        "tools/agent-management-model.test.mjs"
       ],
       "routeTests": [
         {
           "path": "/api/dev/agent-collaboration",
           "tests": ["backend/tests/test_dev_agent_work.py"]
+        },
+        {
+          "path": "/api/dev/agent-management",
+          "tests": ["backend/tests/test_dev_agent_management.py"]
         }
       ],
       "full": false
@@ -839,6 +889,9 @@
       "Agent Communication UI"
     ],
     "tools/agent-collaboration.browser.mjs": [
+      "Agent Communication UI"
+    ],
+    "tools/agent-management.browser.mjs": [
       "Agent Communication UI"
     ]
   }

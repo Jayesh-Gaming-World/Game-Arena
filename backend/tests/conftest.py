@@ -1,4 +1,5 @@
 """Select the disposable database before pytest imports any application code."""
+from functools import lru_cache
 import os
 import re
 
@@ -45,6 +46,9 @@ def worker_database_url(url: str) -> str:
     return url[: -len(BASE_DATABASE)] + name
 
 
+# Each xdist process provisions its own database once. The URL and worker
+# guards above still run before every use, even on a cache hit.
+@lru_cache(maxsize=1)
 def ensure_database(base_url: str, name: str) -> None:
     import psycopg
     from psycopg import sql
@@ -70,6 +74,14 @@ select_test_database()
 if __name__ != "__main__":
     import pytest
 
+    pytest_plugins = ["api_database"]
+
     @pytest.fixture
     def disposable_database():
         select_test_database()
+
+    @pytest.fixture(scope="session")
+    def worker_database():
+        # Session fixtures can run before function-scoped guards.
+        select_test_database()
+        return os.environ["DATABASE_URL"]

@@ -97,7 +97,9 @@ test("production alias check and guarded rollback run only on pushes to main", (
     { repository: "other/repo" },
   ]) assert.equal(condition(job.if, { ...github, ...change }, needs), false, JSON.stringify(change));
   assert.equal(condition(job.if, github, { ...needs, plan: { result: "failure" } }), false);
-  assert.equal(condition(job.if, github, { ...needs, "ci-admission": { result: "success", outputs: { admitted: "false" } } }), false);
+  // Feedback #402: admission is removed; production-alias no longer reads an admission output.
+  assert.doesNotMatch(String(job.if), /admitted/);
+  assert.equal(condition(job.if, github, { ...needs, "ci-admission": { result: "failure" } }), false);
   assert.equal(condition(job.if, github, needs, true), false);
 
   const smoke = job.steps.find((s) => s.id === "smoke");

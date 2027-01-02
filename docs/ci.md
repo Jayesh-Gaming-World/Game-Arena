@@ -1,5 +1,10 @@
 # Lobby and dialog checks
 
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
+
 The two checks below run in the separate Browser tests workflow
 (`browser-tests.yml`), not in pull request or push CI (feedback #371). See
 [Browser tests run separately](#browser-tests-run-separately). They reuse the
@@ -25,9 +30,31 @@ Neither local check deploys the app or initiates a rollback.
 Feedback #250 speeds up the mandatory `security` check without adding runners
 or renaming it. `tools/test-backend.sh` runs the backend suite with
 `pytest-xdist` (`python3 -m pytest -q -n auto --dist load`), so one worker
-process runs per CPU available to the single `security` runner (4 on
+process runs per CPU available to each backend runner (4 on
 `ubuntu-latest`). `pytest-xdist` is pinned in `backend/requirements.txt`,
 which the script already installs.
+
+Feedback #399 retains the required check name `security` as a fail-closed
+aggregate. `security-prepare` selects tests, runs the database guard, and
+publishes the exact-run web artifact once. `security-backend` uses at most three
+independent runners, each with its own disposable PostgreSQL service and its
+own xdist workers. The planner partitions selected test files without overlap,
+using measured per-file testcase duration estimates. An unknown selection
+widens to the full backend inventory; new files receive a conservative estimate.
+`security-node` runs the selected Node tests and catalog validation concurrently
+with the shards. The final `security` job requires every selected shard and the
+Node job to pass, combines the exact-run JUnit artifacts for one backend
+telemetry report, and verifies cache-header coverage. Missing or unexpected
+reports fail the gate. Empty backend scope is allowed only when no web tests
+are required. Main and manual runs retain the entire suite.
+
+The measured baseline was 8m48s on main (run 52719860137; 404s pytest,
+38s Node, ~37s web build). The current weights sum JUnit testcase durations per file across
+1,802 tests in [PR #464](https://github.com/Jayesh-Gaming-World/Game-Arena/actions/runs/53099935196). Re-measure main and a scoped PR after the
+change, including queue wait, slowest shard, aggregation, and total runner
+minutes. A faster critical path is the goal; the estimate is not a benchmark.
+If the extra runners hurt overall throughput, revert the sharding change
+without reducing coverage.
 
 **Per-worker database isolation.** Tests truncate tables, so parallel workers
 must never share a database. `backend/tests/conftest.py` still accepts only
@@ -65,7 +92,7 @@ pull request or push CI. Every other test still runs there.
 - **Pull request and push CI** is `.github/workflows/lobby-smoke.yml` (Lobby
   startup). It runs `plan`, `ci-admission`, `enforce-rules`, `security`
   (backend pytest and `node --test tools/*.test.mjs`), `game-performance`,
-  `watchdog`, the `gate-fail-fast` watchers and `notify-green`. It runs no
+  `watchdog` and `notify-green`. It runs no
   browser test suite: the Lobby startup matrix, the `browser` startup
   check, `manual-browser-build`, the Multiplayer browser suites,
   `two-players` and the isolated `preview` are not part of it.
@@ -84,8 +111,8 @@ pull request or push CI. Every other test still runs there.
   `multiplayer-browser.yml` (Multiplayer suites and `two-players`) and
   `isolated-preview.yml` (`preview`) workflows.
 - It runs on a nightly schedule at 10:00 UTC and on manual dispatch. It is
-  not a required check, is not part of `ci:admitted` admission, and posts
-  neither `ci:admitted` nor the `notify-green` callback. It uses its own
+  not a required check, is not part of pull request CI, and posts
+  no `notify-green` callback. It uses its own
   concurrency group, `browser-tests`, and never cancels a run.
 - A pull request is reviewed and merged on the checks that run on it: the
   four mandatory checks (`enforce-rules`, `security`, `game-performance` and
@@ -103,7 +130,7 @@ pull request or push CI. Every other test still runs there.
   on that issue if it is still open. It also sends one callback to the existing
   CI failure webhook (`GROK_FAILFAST_WEBHOOK_SECRET`). Successful and cancelled
   runs, and runs that test another revision, send nothing. This notification
-  does not change pull request admission.
+  does not change pull request CI.
 
 For manual dispatch commands, see [Run the browser tests manually](ci-commands.md#run-the-browser-tests-manually).
 
@@ -130,35 +157,58 @@ separate workflow `.github/workflows/enforce-rules-review.yml` runs its only
 job, `enforce-rules`, in its own concurrency group. It checks out the base
 commit and uses the same checker, approver config and exit-3 behavior as
 Lobby startup, and it defines no `security`, `game-performance`, `watchdog`,
-`notify-green` or `gate-fail-fast` job, so a review event never replaces
+`notify-green` job, so a review event never replaces
 those checks with skipped results.
-`.github/workflows/lobby-smoke.yml` and
-`.github/workflows/enforce-rules-review.yml`
-are protected files in `PROTECTED_PATHS`, so changing either needs a human
-maintainer's approval on the current head.
-A pull request that changes a protected repository file passes
-`enforce-rules` only when a human maintainer has an `APPROVED` review on
-that pull request's current head SHA. Being the pull request author does
-not pass the check, even for a maintainer. An approval on an older head
-does not count, and a later plain comment does not cancel an approval.
-Only a human maintainer's approval satisfies the protected-file gate.
-Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
-maintainer's account or token, and reviews from bot accounts (a reviewer
-whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
-The Code Review Agent's verdict is the review posted by the GitHub App
-`game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
-An App approval never counts as the human maintainer approval that
-rule-file changes need. Maintainers must not give agents tokens that can
+## Protected-file approval policy
+
+**GitHub ruleset dependency.** Native required code-owner review can still
+block a PR even when the repository checker grants an exemption. A repository
+administrator must separately align the GitHub ruleset with this policy before
+such PRs can merge without a human review. Keep contributor and safeguard
+protections enforced. This change does not configure a direct-main bypass.
+
+The protected-file approval policy distinguishes verified maintainer authors
+from contributors. Verified maintainers may change ordinary protected code
+and workflows without a separate human approval. The checker permits only
+recognized safe edits to agent instructions without human approval. Currently
+these are exact allowlisted spelling corrections in plain prose, such as
+`teh` to `the`, with unchanged file structure. Other edits need approval.
+Unclassified agent-instruction changes and changes to CODEOWNERS, trusted
+approvers, or approval and merge enforcement code and workflows require an
+independent eligible human maintainer's `APPROVED`
+review on the current head. Contributor protected-file changes retain the
+existing approval requirement. Contributor protections remain in force.
+Missing or ambiguous identity or diff evidence
+cannot establish an exemption.
+
+The human approver must be a different principal from the verified author
+and Lifecycle-Owner. An older head, bot approval or another identity for the
+same principal does not count. Agents must never submit reviews through a
+human maintainer's account or token. Required CI, independent review and
+GitHub branch protections remain in force. The checker uses trusted
+configuration from `main`. The separate `.github/workflows/enforce-rules-review.yml` workflow starts
+`enforce-rules` on review submissions and dismissals without replacing other checks.
+
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+An App approval never counts where the protected-file policy requires
+human maintainer approval. Maintainers must not give agents tokens that can
 submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
 who counts as a maintainer approver from GitHub, using the single config
 `tools/maintainer-approvers.json` (by default, a reviewer with admin or
 maintain permission on this repository). GitHub maintainer access must be
-kept in sync with the maintainer role in that table. `security` runs on pull requests, pushes and
+kept in sync with the maintainer role in that table. Required native code-owner
+review stays in place: CODEOWNERS lists both existing eligible maintainer
+accounts on protected paths, so the other human code owner can approve an
+exact-head PR. Keep that roster aligned with verified active maintainers and
+GitHub permissions. An authorized CI Agent
+or Code Review Agent may author a protected-file PR using its verified
+maintainer login or optional registered App. Apply the protected-file
+approval policy above and the independent policy-specific code review gate. `security` runs on pull requests, pushes and
 manual Lobby startup runs.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. Fork pull request runs are read-only; pushes to `main`, manual runs and a scheduled run every 30 minutes reconcile all open pull requests, including forks, from the default branch.
+**Contributor approval label.** The main workflow runs the `contributor-approval-label` job alongside `check-pr-conflicts` after required main checks pass. It reconciles `approval:contributor` on open contributor PRs that change sensitive authority or automation files and lack a valid independent approval. PR CI enforces protected-file approval independently of this label. The label may lag until the next successful main push.
 
 **Order.**
 
@@ -172,15 +222,13 @@ manual Lobby startup runs.
    full suite. A changed-file planning error plans the full suite; if the
    suite manifest itself cannot load, the plan fails and blocks review.
    In Lobby startup these outputs no longer start browser jobs.
-3. If any mandatory check fails, its `gate-fail-fast` watcher cancels the
-   rest of that same run.
+3. If a mandatory check fails, the other selected checks finish and report their results.
 4. In Browser tests, `resolve-ref` picks the revision, `plan` plans the full
    suite, and `browser-build` builds the shared web output. The Lobby startup
    matrix waits for `browser-build`, and each Lobby shard then waits for the
    shared web build that `browser-build` publishes.
 
-**Runner budget.** CI Agent admits up to 5 admitted pull requests running at once
-(a green admitted pull request waiting for review does not count toward the 5)
+**Runner budget.** The budget plans for up to 5 pull request runs at once
 and allows at most 5 concurrent jobs for each pull request run. Since
 feedback #371, neither pull requests nor pushes to `main` run browser jobs.
 GitHub Free allows 20 concurrent hosted jobs for the account; a GitHub
@@ -190,19 +238,21 @@ Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security`, `game-performance` and `watchdog`. `ci-admission` replaces `plan` after it finishes, and on `main` `production-alias` replaces `ci-admission` after it finishes. | 5 | 4 |
-| **Total** | | **5** | **4** |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most three backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 5 |
+| **Total** | | **5** | **5** |
 
-During the initial phase, `plan`, `enforce-rules`, `security`,
-`game-performance` and `watchdog` start together. `ci-admission` starts after
+During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
+`game-performance` and `watchdog` start together. The shard phase waits for
+prepare, `ci-admission`, game-performance and watchdog to finish. Three backend jobs
+and one Node job can then coexist with at most one enforce-rules or production
+alias job. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
-`main` and manual runs `ci-admission` always reports admitted and does not call
-the GitHub API. A failure watcher starts only after the job it watches fails.
+`ci-admission` is always green and calls no API. A failure watcher starts only after the job it watches fails.
 
-With up to 5 admitted pull requests running, the planned load is 5 × 5 = 25
+With up to 5 pull request runs going, the planned load is 5 × 5 = 25
 jobs. At most 20 of them run at once on the account, and the remaining jobs wait
 in GitHub's queue. `main` runs, the mandatory checks that run on every pull
-request push (admitted or not) and the separate Browser tests also share these
+request push and the separate Browser tests also share these
 20 slots.
 
 The separate Browser tests workflow keeps its own caps: the Lobby matrix
@@ -214,8 +264,8 @@ Lobby startup checks (including three Story views) and all 4 Multiplayer shards
 are retained, and `fail-fast: false` still applies.
 
 To resize this for another plan or project, check the jobs in each workflow,
-count how many can run together, and multiply by the number of admitted pull
-requests. Set each browser matrix's `max-parallel`, keep the shard count
+count how many can run together, and multiply by the number of pull
+request runs. Set each browser matrix's `max-parallel`, keep the shard count
 unchanged, and update `tools/ci-admission.test.mjs`, which checks both budgets.
 
 Browser checks that path scoping does not select are left out of the matrix,
@@ -240,62 +290,39 @@ job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (5 pull requests at a time)
+## Pull request CI without admission
 
-Feedback #305 replaces the priority lanes and the shared draft slots with label
-admission.
+Feedback #402 removes the CI admission label and the admission gate completely,
+because adding that label started a duplicate full CI run even after a run had
+passed on the same head.
 
+**Stale Rules line on any open PR.** An authorized CI Agent may replace an existing, well-formed but outdated `Rules: <sha>` line in the description of any open pull request, including a pull request owned by another owner, whether it is a draft or ready for review, with the current rules commit on `main` (`node tools/rules-sha.mjs`). It changes nothing else in the description, pushes no commit, and does not change the `Lifecycle-Owner` or ownership. A missing or malformed Rules line is left to the Lifecycle-Owner. This description-only edit does not make the CI Agent a repair delegate and does not disqualify it from reviewing or merging that pull request; every other review and merge gate is unchanged.
+
+- Ready (non-draft) pull requests run Lobby startup on `opened`,
+  `synchronize`, `reopened` and `ready_for_review`.
+- Draft pull requests run no CI. Every Lobby startup job on a pull request
+  requires `github.event.pull_request.draft == false`, so a draft's jobs are
+  skipped until it is marked ready for review.
+- Lobby startup no longer runs on `labeled` or `unlabeled`, so no label
+  change starts, reruns or cancels CI.
 - `plan` and the four mandatory checks (`enforce-rules`, `security`,
-  `game-performance`, `watchdog`) run on every pull request push, admitted or
-  not, so authors see cheap failures quickly.
-- Since feedback #371 no browser job runs on a pull request, so admission no
-  longer starts heavy CI. `ci-admission` still records whether the pull
-  request has the `ci:admitted` label, and the admitted run is the one that
-  review and merge use.
-- The queue manager keeps up to 5 admitted pull requests running at once
-  (a green admitted pull request waiting for review does not count toward the 5),
-  chosen in priority order (feedback #316). Priority only decides which pull
-  request is admitted next. When an admitted pull request merges, closes, fails
-  or is waiting on its author, the queue manager removes `ci:admitted` and
-  admits the next eligible pull request, giving fresh work a chance to run.
-- **While `main` is red:** The CI Agent admits no new PRs except PRs that fix
-  the `main` failure, so all runners go to getting `main` green again.
-  Already-admitted PRs keep running. Normal admission resumes automatically once
-  the latest push run on `main` is green.
-- Lobby startup also runs on `labeled` and `unlabeled`, so adding or removing
-  `ci:admitted` starts a run that records the new admission state. Any other label change, such as adding
-  `actor:chatgpt`, starts no jobs and cancels nothing (feedback #315).
-- Marking a pull request ready for review does not trigger Lobby startup.
-  That change only asks for review through the separate review webhook; the
-  checks already completed on the same commit remain valid.
-- `ci-admission` is green with admitted yes/no (feedback #315). It reads the
-  pull request's current labels from the GitHub API (`GET /repos/{owner}/{repo}/pulls/{pull_number}`),
-  not from the event payload, and sets the job output `admitted` to `'true'`
-  or `'false'`. Its job summary says `Admitted: yes — heavy CI will run` or
-  `Admitted: no — heavy CI will skip`. Not being admitted is not a failure.
-- No Lobby startup job depends on the `ci-admission` output any more
-  (feedback #371).
-- If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
-  If it still cannot read the labels, it fails with an error and publishes no
-  admission output. Treat that as a real failure.
-- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
-  startup run on the current head whose `ci-admission` reported
-  `admitted=true`. GitHub treats skipped jobs as success, so a successful
-  workflow run, or a green `ci-admission` job, does not by itself mean that
-  the run was admitted. Job outputs and summaries are not exposed by the Actions REST
-  API; outside the workflow, read the `ci-admission` job's steps from
-  `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`. The successful step
-  named `Admitted: yes — heavy CI will run` or
-  `Admitted: no — heavy CI will skip` records the decision. The same text is
-  also a notice annotation on that job.
-- Pushes to `main` and manual runs are always admitted.
+  `game-performance`, `watchdog`) run on every ready pull request.
+- The `ci-admission` job stays as an always-green check, so a required check
+  named `ci-admission` never waits on a check that no longer runs. It reads no
+  labels and calls no API. `security-backend`, `security-node` and
+  `production-alias` still wait for it to succeed.
+- Before merging a pull request, find a successful Lobby startup run on the
+  current head and check that every selected check passed.
+- **While `main` is red:** a maintainer pauses normal merges, so all runners go
+  to getting `main` green again. Runs already going keep running. Normal
+  merges resume once the latest push run on `main` is green.
 
-**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
-and `labeled` or `unlabeled` on `ci:admitted` use the group `lobby-pr-<number>`
+**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`
+and `ready_for_review` use the group `lobby-pr-<number>`
 with `cancel-in-progress` enabled, so a new push cancels that pull request's
-older run. `edited` only re-runs `enforce-rules`, and other label changes run
-no jobs. Both of those use a separate group per run with `cancel-in-progress`
-disabled, so they neither cancel a full run nor replace a pending one. Pushes
+older run. `edited` only re-runs `enforce-rules` and uses a separate group per
+run with `cancel-in-progress` disabled, so it neither cancels a full run nor
+replaces a pending one. Pushes
 to `main` and manual runs use `lobby-run-<run_id>`, one group per run, and
 never cancel each other. `queue: max` is not used.
 
@@ -335,9 +362,10 @@ only calls the API for issue events when a priority label is present.
 ## Shared build artifacts and browser shards
 
 Feedback #255 removes redundant Expo exports on selected Lobby browser runners.
-In Lobby startup, `security` still runs the web build when the changed files
-need it, plus chunk-budget checks and backend/Node tests; its successful
-artifact is published under the exact candidate revision and workflow attempt.
+In Lobby startup, `security-prepare` runs the web build when the changed files
+need it and publishes the artifact under the exact candidate revision and
+workflow attempt. Backend and Node runners reuse that artifact without
+rebuilding; `security` is the aggregate gate.
 In Browser tests, `browser-build` builds the shared web output once
 (feedback #371).
 Every Lobby matrix job verifies the artifact SHA-256, clean build revision and
@@ -436,11 +464,11 @@ powers.
   [CI](agents/maintainer/ci.md) or [Code review](agents/maintainer/code-review.md).
   Admin agents follow those role rules. The CI role manages the CI queue and
   declines every `rerun-request:` (no reruns at all). The Code review role
-  reviews an admitted, ready pull request whose current head is all green.
+  reviews a ready pull request whose current head is all green.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
-  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 Maintainer-only CI and Code review work stays with those roles, as described
 in the agent type docs.
@@ -498,14 +526,16 @@ Maintainer Agent and human contributors.
 almost every merge to `main` changed it and made the other open pull
 requests conflict (feedback #379). Now only the post-merge job owns it.
 
-- **Post-merge job.** `.github/workflows/test-catalog-post-merge.yml` runs on
-  every push to `main` and on manual dispatch. Runs share the concurrency
-  group `test-catalog-main` and never cancel each other. The job checks out
-  the latest `main`, runs the generator and commits
-  `chore: regenerate test catalog [catalog-bot]` only when the file changed.
-  If `main` moves during the push, it fetches `main` again and regenerates
-  from scratch; it never merges. It skips a push whose head is its own
-  catalog commit, or that changed only the catalog, so it never loops.
+- **Post-merge job.** On pushes to `main`, the Actions list shows **GameArena Workflow**
+  for `.github/workflows/lobby-smoke.yml`. That run includes separate owner-label and
+  test-catalog jobs. After the required main checks and production alias pass,
+  the upstream run calls `.github/workflows/test-catalog-post-merge.yml`.
+  It has no separate push or manual trigger. The job checks out the tested SHA,
+  generates and validates the catalog, and saves it as a seven-day artifact.
+  Publication is serialized by `test-catalog-main`. With publishing credentials,
+  the job commits only the verified snapshot when it changed and the tested
+  SHA is still current. If main advances, its own run handles the new revision.
+  Catalog-only pushes do not create another catalog commit.
 - **Pull requests.** Never commit `backend/app/test_suites_catalog.json`.
   `enforce-rules` fails a pull request whose diff changes it, including a
   rename. The `security` check still runs
@@ -525,13 +555,19 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
   secrets `CATALOG_APP_ID` (the App ID) and `CATALOG_APP_PRIVATE_KEY` (an App
   private key), and adds the App as a bypass actor with mode **Always** on
   the ruleset "Rule files need code-owner review". Until the secrets exist,
-  the job ends with a warning and commits nothing, so `main` does not go red.
+  the job saves the artifact and warns that the repository snapshot was not updated.
   If the secrets exist but the App cannot bypass the ruleset, the push is
   rejected and the job fails.
 - **Production.** Vercel deploys only `main`, and the backend reads the
   committed file, which stays in the repository. Between a merge and the
   job's commit, the Test Suites dashboard can briefly list the catalog from
   before that merge.
+
+## Mandatory check failures
+
+A failed mandatory check leaves the Lobby startup run red. The other selected
+checks finish and report their own results. Every selected check must pass on
+the current PR head before review or merge.
 
 ## Checks for pull requests from forks
 
@@ -547,11 +583,12 @@ approve the run. A Vercel preview authorization notice does not block review.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
 3. When the work is finished, tested locally and pushed, mark the draft
-   ready for the first time directly, with no claim and no CI wait. The four
+   ready under `draft_build` without waiting for CI. The four
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
-   CI converts the pull request to draft. Follow the CI rerun policy: acquire
+   Build picks up **Change Requested**. Follow the CI rerun policy and acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   verify Draft under the [repair protocol](pr-lifecycle-claims.md#change-requested),
    inspect the log, fix the pull request or merge current `main` into the branch after an
    unrelated fix lands there, push a new commit, and mark it ready again
    under that `address_ci_failures` claim.
@@ -560,7 +597,8 @@ approve the run. A Vercel preview authorization notice does not block review.
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own agents; see [AGENTS.md](../AGENTS.md).
 4. Once every selected check passes on the current head, Code review acquires
-   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
+   the [policy-specific review claim](../AGENTS.md#live-review-policy-and-worker-eligibility)
+   and checks the
    diff, tests and quality. If it sends the pull request back to draft,
    acquire `address_ci_failures` with `claim_pr_job` before addressing the
    requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
@@ -579,7 +617,14 @@ checks, use GitHub Actions and disposable cloud resources. The worker
 operates independently of Venkat’s Mac, local checkout, port 8000 and
 personal browser session.
 
-Resume only work assigned to the recorded lifecycle owner. Reconcile the PR
+For Build/Fix/post-merge work, resume only work assigned to the recorded lifecycle owner.
+On each activation register presence and read `get_agent_management_policy`;
+review and CI work require the effective assigned role, live authorization and
+the [live review policy](../AGENTS.md#live-review-policy-and-worker-eligibility).
+An existing worker with a conflicting fixed instruction must not execute this
+work until its authorized scope is reconciled.
+
+Reconcile the PR
 and feedback with the private checkpoint before writing, and defer writes
 if another worker is active. Record the repository, PR, feedback ID, owner,
 exact head and base SHAs, merge SHA when available, results and links, and
@@ -590,19 +635,18 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Mark a finished, locally tested pull request ready for the first time with no
-claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
-fixing a pull request that was converted back to draft, and leave reviewing
-(`pr_review`) to Code review and merging to CI. After a confirmed merge, follow the
+Mark a finished, locally tested pull request ready under `draft_build`
+without waiting for CI. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing an open PR in **Change Requested**. Verify Draft first. Leave reviewing
+(the policy-specific review claim) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [agent hooks guide](agent-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).
-For the narrower ready-for-review and post-merge jobs, use the
-[PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) once deployed and
-validated. It provides per-PR claims and durable action locks, not GitHub
-write authorization; both cooperating workers must use it before writing.
+Use the [PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) for all
+five jobs. The claim coordinates workers. Each worker also needs GitHub
+access before writing.
 
 ## Verify contributor webhook and lifecycle discovery
 

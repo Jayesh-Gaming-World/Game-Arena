@@ -227,10 +227,11 @@ export function workflowActionLabel(value: string | null) {
 }
 
 const JOB_LABELS: Record<string, string> = {
+  draft_build: "Draft build", pr_merge: "Merge PR",
   address_ci_failures: "Address CI failures", ready_for_review: "Address CI failures", pr_review: "PR review", post_merge_verification: "Post-merge check",
 };
 
-const JOB_ORDER: Record<string, number> = { address_ci_failures: 0, ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
+const JOB_ORDER: Record<string, number> = { draft_build: -1, address_ci_failures: 0, ready_for_review: 0, pr_review: 1, pr_merge: 2, post_merge_verification: 3 };
 
 export function workflowJobLabel(jobType: string) {
   return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);
@@ -584,8 +585,7 @@ export const AGENT_ACTION_LABELS: Record<AgentActionState, string> = {
   done: "No action needed",
 };
 
-export const NEEDS_MAINTAINER_APPROVAL_LABEL = "needs-maintainer-approval";
-export const CI_ADMITTED_LABEL = "ci:admitted";
+export const NEEDS_MAINTAINER_APPROVAL_LABEL = "approval:contributor";
 
 export interface AgentAction {
   state: AgentActionState;
@@ -605,9 +605,9 @@ function agentAction(state: AgentActionState, reason: string): AgentAction {
 /** Exactly one Agent Action state per row. Earlier rules win:
  * 1. No action needed: the feedback is closed, or its PR was closed without merging.
  * 2. Blocked: an open PR has failed checks on its head, or GitHub reports a conflict (only when known).
- * 3. Waiting for Maintainer: an open PR carries needs-maintainer-approval.
- * 4. Waiting for CI: checks on the head are queued or running, or a ready PR is not yet admitted (ci:admitted).
- * 5. Agent Working: an agent holds a live lifecycle claim, or the author is implementing or verifying before a draft exists.
+ * 3. Waiting for Maintainer: an open PR carries approval:contributor.
+ * 4. Waiting for CI: checks on the head are queued or running.
+ * 5. Agent Working: an agent holds a live lifecycle claim, the author is implementing or verifying before a draft exists, or a draft has no lapsed claim.
  * 6. Waiting for Agent: work remains but no agent holds it (draft to finish or fix, review, merge, post-merge check, expired claim).
  * 7. Otherwise No action needed (for example merged and verified, feedback fixed). */
 export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAction {
@@ -620,15 +620,11 @@ export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAc
     if (row.conflict === true) return agentAction("blocked", "PR conflicts with main");
     const failed = count(row.failed_checks);
     if (failed > 0) return agentAction("blocked", `${failed} failed ${failed === 1 ? "check" : "checks"}`);
-    if (hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) return agentAction("waiting_for_maintainer", "Rule-file change needs a maintainer's approval");
+    if (hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) return agentAction("waiting_for_maintainer", "Contributor change to sensitive files needs a maintainer's approval");
     const running = count(row.running_checks);
     const queued = count(row.queued_checks);
     if (running > 0 || queued > 0) {
       return agentAction("waiting_for_ci", running > 0 ? `${running} ${running === 1 ? "check" : "checks"} running` : `${queued} ${queued === 1 ? "check" : "checks"} queued`);
-    }
-    if (row.pr_state === "ready" && Array.isArray(row.labels) && !hasLabel(row, CI_ADMITTED_LABEL)
-        && row.claims.every((claim) => claim.job_type !== "pr_review" || effectiveClaimState(claim, now) === "unclaimed")) {
-      return agentAction("waiting_for_ci", "Ready, waiting for CI admission");
     }
   }
 
@@ -642,10 +638,9 @@ export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAc
     const phase = row.pre_ready?.author_phase;
     return agentAction("agent_working", phase === "local_verification" ? "Author verifying locally" : "Author implementing");
   }
-  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
-
   const attention = states.find((item) => item.state === "expired" || item.state === "recovery_needed");
   if (attention) return agentAction("waiting_for_agent", `${workflowJobLabel(attention.claim.job_type)}: ${CLAIM_LABELS[attention.state].toLowerCase()}`);
+  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
   if (merged) {
     const verified = row.claims.some((claim) => claim.job_type === "post_merge_verification" && effectiveClaimState(claim, now) === "completed");
     if (verified && row.feedback_status !== "fixed") return agentAction("done", "Merged and verified");
@@ -724,7 +719,6 @@ export function deriveAgentLog(row: WorkflowRow, now: number | null): AgentLogEn
     }
   }
 
-  if (row.pr_number && hasLabel(row, CI_ADMITTED_LABEL)) push("ci-admitted", null, CI_AGENT, "CI admitted");
   if (row.pr_number && hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) {
     push("needs-maintainer", null, CI_AGENT, "Waiting for maintainer approval", NEEDS_MAINTAINER_APPROVAL_LABEL);
   }

@@ -14,7 +14,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
-import { bodyFeedbackIds, changedPaths, PROTECTED_PATHS, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
+import { bodyFeedbackIds, changedPaths, PROTECTED_PATHS, PROTECTED_PREFIXES, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
 import { remoteRulesSha, RULE_FILES } from "./rules-sha.mjs";
 
 export const REGISTRY_PATH = "docs/agents/owners.yml";
@@ -236,13 +236,21 @@ function repairScope(pr) {
     Boolean(pr?.head?.ref) && pr.head.ref !== "main";
 }
 
+function completeFileList(pr, files) {
+  return Array.isArray(files) && Number.isInteger(pr?.changed_files) && pr.changed_files === files.length &&
+    files.every((f) => typeof f?.filename === "string" && f.filename.trim());
+}
+
+function protectedChanges(files) {
+  const protectedPaths = [...PROTECTED_PATHS, ...RULE_FILES, "tools/pr-owner-labels.mjs"];
+  return changedPaths(files).filter((p) => protectedPaths.some((rule) =>
+    lower(p) === lower(rule) || lower(p).startsWith(lower(rule) + "/")) ||
+    PROTECTED_PREFIXES.some((prefix) => lower(p).startsWith(lower(prefix))));
+}
+
 /** Delegating a CI repair does not confer rule-file or protected-file authority. */
 function repairFilesAllowed(pr, files) {
-  if (!Array.isArray(files) || !Number.isInteger(pr?.changed_files) || pr.changed_files !== files.length ||
-      files.some((f) => !f?.filename)) return false;
-  const protectedPaths = [...PROTECTED_PATHS, ...RULE_FILES, "tools/pr-owner-labels.mjs"];
-  return !changedPaths(files).some((p) => protectedPaths.some((rule) =>
-    lower(p) === lower(rule) || lower(p).startsWith(lower(rule) + "/")));
+  return completeFileList(pr, files) && !protectedChanges(files).length;
 }
 
 function githubUserID(value) {
@@ -348,16 +356,29 @@ export function checkIdentity({ pr, owner, commit, delegatedRepair = null }) {
   return problems;
 }
 
-/** Only maintainer agents may change AGENTS.md. */
-export function checkAgentsChange({ files = [], pr, owner, identityProblems = [] }) {
-  const touches = files.some((f) => [f?.filename, f?.previous_filename].some((p) => lower(p) === "agents.md"));
-  const truncated = Number(pr?.changed_files ?? 0) > files.length;
-  if (!touches && !truncated) return [];
-  // Every maintainer agent uses the jayeshVenkat (grok-bot) owner.
-  const allowed = owner?.ok && lower(owner.login) === MAINTAINER_LOGIN && lower(owner.actor) === MAINTAINER_ACTOR;
-  if (allowed && !identityProblems.length) return [];
-  if (!touches && truncated) return ["could not read every changed file to check for changes to AGENTS.md"];
-  return ["this pull request changes AGENTS.md; only CI Agent and Code Review Agent may write AGENTS.md"];
+/** The existing registered App author path remains valid. Direct authors must
+ * match their authenticated owner login and have live GitHub maintainer access.
+ * The independent human approval and Feedback owner checks remain separate.
+ */
+function registeredMaintainerApp(pr, owner) {
+  return owner?.ok && owner.registered && lower(owner.login) === MAINTAINER_LOGIN &&
+    lower(owner.actor) === MAINTAINER_ACTOR && lower(pr?.user?.login) === "game-arena-grok-bot[bot]" &&
+    pr?.user?.type === "Bot" && owner.entry.identities.some((id) => lower(id) === lower(pr.user.login));
+}
+
+function directOwnerAuthor(pr, owner) {
+  return owner?.ok && pr?.user?.type === "User" && lower(pr.user.login) === lower(owner.login) &&
+    !checkMaintainerActor({ pr, owner }).length;
+}
+
+export function checkAgentsChange({ files = [], pr, owner, identityProblems = [], maintainerPermission = "" }) {
+  if (!completeFileList(pr, files)) return ["could not read every changed file to check for protected rule-file changes"];
+  const touched = protectedChanges(files);
+  if (!touched.length) return [];
+  if (!identityProblems.length && (registeredMaintainerApp(pr, owner) ||
+      (directOwnerAuthor(pr, owner) && ["admin", "maintain"].includes(maintainerPermission)))) return [];
+  return ["this pull request changes " + touched.join(", ") +
+    "; protected files require an authenticated maintainer author with live admin or maintain permission, or the registered maintainer App"];
 }
 
 /** Two correct first lines for the owner to copy into the pull request body. */
@@ -440,7 +461,7 @@ const REASON_TEXT = {
   "ci-stopped": "CI stopped it on this head (ci-stopped)",
   "rules": "its Rules line is missing or out of date",
   "identity": "its Lifecycle-Owner does not match the real GitHub author or committer",
-  "agents": "it makes an unauthorized change to AGENTS.md",
+  "agents": "it makes an unauthorized change to protected rule files",
   "account": "it is from the jayeshVenkat account but does not use Lifecycle-Owner: jayeshVenkat (grok-bot)",
   "header": "its description does not start with the two required lines in the correct form",
 };
@@ -487,7 +508,7 @@ export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], r
     extra.push(
       "**Fix the pull request ownership or protected files:**", "",
       ...securityProblems.map((p) => "- " + p), "",
-      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, as listed in docs/agents/owners.yml on main. Remove changes to AGENTS.md or ask CI Agent or Code Review Agent to make them.", "",
+      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, as listed in docs/agents/owners.yml on main. Remove unauthorized protected-file changes or ask an authorized maintainer agent to make them.", "",
     );
   }
   return [
@@ -556,6 +577,7 @@ export function createGitHubClient({ token, repository, fetchImpl = fetch, apiBa
     },
     listFiles: (n) => pages(base + "/pulls/" + n + "/files"),
     getCommit: (sha) => call("GET", base + "/commits/" + encodeURIComponent(sha)),
+    getCollaboratorPermission: (login) => call("GET", base + "/collaborators/" + encodeURIComponent(login) + "/permission"),
     createComment: (n, body) => call("POST", `${base}/issues/${n}/comments`, { body }),
     updateComment: (id, body) => call("PATCH", `${base}/issues/comments/${id}`, { body }),
   };
@@ -628,8 +650,17 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
           identityProblems = checkIdentity({ pr: detail, owner, commit, delegatedRepair });
         }
       }
+      let maintainerPermission = "";
+      if (verifyIdentity && completeFileList(detail, files) && protectedChanges(files).length &&
+          !identityProblems.length && directOwnerAuthor(detail, owner)) {
+        // The login comes from the PR's GitHub user object, never just its body.
+        // An unavailable or malformed lookup must not silently authorize edits.
+        const access = await client.getCollaboratorPermission(detail.user.login);
+        if (!access || typeof access.permission !== "string") throw new Error("protected-file author permission lookup returned malformed data");
+        maintainerPermission = access.permission.toLowerCase();
+      }
       const agentProblems = verifyIdentity
-        ? checkAgentsChange({ files, pr: detail, owner, identityProblems })
+        ? checkAgentsChange({ files, pr: detail, owner, identityProblems, maintainerPermission })
         : [];
       const accountProblems = checkMaintainerActor({ pr: detail, owner });
       // A missing or malformed owner already fails on its own.
@@ -639,7 +670,7 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
         log("#" + n + ": " + problem);
       }
       const labels = (detail.labels ?? pr.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
-      if (owner.ok && canWrite && !identityProblems.length && !accountProblems.length) {
+      if (owner.ok && canWrite && !identityProblems.length && !accountProblems.length && !agentProblems.length) {
         const plan = planLabels(labels, owner.entry);
         if (plan.add.length) { await client.addLabels(n, plan.add); result.labeled.push(n); }
         for (const l of plan.remove) await client.removeLabel(n, l);

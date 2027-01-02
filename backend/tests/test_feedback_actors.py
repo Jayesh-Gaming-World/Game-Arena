@@ -146,6 +146,7 @@ def test_only_triage_fixer_actor_schema_accepts_null_and_blank(client, github):
     assert tools["create_feedback"]["properties"]["reporter_actor"]["type"] == "string"
 
 
+@pytest.mark.reuse_schema
 @pytest.mark.parametrize("cleared", [None, "", " \t\n "])
 def test_triage_explicitly_clears_fixer_actor_and_leaves_fixer(client, github, cleared):
     token = writer(client, github)
@@ -159,6 +160,7 @@ def test_triage_explicitly_clears_fixer_actor_and_leaves_fixer(client, github, c
     assert ok(call(client, token, "list_feedback", fixer_actor="chatgpt"))["feedback"] == []
 
 
+@pytest.mark.reuse_schema
 @pytest.mark.parametrize("cleared", [None, "", " \t\n "])
 def test_triage_clears_actor_with_fixer_unless_explicit_override(client, github, cleared):
     token = writer(client, github)
@@ -181,6 +183,7 @@ def test_triage_clears_actor_with_fixer_unless_explicit_override(client, github,
     assert row_of(client, token, report)["fixer_actor"] == "grok-bot"
 
 
+@pytest.mark.reuse_schema
 @pytest.mark.parametrize("bad", [None, "", " \t ", "bad!", "-lead", "x" * 33, 4])
 def test_triage_reporter_actor_still_cannot_be_cleared_or_invalid(client, github, bad):
     token = writer(client, github)
@@ -189,6 +192,7 @@ def test_triage_reporter_actor_still_cannot_be_cleared_or_invalid(client, github
     assert row_of(client, token, report)["reporter_actor"] == "human"
 
 
+@pytest.mark.reuse_schema
 @pytest.mark.parametrize("bad", ["bad!", "-lead", "x" * 33, 4])
 def test_triage_fixer_actor_still_rejects_invalid_nonblank_values(client, github, bad):
     token = writer(client, github)
@@ -198,6 +202,7 @@ def test_triage_fixer_actor_still_rejects_invalid_nonblank_values(client, github
     assert row_of(client, token, report)["fixer_actor"] == "chatgpt"
 
 
+@pytest.mark.reuse_schema
 @pytest.mark.parametrize("owner_change", [
     {"fixer_actor": None}, {"fixer_actor": ""}, {"fixer_actor": " \t "},
     {"fixer": None}, {"fixer": ""}, {"fixer": " \t "},

@@ -18,6 +18,10 @@ export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_
 
 export const PROTECTED_PATHS = [
   "AGENTS.md",
+  "CLAUDE.md",
+  "CONTRIBUTING.md",
+  "docs/pr-lifecycle-claims.md",
+  "docs/review-knowledge.md",
   "docs/feedback-mcp.md",
   ".github/CODEOWNERS",
   ".github/workflows/enforce-rules.yml",
@@ -26,10 +30,135 @@ export const PROTECTED_PATHS = [
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  "tools/app-merge-gate.mjs",
+  "tools/pr-owner-labels.mjs",
+  "tools/maintainer-approval-label.mjs",
+  "backend/app/distributed_review.py",
+  "backend/app/maintainer_merge.py",
+  "backend/app/maintainer_ci.py",
+  "backend/app/pr_lifecycle.py",
+  "backend/app/pr_workflow.py",
+  "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
   ".github/workflows/lobby-smoke.yml",
   ".github/workflows/enforce-rules-review.yml",
   "docs/ci.md",
 ];
+
+export const PROTECTED_PREFIXES = [".github/", "docs/agents/"];
+
+// These files control who can approve or change the approval policy itself.
+const ALWAYS_APPROVE = new Set([
+  ".github/CODEOWNERS",
+  "CODEOWNERS",
+  "docs/CODEOWNERS",
+  "tools/check_pr_rules.mjs",
+  "tools/maintainer_approvers.mjs",
+  "tools/maintainer-approvers.json",
+  "tools/review_verdict.mjs",
+  "tools/app-merge-gate.mjs",
+  "tools/pr-owner-labels.mjs",
+  "tools/maintainer-approval-label.mjs",
+  "backend/app/distributed_review.py",
+  "backend/app/maintainer_merge.py",
+  "backend/app/maintainer_ci.py",
+  "backend/app/pr_lifecycle.py",
+  "backend/app/pr_workflow.py",
+  "backend/app/workflow_backfill.py", "backend/app/workflow_evidence.py",
+  ".github/workflows/enforce-rules.yml",
+  ".github/workflows/enforce-rules-review.yml",
+  ".github/workflows/lobby-smoke.yml",
+]);
+
+export function isAgentInstruction(path) {
+  return ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/ci.md",
+    "docs/pr-lifecycle-claims.md", "docs/review-knowledge.md", "docs/feedback-mcp.md"].includes(path)
+    || path.startsWith("docs/agents/");
+}
+
+// Only exact, conventional misspellings in plain prose can bypass human review.
+// Missing, renamed, oversized, code, markup and all other edits fail closed.
+const TYPO = new Map([
+  ["teh", "the"], ["recieve", "receive"], ["seperate", "separate"],
+  ["occured", "occurred"], ["accomodate", "accommodate"], ["documemtation", "documentation"],
+]);
+
+export function safeInstructionEdit(file) {
+  if (!file || file.status !== "modified" || file.previous_filename ||
+      !isAgentInstruction(file.filename ?? "") ||
+      typeof file.beforeText !== "string" || typeof file.afterText !== "string") return false;
+  const { beforeText: before, afterText: after } = file;
+  // Standalone Markdown anchor lines are inert when unchanged.
+  const htmlScreen = (before + "\n" + after).replace(/^<a id="[A-Za-z0-9_-]+"><\/a>$/gim, "");
+  if (before.length > 262144 || after.length > 262144 || before === after ||
+      /[\r\0\uFFFD]/.test(before + after) || /<!--|<\/?(?:a|b|blockquote|code|details|div|em|h[1-6]|i|li|ol|p|pre|script|span|strong|style|summary|table|td|th|tr|ul|textarea|title|template|noscript|iframe|xmp|svg|math|form|section|article|aside|header|footer|main|nav|label|button|select|option|dl|dt|dd|figure|figcaption|address|center|font|small|sub|sup|u|s|mark|q|ruby|rt|rp|kbd|samp|var|pre)(?:\s|>)/i.test(htmlScreen)) return false;
+  const a = before.split("\n"), b = after.split("\n");
+  if (a.length !== b.length) return false;
+  let fence = null, changed = false;
+  for (let i = 0; i < a.length; i++) {
+    const line = a[i];
+    const match = /^\s*(\`{3,}|~{3,})/.exec(line);
+    if (match) {
+      if (!fence) fence = match[1];
+      else if (match[1][0] === fence[0] && match[1].length >= fence.length &&
+               line.trim() === match[1]) fence = null;
+    }
+    if (line === b[i]) continue;
+    if (fence || match || !/^[A-Za-z][A-Za-z ,.!?'’-]*$/.test(line) ||
+        !/^[A-Za-z][A-Za-z ,.!?'’-]*$/.test(b[i])) return false;
+    const oldTokens = line.match(/[A-Za-z]+|[^A-Za-z]+/g) ?? [];
+    const newTokens = b[i].match(/[A-Za-z]+|[^A-Za-z]+/g) ?? [];
+    if (oldTokens.length !== newTokens.length) return false;
+    for (let j = 0; j < oldTokens.length; j++) {
+      if (oldTokens[j] !== newTokens[j] && TYPO.get(oldTokens[j]) !== newTokens[j]) return false;
+    }
+    changed = true;
+  }
+  return changed;
+}
+
+export function requiresHumanApproval(files, { author = "", owner = "", trustedApprovers = [] } = {}) {
+  const trusted = new Set(trustedApprovers.map(v => String(v).toLowerCase()));
+  const directMaintainer = author && !/\[bot\]$/i.test(author) &&
+    author.toLowerCase() === owner.toLowerCase() && trusted.has(owner.toLowerCase());
+  return changedPaths(files).some(path => {
+    if (!(PROTECTED_PATHS.includes(path) || PROTECTED_PREFIXES.some(p => path.startsWith(p)) || ALWAYS_APPROVE.has(path))) return false;
+    if (!directMaintainer || ALWAYS_APPROVE.has(path)) return true;
+    if (!isAgentInstruction(path)) return false;
+    const entry = files.find(f => typeof f === "object" && f?.filename === path);
+    return !safeInstructionEdit(entry);
+  });
+}
+
+/** Attach bounded, exact-revision document contents as data for the conservative classifier. */
+export async function loadInstructionContents(files, baseSha, headSha, readContent) {
+  if (!/^[0-9a-f]{40}$/i.test(baseSha ?? "") || !/^[0-9a-f]{40}$/i.test(headSha ?? "")) return files;
+  if (files.filter(f => f?.status === "modified" && isAgentInstruction(f.filename ?? "")).length > 8) return files;
+  return Promise.all(files.map(async file => {
+    if (!file || file.status !== "modified" || file.previous_filename ||
+        !isAgentInstruction(file.filename ?? "")) return file;
+    try {
+      const [beforeText, afterText] = await Promise.all([
+        readContent(file.filename, baseSha), readContent(file.filename, headSha),
+      ]);
+      return { ...file, beforeText, afterText };
+    } catch {
+      return file; // Missing evidence requires human approval.
+    }
+  }));
+}
+
+export function decodeInstructionContent(data) {
+  if (!data || data.type !== "file" || data.encoding !== "base64" ||
+      !Number.isSafeInteger(data.size) || data.size > 262144 || typeof data.content !== "string") {
+    throw new Error("Invalid instruction content");
+  }
+  const encoded = data.content.replace(/\s/g, "");
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length !== data.size || bytes.toString("base64") !== encoded) throw new Error("Invalid base64");
+  const text = bytes.toString("utf8");
+  if (text.includes("\uFFFD")) throw new Error("Invalid UTF-8");
+  return text;
+}
 
 /** Generated test catalog; written only by the post-merge job on main (feedback #379). */
 export const GENERATED_TEST_CATALOG = "backend/app/test_suites_catalog.json";
@@ -94,9 +223,107 @@ export function trailingTitleFeedbackId(title = "") {
   return Number(trailing[1]);
 }
 
+/**
+ * Locate the PR's Lessons content. Supports a "## Lessons" heading (any level)
+ * and the single-line form "Lessons: none relevant (list_feedback ...)".
+ * A heading section ends at the next heading, a horizontal rule, or an
+ * unbulleted PR metadata line, so the PR's own Feedback line still counts.
+ */
+function parseLessons(body = "") {
+  const text = String(body ?? "");
+  const lines = text.split("\n");
+  // Hidden template guidance neither starts nor fills a Lessons section.
+  const visible = text
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, (m) => m.replace(/[^\r\n]/g, " "))
+    .split("\n")
+    .map((l) => l.replace(/\r$/, ""));
+  const inLessons = new Array(lines.length).fill(false);
+  const content = [];
+  let mode = null; // "section" or "list" (a Lessons: label followed by bullets)
+  let fence = null;
+
+  for (let i = 0; i < visible.length; i++) {
+    const line = visible[i];
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (mode === "section") {
+        inLessons[i] = true;
+      } else {
+        mode = null;
+      }
+      const closes = fenceMatch && fenceMatch[1][0] === fence[0] &&
+        fenceMatch[1].length >= fence.length && !fenceMatch[2].trim();
+      if (closes) fence = null;
+      else if (mode === "section") content.push(line);
+      continue;
+    }
+    if (fenceMatch) {
+      fence = fenceMatch[1];
+      if (mode === "section") inLessons[i] = true;
+      else mode = null;
+      continue;
+    }
+
+    const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*)|[ \t]*)$/.exec(line);
+    if (heading) {
+      const name = String(heading[1] ?? "")
+        .replace(/[ \t]+#+[ \t]*$/, "")
+        .replace(/[*_:`]/g, "")
+        .trim();
+      mode = /^lessons$/i.test(name) ? "section" : null;
+      if (mode) inLessons[i] = true;
+      continue;
+    }
+
+    if (
+      /^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/.test(line) ||
+      /^ {0,3}<\/?h[1-6]\b/i.test(line) ||
+      /^ {0,3}(?:\*\*|__|`)?(?:Feedback|Lifecycle[- ]Owner|No-tests-reason)(?:\*\*|__|`)?[ \t]*:/i.test(line)
+    ) {
+      mode = null;
+      continue;
+    }
+
+    const label = /^ {0,3}(?:[-*+][ \t]+)?(?:\*\*|__)?Lessons(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(.*)$/i.exec(line);
+    if (label) {
+      inLessons[i] = true;
+      content.push(label[1]);
+      if (!label[1].trim()) mode = "list";
+      else if (mode !== "section") mode = null;
+      continue;
+    }
+
+    if (mode === "section") {
+      inLessons[i] = true;
+      content.push(line);
+    } else if (mode === "list") {
+      if (!line.trim()) continue;
+      if (/^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)/.test(line)) {
+        inLessons[i] = true;
+        content.push(line);
+      } else {
+        mode = null;
+      }
+    }
+  }
+
+  const filled = content.some((line) => /[^\s\-*+.]/.test(line));
+  return { lines, inLessons, filled };
+}
+
+/** Remove numbered references inside the Lessons section from the one-feedback rule. */
+function withoutLessonReferences(body = "") {
+  const text = body ?? "";
+  if (!/lessons/i.test(String(text))) return text;
+  const { lines, inLessons } = parseLessons(text);
+  return lines
+    .map((line, i) => (inLessons[i] ? line.replace(/#\s*\d+/g, "#lesson") : line))
+    .join("\n");
+}
+
 /** Explicit feedback labels in the PR body, such as "Feedback: #N". */
 export function bodyFeedbackIds(body = "") {
-  return explicitFeedbackIds(body);
+  return explicitFeedbackIds(withoutLessonReferences(body));
 }
 
 /**
@@ -106,7 +333,7 @@ export function bodyFeedbackIds(body = "") {
  * "pull/N", "pull request #N") are never feedback references.
  */
 export function findFeedbackIds({ title = "", body = "" } = {}) {
-  const ids = new Set(explicitFeedbackIds(`${title ?? ""}\n${body ?? ""}`));
+  const ids = new Set(explicitFeedbackIds(`${title ?? ""}\n${withoutLessonReferences(body)}`));
   const trailing = trailingTitleFeedbackId(title);
   if (trailing !== null) ids.add(trailing);
   return [...ids].sort((a, b) => a - b);
@@ -156,16 +383,17 @@ export function latestReviewFor(reviews, login) {
  * submitted on the pull request's current head SHA. trustedApprovers is the
  * list of reviewer logins that the workflow resolved from the single
  * approver config (tools/maintainer-approvers.json). An approval by the pull
- * request author never counts. A later COMMENTED review does not cancel an
+ * request author or its lifecycle owner never counts. A later COMMENTED review does not cancel an
  * approval; a later DISMISSED or CHANGES_REQUESTED review does.
  */
-export function maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers = [], author = "") {
+export function maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers = [], author = "", owner = "") {
   const head = String(headSha ?? "").trim().toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(head)) return false;
   const authorLogin = String(author ?? "").trim().toLowerCase();
+  const ownerLogin = String(owner ?? "").trim().toLowerCase();
   const trusted = [...new Set((Array.isArray(trustedApprovers) ? trustedApprovers : [])
     .map((l) => String(l ?? "").trim().toLowerCase())
-    .filter((l) => l && l !== authorLogin && !/\[bot\]$/i.test(l)))];
+    .filter((l) => l && l !== authorLogin && l !== ownerLogin && !/\[bot\]$/i.test(l)))];
   return trusted.some((login) => {
     const latest = latestReviewFor(reviews, login);
     if (!latest) return false;
@@ -186,13 +414,23 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   // Rule 1: protected rule files pass only when a trusted maintainer
   // approver's latest review is APPROVED on the current head SHA. Being the
   // author, maintainer or not, does not pass the check.
-  const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who);
-  const approvalMissing = protectedChanges.length > 0 && !approvedOnHead;
+  const protectedChanges = paths.filter((p) => ALWAYS_APPROVE.has(p) || PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
+  const lifecycleOwner = parseLifecycleOwner(body);
+  const login = who.toLowerCase();
+  const ownerLogin = lifecycleOwner.valid ? lifecycleOwner.login.toLowerCase() : "";
+  const trusted = new Set((Array.isArray(trustedApprovers) ? trustedApprovers : []).map((value) => String(value).trim().toLowerCase()));
+  // Registered App ownership is verified by the independent runtime gate.
+  // Direct authoring requires a live trusted maintainer, not a PR-body assertion.
+  const appAuthor = /\[bot\]$/i.test(who);
+  if (protectedChanges.length && (!ownerLogin || lifecycleOwner.entries.length !== 1 || !trusted.has(ownerLogin) || (!appAuthor && login !== ownerLogin))) {
+    errors.push("Protected rule files require an authorized maintainer author and matching Lifecycle-Owner.");
+  }
+  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who, ownerLogin);
+  const approvalMissing = requiresHumanApproval(files, { author: who, owner: ownerLogin, trustedApprovers }) && !approvedOnHead;
   if (approvalMissing) {
     errors.push(
       "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +
-        "An approval on an older head does not count, and neither does an approval from an account that is not a maintainer. " +
+        "An approval on an older head does not count, and neither does an approval from the author, lifecycle owner, or an account that is not a maintainer. " +
         'Changed by "' + (who || "unknown") + '": ' + protectedChanges.join(", ") + ".",
     );
   }
@@ -231,7 +469,6 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   }
 
   // Rule 3: every PR body names its lifecycle owner and actor.
-  const lifecycleOwner = parseLifecycleOwner(body);
   if (!lifecycleOwner.valid) {
     errors.push(
       (lifecycleOwner.present
@@ -268,6 +505,21 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
+  // Lessons are advisory only. A missing or empty section never fails a PR.
+  let hasLessons = false;
+  try {
+    hasLessons = parseLessons(body).filled;
+  } catch {
+    hasLessons = false;
+  }
+  if (!hasLessons) {
+    warnings.push(
+      "PR body has no Lessons section or it is empty. Call list_feedback with has_learning: true, filtered by scope, game or tag, " +
+        'and list the lessons, or write "Lessons: none relevant (list_feedback <how called>)". ' +
+        "This warning does not block the PR.",
+    );
+  }
+
   // True when the only failure is a missing human maintainer approval. The
   // workflow then fails enforce-rules without the fail-fast cancellation, so
   // the other mandatory checks finish and a later approval can turn the head
@@ -288,6 +540,10 @@ export function formatSummary(result, input = {}) {
   if (result.errors.length) {
     lines.push("", "### Failures", "");
     for (const e of result.errors) lines.push(`- ${e}`);
+  }
+  if (result.warnings?.length) {
+    lines.push("", "### Warnings", "");
+    for (const w of result.warnings) lines.push("- " + w);
   }
   lines.push("");
   return lines.join("\n");
@@ -355,6 +611,10 @@ function main() {
     }
   }
   console.log(summary);
+  for (const w of result.warnings) {
+    const escaped = String(w).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+    console.log("::warning title=enforce-rules::" + escaped);
+  }
   if (!result.ok) {
     for (const e of result.errors) console.log(`::error title=enforce-rules::${e.replace(/\r?\n/g, " ")}`);
     if (result.approvalPending && process.env.GITHUB_OUTPUT) {

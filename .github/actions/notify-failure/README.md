@@ -1,8 +1,8 @@
 # CI failure callback
 
 This composite action (feedback #313) notifies grok-bot as soon as a heavy CI
-job fails on a pull request, so the queue manager can remove `ci:admitted` and
-admit the next pull request without waiting for the rest of the run.
+job fails on a pull request, so the failure is handled without waiting for the
+rest of the run.
 
 ## Setup, also reusable in other projects
 
@@ -29,7 +29,7 @@ admit the next pull request without waiting for the rest of the run.
 
 ## How it triggers
 
-- Only admitted pull requests run the heavy jobs: Lobby UI shards, `browser`,
+- Only ready (non-draft) pull requests run the heavy jobs: Lobby UI shards, `browser`,
   the multiplayer jobs and `preview`. Each sends a callback when one of its
   steps fails. Passing jobs, main pushes, manual runs and cheap checks send
   nothing from these per-job steps. The separate final `notify-browser-failure`

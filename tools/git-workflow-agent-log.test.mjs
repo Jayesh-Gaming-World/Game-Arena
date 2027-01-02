@@ -46,22 +46,43 @@ test("waiting for agent: review, merge, post-merge check, expired claim, open fe
   assert.equal(state(pr({ feedback_status: "fixed", stage: "merged", pr_state: "merged", labels: [] })), "waiting_for_agent");
 });
 
+test("a draft whose claim lapsed waits for an agent unless another claim is live", () => {
+  const draft = (claims, overrides = {}) => pr({ stage: "pr_draft", pr_state: "draft", labels: [], claims, ...overrides });
+  const lapsed = claim({ job_type: "draft_build", worker_id: "local-primary", claimed_at: stamp(-900),
+    lease_expires_at: stamp(-10), status: "expired" });
+  const live = claim({ job_type: "address_ci_failures", worker_id: "local-primary", claimed_at: stamp(-100),
+    lease_expires_at: stamp(200), status: "active" });
+  const finished = claim({ job_type: "draft_build", completed_at: stamp(-30), status: "completed" });
+  assert.equal(state(draft([lapsed])), "waiting_for_agent");
+  assert.match(deriveAgentAction(draft([lapsed]), now).reason, /claim expired/);
+  // The lease ran out after the server sent this snapshot.
+  assert.equal(state(draft([{ ...lapsed, status: "active" }])), "waiting_for_agent");
+  assert.equal(state(draft([{ ...lapsed, status: "recovery_needed", active_action: "mark_ready" }])), "waiting_for_agent");
+  for (const claims of [[live], [lapsed, live], [live, lapsed], [finished], []]) {
+    assert.equal(state(draft(claims)), "agent_working");
+  }
+  // Blocked and CI states still come first.
+  assert.equal(state(draft([lapsed], { failed_checks: 1 })), "blocked");
+  assert.equal(state(draft([lapsed], { running_checks: 1 })), "waiting_for_ci");
+});
+
 test("waiting for CI: checks queued or running, or a ready PR not yet admitted", () => {
   assert.equal(state(pr({ running_checks: 2 })), "waiting_for_ci");
   assert.equal(state(pr({ queued_checks: 1 })), "waiting_for_ci");
-  assert.equal(state(pr({ labels: ["actor:grok-bot"] })), "waiting_for_ci");
+  // Feedback #402: admission is removed, so a ready PR with no running checks is not waiting for CI.
+  assert.equal(state(pr({ labels: ["actor:grok-bot"] })), "waiting_for_agent");
   assert.equal(state(pr({ stage: "pr_draft", pr_state: "draft", labels: [], running_checks: 1 })), "waiting_for_ci");
 });
 
 test("waiting for maintainer: needs-maintainer-approval on an open PR", () => {
-  assert.equal(state(pr({ labels: ["ci:admitted", "needs-maintainer-approval"] })), "waiting_for_maintainer");
-  assert.equal(state(pr({ labels: ["Needs-Maintainer-Approval"], running_checks: 3 })), "waiting_for_maintainer");
+  assert.equal(state(pr({ labels: ["ci:admitted", "approval:contributor"] })), "waiting_for_maintainer");
+  assert.equal(state(pr({ labels: ["APPROVAL:CONTRIBUTOR"], running_checks: 3 })), "waiting_for_maintainer");
 });
 
 test("blocked: failed checks or a known conflict, ahead of every waiting state", () => {
   assert.equal(state(pr({ failed_checks: 1 })), "blocked");
   assert.equal(state(pr({ stage: "pr_draft", pr_state: "draft", conflict: true })), "blocked");
-  assert.equal(state(pr({ failed_checks: 2, labels: ["needs-maintainer-approval"], running_checks: 1 })), "blocked");
+  assert.equal(state(pr({ failed_checks: 2, labels: ["approval:contributor"], running_checks: 1 })), "blocked");
   assert.equal(state(pr({ conflict: false })), "waiting_for_agent");
 });
 
@@ -74,7 +95,7 @@ test("no action needed: closed feedback, closed PR, merged and verified", () => 
 
 test("every row gets exactly one known state", () => {
   const rows = [pr(), pr({ failed_checks: 1 }), pr({ feedback_status: "closed" }), pr({ running_checks: 1 }),
-    pr({ labels: ["needs-maintainer-approval"] }), pr({ pr_state: "draft", stage: "pr_draft" })];
+    pr({ labels: ["approval:contributor"] }), pr({ pr_state: "draft", stage: "pr_draft" })];
   for (const row of rows) {
     const action = deriveAgentAction(row, now);
     assert.ok(Object.hasOwn(AGENT_ACTION_LABELS, action.state));
@@ -89,7 +110,7 @@ test("agent log lists recent steps newest first with time and agent", () => {
     lease_expires_at: stamp(600), status: "active", last_renewed_at: stamp(-3000) });
   const log = deriveAgentLog(pr({ claims: [ready, review] }), now);
   assert.ok(log.length >= 6 && log.length <= AGENT_LOG_LIMIT);
-  assert.equal(log[0].step, "CI admitted");
+  assert.notEqual(log[0].step, "CI admitted");
   const timed = log.filter((entry) => entry.at).map((entry) => Date.parse(entry.at));
   assert.deepEqual(timed, [...timed].sort((a, b) => b - a));
   for (const entry of log) {
@@ -106,7 +127,7 @@ test("agent log lists recent steps newest first with time and agent", () => {
 test("agent log records review outcome, merge and maintainer label", () => {
   const review = claim({ job_type: "pr_review", claimed_at: stamp(-4000), completed_at: stamp(-1000), status: "completed",
     review_outcome: "changes_requested" });
-  const log = deriveAgentLog(pr({ claims: [review], labels: ["needs-maintainer-approval"], failed_checks: 1 }), now);
+  const log = deriveAgentLog(pr({ claims: [review], labels: ["approval:contributor"], failed_checks: 1 }), now);
   const steps = log.map((entry) => entry.step);
   assert.ok(steps.includes("Review requested changes"));
   assert.ok(steps.includes("Waiting for maintainer approval"));
