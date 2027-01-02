@@ -156,6 +156,7 @@ older text mean the same thing. Tool names, arguments and the required
    `main`. Verify it contains the merge commit and matches upstream before
    testing and again before closing. If upstream advanced, repeat validation
    on the new revision. Do not read or update a personal fork for validation.
+   Never force-push or discard local work.
 8. **Rebuild, visually verify and close.** For app changes, rebuild from
    the synced isolated `main` using the setup in step 3; any free local port
    is fine, leaving host port `8000` untouched. Check container
