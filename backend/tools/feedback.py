@@ -10,6 +10,7 @@ from app.feedback_access import is_reader, is_reviewer
 from app.auth import user_from_authorization
 from app.db import get_connection
 from app.game_control import SLUG_GAMES
+from app.safe_text import storable
 from app.schemas import Platform
 from app.version import BUILD, build_label
 
@@ -307,7 +308,7 @@ class FeedbackCreate(BaseModel):
     @field_validator("message")
     @classmethod
     def clean_message(cls, value: str) -> str:
-        cleaned = " ".join(value.split())
+        cleaned = " ".join(storable(value).split())
         if not cleaned:
             raise ValueError("message is required")
         return cleaned
