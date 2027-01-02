@@ -564,3 +564,26 @@ test("only verified direct maintainers get narrowly scoped protected-file exempt
     assert.equal(safeInstructionEdit({ ...file, previous_filename: "old.md" }), false, c.name);
   }
 });
+
+test("related feedback and dependencies leave only the primary feedback ID", () => {
+  for (const note of [
+    "Related to #475", "Depends on #475", "Related feedback: #475",
+    "Related to feedback #475", "- **Depends on:** Feedback item `#475`",
+    "This is the server portion of the agent health panel follow-up to feedback #475.",
+    "Related: feedback #475. Depends on feedback #474.",
+  ]) {
+    const r = evaluatePrRules(base({body: base().body + "\n" + note}));
+    assert.equal(r.ok, true, note + " " + r.errors.join(" "));
+    assert.deepEqual(r.feedbackIds, [93]);
+  }
+});
+
+test("context cannot replace the primary header or conceal another implementation", () => {
+  for (const body of [
+    "Related to feedback #93\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+    base().body + "\nRelated to feedback #475. Implements feedback #477.",
+    base().body + "\nDepends on feedback #475\nFeedback: `#477`",
+    base().body + "\nFeedback: `#93`",
+    base().body + "\nRelated to\nFeedback: #475",
+  ]) assert.equal(evaluatePrRules(base({body})).ok, false, body);
+});
