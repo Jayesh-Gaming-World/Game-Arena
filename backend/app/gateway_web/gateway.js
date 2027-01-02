@@ -24,6 +24,7 @@ const schedule = byId("schedule");
 const frequency = byId("frequency");
 const at = byId("at");
 const filter = byId("usage-filter");
+let runUsage = {};
 const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", custom: "Custom API" };
 let router = {providers: [], apps: [], tools: [], schedules: [], usage: {}};
 let version = 0;
@@ -294,6 +295,10 @@ function readEvent(event, onText) {
   if (payload === "[DONE]") return true;
   const data = JSON.parse(payload);
   if (data.error) throw new Error(errorText(data) ?? "The provider could not complete the prompt.");
+  if (data.run_usage) {
+    runUsage = data.run_usage;
+    showUsage();
+  }
   if (data.approval) requestDecision(data.approval);
   if (data.activity) {
     const answer = transcript.lastElementChild;
@@ -371,6 +376,8 @@ byId("prompt-form").addEventListener("submit", async (event) => {
     return;
   }
 
+  runUsage = {};
+  showUsage();
   const input = { role: "user", content };
   const selectedModel = model.value;
   pending = new AbortController();
@@ -688,8 +695,11 @@ function renderSchedules() {
 }
 
 function showUsage() {
-  const accounts = Object.entries(router.usage).filter(([id]) => !filter.value || id === filter.value);
-  const periods = {session:"Session",today:"Today",week:"This week",lifetime:"Lifetime"};
+  // The session snapshot can lag behind the stream, especially on a new provider.
+  const accounts = [...new Set([...Object.keys(router.usage), ...Object.keys(runUsage)])]
+    .filter(id => !filter.value || id === filter.value)
+    .map(id => [id, {...router.usage[id], run: runUsage[id]}]);
+  const periods = {session:"This session",run:"This run",today:"Today",week:"This week",lifetime:"Lifetime"};
   const breakdown = byId("breakdown").getAttribute("aria-expanded") === "true";
   const rows = accounts.map(([id,usage]) => [names[id] || id, [usage]]);
   if (!accounts.length || accounts.length > 1) rows.push([filter.value ? names[filter.value] : "All providers",accounts.map(([,usage]) => usage)]);

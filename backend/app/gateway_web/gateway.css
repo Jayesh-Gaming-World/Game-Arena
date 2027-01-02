@@ -111,7 +111,7 @@ details[open] > summary:after { transform: rotate(90deg); }
 #stop:not([hidden]) + #send { display: none; }
 .usage-row {
   display: grid;
-  grid-template-columns: minmax(6rem,1.1fr) repeat(4,minmax(0,1fr));
+  grid-template-columns: minmax(6rem,1.1fr) repeat(5,minmax(0,1fr));
   overflow-wrap: anywhere;
   gap: .7rem;
   font-variant-numeric: tabular-nums;

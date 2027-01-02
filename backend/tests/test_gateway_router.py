@@ -1,5 +1,6 @@
 """Exercise the real loopback routes, clock, storage and inference boundaries offline."""
 import asyncio
+import json
 from datetime import date, datetime
 import time
 
@@ -16,6 +17,11 @@ from test_model_gateway import ORIGIN
 USAGE = {"prompt_tokens": 10, "completion_tokens": 4, "prompt_tokens_details": {"cached_tokens": 6}}
 MODEL = "custom/local"
 PROMPT = {"model": MODEL, "messages": [{"role": "user", "content": "sample"}]}
+
+
+def run_reports(response):
+    return [json.loads(line[6:])["run_usage"] for line in response.text.splitlines()
+            if line.startswith("data: ") and '"run_usage"' in line]
 
 
 def connect(client):
@@ -106,6 +112,11 @@ def test_agent_tool_loop_and_unattended_schedule(router, monkeypatch):
         headers = connect(client)
         reply = client.post("/local/chat", headers=headers, json={**PROMPT, "tool_ids": ["arena"]})
         assert reply.text.count("[DONE]") == 1 and "tool_activity" in reply.text and "done" in reply.text
+        assert run_reports(reply) == [
+            {"custom": {"requests": count, "input_tokens": 10 * count,
+                        "output_tokens": 4 * count, "cached_input_tokens": 6 * count}}
+            for count in (1, 2)
+        ]
         plan = dict(prompt="Read queue", model=MODEL, frequency="hourly", at=17)
         assert client.post("/local/schedules", headers=headers,
                            json={**plan, "tool_ids": ["third-party"]}).status_code == 422
@@ -122,6 +133,43 @@ def test_agent_tool_loop_and_unattended_schedule(router, monkeypatch):
         state = client.post("/local/router", headers=connect(client)).json()
         assert state["schedules"][0]["result"] == "done"
         assert state["usage"]["custom"]["today"]["requests"] == 4
+        # Prior requests and the just-completed scheduled prompt cannot carry over.
+        result = client.post("/local/chat", headers=connect(client), json=PROMPT)
+        assert run_reports(result) == run_reports(reply)[:1]
+
+
+def test_agent_run_meter_counts_model_calls_not_tools(router, monkeypatch):
+    from app.gateway_workspace import Workspace
+
+    async def identity(self):
+        return {"login": "owner"}
+
+    async def call(self, name, args):
+        assert name == "files_read"
+        return "ok"
+
+    async def stream(self, provider, body, on_usage):
+        if body.messages[-1].role == "user":
+            calls = [{"index": i, "id": f"call{i}", "function": {"name": "files_read", "arguments": "{}"}}
+                     for i in range(2)]
+            yield _sse({"choices": [{"delta": {"tool_calls": calls}, "finish_reason": "tool_calls"}]})
+        else:
+            assert len([m for m in body.messages if m.role == "tool"]) == 2
+            yield _sse({"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}]})
+        on_usage(USAGE)
+        yield _sse({"choices": [], "usage": USAGE})
+        yield _DONE
+
+    monkeypatch.setattr(Workspace, "identity", identity)
+    monkeypatch.setattr(Workspace, "call", call)
+    monkeypatch.setattr(Providers, "stream", stream)
+    with TestClient(model_gateway.create_gateway(8765, router), base_url=ORIGIN) as client:
+        headers = connect(client)
+        client.post("/local/mcp/config", headers=headers, json={"enabled": True, "selected": ["files_read"]}).raise_for_status()
+        agent = dict(actor="worker", permissions={"files": "read"}, local_tools=["files_read"], budget=2000)
+        response = client.post("/local/chat", headers=headers, json={**PROMPT, "agent": agent})
+        assert "done" in response.text and '"error"' not in response.text
+        assert [entry["custom"]["requests"] for entry in run_reports(response)] == [1, 2]
 
 
 def test_local_calendar_and_single_dispatch(tmp_path):

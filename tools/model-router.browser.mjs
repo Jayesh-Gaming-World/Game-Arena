@@ -75,7 +75,10 @@ try {
         }
         assert.deepEqual(input.tool_ids,["arena"]);
         return route.fulfill({contentType:"text/event-stream",body:
-          'data: {"tool_activity":"arena__list_feedback"}\n\ndata: {"choices":[{"delta":{"content":"No open reports."}}]}\n\ndata: [DONE]\n\n'});
+          'data: {"run_usage":{"web":{"input_tokens":5,"output_tokens":3}}}\n\n' +
+          'data: {"tool_activity":"arena__list_feedback"}\n\n' +
+          'data: {"run_usage":{"web":{"input_tokens":15,"output_tokens":9,"cached_input_tokens":4}}}\n\n' +
+          'data: {"choices":[{"delta":{"content":"No open reports."}}]}\n\ndata: [DONE]\n\n'});
       }
       throw Error(url.pathname);
     });
@@ -134,6 +137,10 @@ try {
     assert.equal(await get("#prompt").inputValue(),"List the open feedback.\n");
     await get("#prompt").press("Enter");
     await page.getByText("No open reports.",{exact:true}).waitFor();
+    assert.equal(await get("#meter b").nth(1).innerText(),"24");
+    await get("#usage-filter").selectOption("gemini");
+    assert.equal(await get("#meter b").nth(1).innerText(),"0");
+    await get("#usage-filter").selectOption("web");
     await get("#schedule").check();
     assert.equal(await get("#at option").count(),60);
     await get("#frequency").selectOption("minutely");
@@ -148,6 +155,7 @@ try {
     await get("#send").click();
     await get("#schedule-list article").waitFor();
     assert.equal(state.schedules[0].at,8);
+    assert.equal(await get("#meter b").nth(1).innerText(),"24");
     assert.deepEqual(state.schedules[0].tool_ids,["arena"]);
     await get("#schedule-list button").first().click();
     await page.getByRole("button",{name:"Resume",exact:true}).waitFor();
