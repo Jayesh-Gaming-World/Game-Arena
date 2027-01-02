@@ -10,6 +10,7 @@ import time
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
+from app import gateway_validation as validation
 from app.gateway_agent_arena import ArenaAgent
 from app.gateway_merge import AppMerge, CHECK, MERGE
 from app.gateway.sandbox import install_sandbox
@@ -21,7 +22,7 @@ from app.gateway_store import AgentConfig
 from app.gateway_workspace import Workspace
 
 # Publishing and PR state transitions always need a person present.
-PUBLISH = {MERGE, "git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft"}
+PUBLISH = {validation.SYNC, MERGE, "git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft"}
 LOCAL_CHANGES = {"files_write", "git_commit", "git_push", "github_open_draft"}
 
 
@@ -158,10 +159,12 @@ class AgentTurn(ReadBatches):
         self.body.tools = []
         self.bindings = {}
         self.agent = None
+        self.validation = validation.Validation(self)
         self.spent = 0
         self.remaining = 32
 
     async def close(self):
+        validation.git.cleanup_validation(self.validation.job)
         self.runtime.active.pop(self.cfg.actor, None)
         if self.agent:
             await self.agent.close()
@@ -208,6 +211,7 @@ class AgentTurn(ReadBatches):
             if entry[0] in GROUPS and entry[2].function.name not in allowed:
                 continue
             self.add(*entry, self.workspace.call)
+        self.validation.install()
         custom = [key for key in ids if key != "arena"]
         if custom:
             tools, invoke = await self.runtime.tools.discover(custom, False)
@@ -235,6 +239,8 @@ class AgentTurn(ReadBatches):
             "Report actual results and blockers. No silent retries of writes.")
         if identity.get("ready") and permissions.keys() - {"arena"}:
             policy += "\nCurrent upstream instructions:\n" + await self.workspace.rules()
+        if validation.CLAIM in self.bindings:
+            policy += validation.POLICY
         self.body.messages.insert(0, Message(role="system", content=policy))
 
     async def guard(self, name, args):
@@ -265,6 +271,9 @@ class AgentTurn(ReadBatches):
         args = json.loads(call.function.arguments)
         if not isinstance(args, dict):
             raise HTTPException(422, "Invalid tool arguments.")
+        self.validation.guard(name, mutating)
+        if self.validation.pr and name == "docker_test":
+            invoke = self.validation.test
         if ask:
             key = secrets.token_urlsafe(24)
             future = asyncio.get_running_loop().create_future()

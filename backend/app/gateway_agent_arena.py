@@ -233,6 +233,10 @@ class ArenaAgent:
 
     async def _verify(self, number, draft):
         self._valid(number)
+        if self.claim["job_type"] == "post_merge_verification":
+            _require(draft is None, "A merged PR cannot authorize branch changes.")
+            self.validation.check(number)
+            return
         pr = await self._live(number)
         _require(pr["head_sha"] == self.claim["head_sha"] and (draft is None or pr["draft"] == draft)
                  and (pr["branch"], pr["repository"]) == (self._branch, self._repository),
