@@ -68,8 +68,8 @@ export async function loadProviders(apiBase: string): Promise<AuthProviders> {
   return apiRequest<AuthProviders>(apiBase, "/api/auth/providers");
 }
 
-export async function loadProfile(apiBase: string, token: string): Promise<PlayerProfile> {
-  return apiRequest<PlayerProfile>(apiBase, "/api/me", { headers: authHeaders(token) });
+export async function loadProfile(apiBase: string, token: string, signal?: AbortSignal): Promise<PlayerProfile> {
+  return apiRequest<PlayerProfile>(apiBase, "/api/me", { headers: authHeaders(token), signal });
 }
 
 export async function loadGamerIdSuggestions(apiBase: string, token: string, count: number): Promise<string[]> {

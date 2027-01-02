@@ -29,6 +29,7 @@ const APP_OVERLAYS = [
   { name: "Arena Shop", flag: "shopOpen" },
   { name: "Developer tools", flag: "developerOpen" },
   { name: "Account deleted notice", flag: "accountDeletedNotice" },
+  { name: "Can't reach your account", flag: "sessionUnavailable" },
   { name: "Leave game dialog", flag: "leaveRequest" },
   { name: "Queue panel", flag: "queueOpen" },
   { name: "Mobile menu", flag: "menuOpen" },
