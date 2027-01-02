@@ -114,6 +114,16 @@
             </div>
             <small>Use the local GitHub CLI account and a separate Game Arena checkout.</small>
             <div id="agent-status" role="status"></div>
+            <details id="docker-health">
+              <summary>Local Docker <span id="docker-state" role="status">Checking…</span></summary>
+              <div class="docker-metrics">
+                <div><label for="docker-cpu">CPU</label><meter id="docker-cpu" min="0" max="100" hidden></meter><span id="docker-cpu-value">—</span></div>
+                <div><label for="docker-memory">Memory</label><meter id="docker-memory" min="0" max="100" hidden></meter><span id="docker-memory-value">—</span></div>
+                <div>Containers <span id="docker-counts">—</span></div>
+                <div id="docker-reason"></div>
+                <div id="docker-checked"></div>
+              </div>
+            </details>
             <button id="authorize-agent" class="quiet" type="button">Sign in with GitHub for Arena writes</button>
             <button id="register-agent" type="button">Register agent</button>
             <b>Tool permissions</b>

@@ -229,3 +229,22 @@ def test_local_calendar_and_single_dispatch(tmp_path):
         await store.tick(now.replace(day=3), run)
     asyncio.run(clocks())
     assert calls == ["Daily", "Daily"]
+
+
+def test_docker_sample_is_local_and_session_protected(router, monkeypatch):
+    calls = []
+    def snapshot(instance):
+        calls.append(instance)
+        return {"status": "healthy", "running": 3}
+    monkeypatch.setattr(model_gateway.DockerHealth, "snapshot", snapshot)
+    with TestClient(model_gateway.create_gateway(8765, router), base_url=ORIGIN) as client:
+        path = "/local/docker-health"
+        assert client.post(path).status_code == 403
+        headers = connect(client)
+        assert client.post(path, headers={**headers, "Origin": "https://example.org"}).status_code == 403
+        assert not calls
+        for _ in range(2):
+            result = client.post(path, headers=headers)
+            assert result.json() == {"status": "healthy", "running": 3}
+            assert result.headers["cache-control"] == "no-store"
+        assert calls[0] is calls[1]
