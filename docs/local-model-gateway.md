@@ -148,7 +148,22 @@ Choose only trusted tools. Read exposes inspection functions, Ask pauses for
 confirmation on changes, and Auto permits eligible changes. Publishing and
 PR state changes require interactive confirmation. Existing PR edits require
 a live claim on a writable fork Draft. The router renews claims during a run.
-It cannot approve or merge a PR. External clients get no browser agent tools.
+External clients get no browser agent tools.
+
+The GitHub group includes two interactive tools for registered maintainers.
+Pass the PR number and full current head SHA to `github_check_merge_pr` for
+a read-only preflight. It reports blockers without claiming a job. A passing
+preflight still requires server authorization and final GitHub App checks.
+
+With explicit confirmation, `github_merge_pr` checks the live CI and Merge
+roles, approved App driver, feedback ownership, queue, independent approval,
+PR checks and green main. It reserves the exact revision through Arena and
+dispatches `app-merge.yml` on upstream main through the local GitHub CLI.
+The private key stays in GitHub Actions. After dispatch the gateway verifies
+the merged head before reporting success. If confirmation times out, check
+the workflow and reconcile the reservation before retrying. Scheduled turns
+and external MCP clients have no merge tool.
+
 The model sees selected tool results and applicable project instructions.
 The activity log records the actor, model, tool, status and timing.
 
