@@ -1517,22 +1517,22 @@ function watchDockerHealth(reposition = () => {}) {
     state.dataset.state = sample.status;
     state.textContent = labels[sample.status] || labels.error;
     const summary = byId("docker-summary");
-    if (sample.status === "checking") {
-      summary.textContent = "Checking…";
-    } else {
-      const metric = (label, value, kind) => {
+    if (sample.status === "checking") summary.textContent = "Checking…";
+    else {
+      const metric = (text, level) => {
         const item = document.createElement("span");
-        const valid = kind === "percent" ? Number.isFinite(value) : Number.isInteger(value);
-        const level = !valid ? "unknown" : kind === "percent" ?
-          (value >= 95 ? "critical" : value >= 80 ? "warning" : "good") :
-          kind === "bad" && value > 0 ? "critical" : "good";
         item.className = "docker-metric-" + level;
-        item.textContent = label + " " + (!valid ? "—" : kind === "percent" ? Math.round(value) + "%" : "#" + value);
+        item.textContent = text;
         return item;
       };
-      summary.replaceChildren(metric("CPU", sample.cpu_percent, "percent"), " · ",
-        metric("MEM", sample.memory_percent, "percent"), " · ",
-        metric("CONT", sample.running, "count"), " · ", metric("BAD", sample.unhealthy, "bad"));
+      const percent = value => Number.isFinite(value) ? Math.round(value) + "%" : "—";
+      const level = value => !Number.isFinite(value) ? "unknown" : value >= 95 ? "critical" : value >= 80 ? "warning" : "good";
+      const counts = Number.isInteger(sample.running) && Number.isInteger(sample.total);
+      const containers = counts ? sample.running + "/" + sample.total : "—";
+      const health = !counts ? "unknown" : sample.unhealthy > 0 ? "critical" : sample.running < sample.total ? "warning" : "good";
+      summary.replaceChildren(metric("CPU " + percent(sample.cpu_percent), level(sample.cpu_percent)), " · ",
+        metric("Mem " + percent(sample.memory_percent), level(sample.memory_percent)), " · ",
+        metric("Cont " + containers, health));
     }
     for (const metric of ["cpu","memory"]) {
       const value = sample[metric + "_percent"];

@@ -243,3 +243,5 @@ details[open] > summary:after { transform: rotate(90deg); }
 .docker-metric-warning { color: light-dark(#ad5200, #ffac52); }
 .docker-metric-critical { color: var(--red); }
 .docker-metric-unknown { color: var(--sub); }
+#github-quota > summary:after, #docker-health > summary:after { margin-left: 0; }
+#quota-state, #docker-summary { margin-left: auto; text-align: right; }

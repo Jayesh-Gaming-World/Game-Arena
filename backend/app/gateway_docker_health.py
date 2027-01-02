@@ -18,16 +18,16 @@ def _memory_bytes(value):
 
 async def _sample():
     result = dict(available=None, cpu_percent=None, memory_percent=None,
-                  running=None, unhealthy=None)
+                  running=None, total=None, unhealthy=None)
     try:
         info = await _run("docker", "info", "--format", "{{.NCPU}} {{.MemTotal}}", timeout=6)
         result["available"] = True
         cores, capacity = map(int, info.split())
         if cores <= 0 or capacity <= 0:
             raise ValueError
-        rows = (await _run("docker", "ps", "--filter", "status=running",
-                           "--format", "{{.Status}}", timeout=6)).splitlines()
-        result.update(running=len(rows), unhealthy=sum("(unhealthy)" in row for row in rows))
+        containers = (await _run("docker", "ps", "--all", "--format", "{{.State}}\t{{.Status}}", timeout=6)).splitlines()
+        rows = [row for row in containers if row.partition("\t")[0] == "running"]
+        result.update(running=len(rows), total=len(containers), unhealthy=sum("(unhealthy)" in row for row in rows))
         cpu = memory = 0
         if rows:
             stats = await _run("docker", "stats", "--no-stream", "--format",
@@ -67,7 +67,7 @@ class DockerHealth:
     def __init__(self):
         self._value = dict(status="checking", reason="Checking Docker", checked_at=None,
                            available=None, cpu_percent=None, memory_percent=None,
-                           running=None, unhealthy=None)
+                           running=None, total=None, unhealthy=None)
         self._task = None
         self._next = 0
 
@@ -77,7 +77,7 @@ class DockerHealth:
         except Exception:
             # Never return subprocess details or break a heartbeat on a probe failure.
             result = dict(status="warning", reason="Docker check failed", available=None,
-                          cpu_percent=None, memory_percent=None, running=None, unhealthy=None)
+                          cpu_percent=None, memory_percent=None, running=None, total=None, unhealthy=None)
         self._value = dict(result, checked_at=time.time())
 
     def snapshot(self):
