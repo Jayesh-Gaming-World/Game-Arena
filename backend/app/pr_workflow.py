@@ -421,10 +421,21 @@ def _discover(stage, performer, limit):
         return {"jobs": [jobs._serialize(row) for row in rows]}
 
 
+class ReviewBlocked(LifecycleError):
+    """Only caller-safe fields may cross the MCP boundary."""
+
+    def __init__(self, code, message, action, *, last_active_at=None):
+        super().__init__(message)
+        self.details = {"error_code": code, "message": message, "next_action": action}
+        if last_active_at is not None:
+            self.details["last_active_at"] = last_active_at.isoformat()
+
+
 def _independent(conn, live, performer, *, via_app=None):
     login, actor, role = performer
     if role != "maintainer":
-        raise LifecycleError("An independent maintainer is required.")
+        raise ReviewBlocked("REVIEW_NOT_INDEPENDENT", "An independent maintainer is required.",
+                            "Ask an independent maintainer to review this head.")
     if (via_app == MERGE_APP_LOGIN
             and live.get("author_login") == MERGE_APP_OWNER_LOGIN
             and live.get("owner_login") == MERGE_APP_OWNER_LOGIN):
@@ -435,14 +446,17 @@ def _independent(conn, live, performer, *, via_app=None):
                 or (login, actor) == (fixer_login, fixer_actor)
                 or was_actor_builder(conn, live["pr_number"], login, actor, head_sha=live.get("head_sha"))
                 or was_builder(conn, live["pr_number"], MERGE_APP_LOGIN)):
-            raise LifecycleError("Driving agent cannot review its own fix through game-arena-vs-merge-bot[bot].")
+            raise ReviewBlocked("REVIEW_NOT_INDEPENDENT",
+                                "Driving agent cannot review its own fix through game-arena-vs-merge-bot[bot].",
+                                "Ask an independent maintainer agent to review this head.")
         return
     if (login in (live["owner_login"], live["author_login"])
             or was_builder(conn, live["pr_number"], login)
             or conn.execute("""SELECT 1 FROM pr_repair_provenance WHERE pr_number=%s
                 AND delegate_login=%s AND verified AND cancelled_at IS NULL""",
                 (live["pr_number"], login)).fetchone()):
-        raise LifecycleError("An independent maintainer is required.")
+        raise ReviewBlocked("REVIEW_NOT_INDEPENDENT", "An independent maintainer is required.",
+                            "Ask an independent maintainer to review this head.")
 
 
 def _review_app(live, performer, stage):
@@ -473,8 +487,17 @@ def _check_claimant(conn, live, performer, stage, identity, args):
         environment = {"local-primary": "local", "cloud-standby": "cloud"}.get(args.get("worker_id"))
         try:
             agent_management.require_role(conn, identity, performer[1], environment, "review")
+        except agent_management.InactiveAgent as error:
+            raise ReviewBlocked("AGENT_INACTIVE", "Agent presence expired.",
+                                "Send agent_heartbeat for this actor and environment before retrying.",
+                                last_active_at=error.last_active_at) from error
+        except agent_management.RoleUnavailable as error:
+            raise ReviewBlocked("REVIEW_ROLE_REQUIRED", "An enabled Review role is required.",
+                                "Check effective roles in get_agent_management_policy.") from error
         except agent_management.AgentManagementError as error:
-            raise LifecycleError("An active maintainer agent with the Review role is required.") from error
+            raise ReviewBlocked("REVIEW_ACCESS_REQUIRED",
+                                "An active maintainer agent with the Review role is required.",
+                                "Verify the signed-in account, agent registration and Review role.") from error
     _check_performer(conn, live, performer, stage)
 
 
@@ -487,6 +510,9 @@ def _require_live(live, stage, name, args, recovering):
     if args.get("action") == jobs.PUSH_REPAIR and name == "finish_pr_action":
         return  # the underlying reservation checks the candidate SHA, not the old one
     if live["head_sha"] != head:
+        if stage == "review" and name == "claim_pr_job":
+            raise ReviewBlocked("REVIEW_HEAD_CHANGED", "PR head changed. Refresh the workflow.",
+                                "Verify CI on the new commit before requesting a fresh review claim.")
         raise LifecycleError("PR head changed. Refresh the workflow.")
     if recovering or name == "release_pr_claim":
         return
@@ -509,6 +535,15 @@ def _require_live(live, stage, name, args, recovering):
             raise LifecycleError("Merge needs current independent approval and green main.")
 
 
+def _deferred_claim(row, stage):
+    result = jobs._denied(row["reason"] or row["state"])
+    if stage == "review" and row["reason"] in ("cooldown", "prerequisites"):
+        result.update(error_code="REVIEW_COOLDOWN" if row["reason"] == "cooldown" else "REVIEW_PREREQUISITES",
+                      retry_at=row["next_check_at"].isoformat(),
+                      next_action="Wait until retry_at, then verify readiness, mergeability and CI on the current head.")
+    return result
+
+
 def _claim(conn, row, live, stage, args, identity, performer, now):
     number = live["pr_number"]
     kind = args["job_type"]
@@ -521,7 +556,7 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if row and row["state"] in TERMINAL:
         return jobs._denied("completed")
     if row and _waiting(row, now):
-        return jobs._denied(row["reason"])
+        return _deferred_claim(row, stage)
     prior = jobs._get(conn, number, kind)
     delegation = jobs._delegation(conn, number) if stage == "change" else None
     if row and row["lease_expires_at"]:
@@ -559,7 +594,7 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if not row["lease_expires_at"] and not recovery:
         row = _sync(conn, live, row, now, performer)
     if _stage(row) != stage or _waiting(row, now):
-        return jobs._denied(row["reason"] or row["state"])
+        return _deferred_claim(row, stage)
     if not (recovery and prior["active_action"] == jobs.PUSH_REPAIR
             and live["head_sha"] == prior["candidate_head_sha"]):
         _require_live(live, stage, "claim_pr_job", args, recovery)
@@ -690,7 +725,7 @@ def dispatch(name, args, identity):
         if row and performer[2] != "maintainer" and not _authorized(row, performer):
             raise LifecycleError("Contributor access is limited to your own work.")
         if row and name == "claim_pr_job" and (row["reason"] == "on_hold" or _waiting(row, now)):
-            return jobs._denied(row["reason"])
+            return _deferred_claim(row, stage)
         revision = row["updated_at"] if row else None
         prior = jobs._get(conn, number, kind)
         delegation = jobs._delegation(conn, number) if stage == "change" else None
