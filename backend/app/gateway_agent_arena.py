@@ -132,8 +132,10 @@ class ArenaAgent:
         return definitions
 
     async def call(self, name, args):
+        read = False
         async with self._lock:
-            _require(isinstance(args, dict) and name in {t.function.name for _, _, t in self.definitions()},
+            permitted = {t.function.name: not mutating for _, mutating, t in self.definitions()}
+            _require(isinstance(args, dict) and name in permitted,
                      "This Game Arena tool is not enabled.")
             tool = name.removeprefix("arena__")
             if tool in _DESCRIPTIONS:
@@ -152,12 +154,18 @@ class ArenaAgent:
                     args = {**args, "actor": self.actor}
                 if tool in ("get_agent_management_policy", "list_distributed_review_candidates", "list_agent_requests"):
                     args = {**args, "environment": "local"}
-                value = await self._rpc(tool, **args)
-            text = json.dumps(value, ensure_ascii=False)[:16000]
-            for key in ("token", "refresh"):
-                if self._row.get(key):
-                    text = text.replace(self._row[key], "[redacted]")
-            return text
+                read = permitted[name]
+                if not read:
+                    value = await self._rpc(tool, **args)
+        if read:
+            # Keep independent network waits out of the claim/heartbeat lock.
+            value = await self._rpc(tool, **args)
+            _require(not self._closed and name in {t.function.name for _, m, t in self.definitions() if not m})
+        text = json.dumps(value, ensure_ascii=False)[:16000]
+        for key in ("token", "refresh"):
+            if self._row.get(key):
+                text = text.replace(self._row[key], "[redacted]")
+        return text
 
     async def _live(self, number):
         pr = await self.live_pr(number)
