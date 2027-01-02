@@ -24,7 +24,7 @@ type Work = {
 type Snapshot = { server_time: string; counts: Record<string, number>; rows: Work[]; total: number };
 const limit = 50;
 const stages = ["draft", "review", "change", "merge", "validation"];
-const states = ["open", "feedback_claimed", ...stages.flatMap(stage => [stage + "_requested", stage + "_in_progress"]), "closed"];
+const states = ["open", "feedback_in_progress", ...stages.flatMap(stage => [stage + "_requested", stage + "_in_progress"]), "closed"];
 const words = (key: string) => key.replace(/^validation_/, "post-validation_").replaceAll("_", " ");
 const labels: Record<string, string> = {
   change_requested: "Change Requested", convert_to_draft: "Ready on GitHub · Move to Draft before editing",
@@ -41,7 +41,7 @@ const identity = (login: string | null, actor: string | null, role: string | nul
   [login && "@" + login, actor, role].filter(Boolean).join(" · ") || "Unassigned";
 
 const actions: Record<string, string> = {
-  open: "Start a draft", feedback_claimed: "Build and open a draft", draft_requested: "Claim draft", draft_in_progress: "Build and test",
+  open: "Start a draft", feedback_in_progress: "Build and open a draft", draft_requested: "Claim draft", draft_in_progress: "Build and test",
   review_requested: "Review current head", review_in_progress: "Submit verdict",
   change_requested: "Check and fix", change_in_progress: "Test and request review",
   merge_requested: "Verify merge gates", merge_in_progress: "Confirm merge",
@@ -168,7 +168,8 @@ function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now:
   const [expanded, setExpanded] = useState(false);
   const waiting = row.next_check_at && Date.parse(row.next_check_at) > Date.parse(now);
   const finished = ["closed", "cancelled"].includes(row.state);
-  const claim = row.state === "feedback_claimed" ? feedbackClaimSummary(row, Date.parse(now)) : null;
+  // Not a lifecycle stage: a claim has no lease, so it does not show an agent is working.
+  const claim = row.state === "feedback_in_progress" ? feedbackClaimSummary(row, Date.parse(now)) : null;
   const agent = claim ? "Claimed" : finished ? "All Finished" : row.state.endsWith("_in_progress") ? "Agent Working" : "Awaiting Agent";
   const blocked = row.reason && ["feedback_unassigned", "feedback_fixed", "convert_to_draft"].includes(row.reason);
   return <article>

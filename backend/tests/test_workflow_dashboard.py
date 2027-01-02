@@ -40,12 +40,12 @@ def test_dashboard_is_developer_only(client, dev, monkeypatch):
     assert client.get(PATH).status_code == 401
     other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
     assert client.get(PATH, headers=other).status_code == 403
-    for invalid in ({"state": "bogus"}, {"limit": 0}, {"limit": 201}, {"offset": -1}):
+    for invalid in ({"state": "bogus"}, {"state": "feedback_requested"}, {"limit": 0}, {"limit": 201}, {"offset": -1}):
         assert client.get(PATH, headers=dev, params=invalid).status_code == 422
     empty = page(client, dev)
     assert empty["total"] == 0 and empty["rows"] == [] and not any(empty["counts"].values())
     assert set(empty["counts"]) == {
-        "open", "feedback_claimed", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
+        "open", "feedback_in_progress", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
         "review_requested", "review_in_progress", "merge_requested", "merge_in_progress",
         "validation_requested", "validation_in_progress", "closed", "cancelled", "follow_up_required",
     }
@@ -77,12 +77,12 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
             INSERT INTO feedback(id,kind,message,reporter,platform,client_key,status)
             VALUES (907,'bug','older claim','test','web','private-key','in_progress')
         """)
-    result = page(client, dev, limit=1, state="feedback_claimed")
+    result = page(client, dev, limit=1, state="feedback_in_progress")
     assert result["total"] == 2 and sum(result["counts"].values()) == 7
     assert result["counts"]["open"] == 1
     assert result["counts"]["closed"] == result["counts"]["review_requested"] == 1
     assert result["counts"]["validation_requested"] == 2
-    second = page(client, dev, limit=1, state="feedback_claimed", offset=1)
+    second = page(client, dev, limit=1, state="feedback_in_progress", offset=1)
     assert second["counts"] == result["counts"]
     rows = result["rows"] + second["rows"]
     assert len({row["feedback_id"] for row in rows}) == 2
@@ -106,13 +106,13 @@ def only_row(client, dev, state):
 CLAIM_FIELDS = ("fixer", "claimed_at", "author_phase", "author_branch")
 
 
-def test_feedback_claimed_is_derived_until_a_draft_opens(client, dev):
+def test_feedback_in_progress_is_derived_until_a_draft_opens(client, dev):
     item = report(120, status="open")
     row = only_row(client, dev, "open")
     assert all(row[field] is None for field in CLAIM_FIELDS)
 
     apply_triage(item, FeedbackUpdate(status="in_progress", fixer_actor=ACTOR), f"{LOGIN} (GitHub)")
-    row = only_row(client, dev, "feedback_claimed")
+    row = only_row(client, dev, "feedback_in_progress")
     assert (row["github_login"], row["actor"], row["fixer"]) == (LOGIN.lower(), ACTOR, f"{LOGIN} (GitHub)")
     assert row["author_phase"] is None and row["author_branch"] is None
     assert row["pr_number"] is None and row["lease_expires_at"] is None
@@ -124,7 +124,7 @@ def test_feedback_claimed_is_derived_until_a_draft_opens(client, dev):
             UPDATE private_feedback SET in_progress_at = now() - interval '40 days' WHERE id=%s
             RETURNING in_progress_at
         """, (item,)).fetchone()["in_progress_at"]
-    row = only_row(client, dev, "feedback_claimed")
+    row = only_row(client, dev, "feedback_in_progress")
     assert datetime.fromisoformat(row["claimed_at"].replace("Z", "+00:00")) == claimed
     assert (row["author_phase"], row["author_branch"]) == ("implementing", "feat/claimed")
     with get_connection() as conn:
@@ -136,9 +136,9 @@ def test_feedback_claimed_is_derived_until_a_draft_opens(client, dev):
     assert row["pr_number"] == 120 and all(row[field] is None for field in CLAIM_FIELDS)
 
 
-def test_closed_and_released_claims_leave_feedback_claimed(client, dev):
+def test_closed_and_released_reports_leave_feedback_in_progress(client, dev):
     item = report(121)
-    only_row(client, dev, "feedback_claimed")
+    only_row(client, dev, "feedback_in_progress")
     apply_triage(item, FeedbackUpdate(status="open"), f"{LOGIN} (GitHub)")
     only_row(client, dev, "open")
     with get_connection() as conn:
@@ -151,7 +151,7 @@ def test_claim_without_github_login_keeps_the_recorded_fixer(client, dev):
     item = report(122)
     with get_connection() as conn:
         conn.execute("UPDATE private_feedback SET fixer='Ada (Google)', in_progress_at=NULL WHERE id=%s", (item,))
-    row = only_row(client, dev, "feedback_claimed")
+    row = only_row(client, dev, "feedback_in_progress")
     assert row["github_login"] is None and row["fixer"] == "Ada (Google)" and row["claimed_at"] is None
 
 
