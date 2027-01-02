@@ -155,6 +155,7 @@ model.onchange = () => {
 
 function showSession(next) {
   session = next;
+  syncPolicy();
   online = online.filter(p => p.id !== "web");
   if (session.connected && session.models.length) online.unshift({id:"web",models:session.models.map(m=>m.id)});
   if (next.model_error) settingsError.textContent = next.model_error;
@@ -927,6 +928,174 @@ for (const [id,name] of Object.entries(toolGroups)) {
   row.append(label,mode);
   byId("permissions").append(row);
 }
+
+
+// Central rules are ceilings, never replacements for saved local preferences.
+const central = byId("tool-policy");
+const policyRole = byId("policy-role");
+const policyGroups = byId("policy-groups");
+const policySave = byId("policy-save");
+const policyDiscard = byId("policy-discard");
+const policyRefresh = byId("policy-refresh");
+const policyFilter = byId("policy-filter");
+const policyMessage = byId("policy-message");
+let policy = null;
+let policyDraft = null;
+let policyOffline = false;
+let policySaving = false;
+let policyReading = false;
+const policyLabels = {disabled:"Disabled",read:"Read",ask:"Ask",auto:"Auto"};
+
+function showCentralLimit(line, select, group, name) {
+  const rules = policy?.policies[policy.role] || {};
+  const limit = (name && rules[group + "." + name]) || rules[group];
+  const exceptions = !name && Object.keys(rules).some(key => key.startsWith(group + "."));
+  // Keep a group usable when specific tools have separate central permissions.
+  for (const option of select.options) {
+    option.disabled = !exceptions && (limit === "disabled" ||
+      (limit === "read" && option.value === "ask") ||
+      (["read","ask"].includes(limit) && option.value === "auto"));
+  }
+  line.querySelector(".central-lock")?.remove();
+  if (!exceptions && limit === "disabled") select.setAttribute("aria-description","Disabled centrally");
+  else select.removeAttribute("aria-description");
+  if ((limit && limit !== "auto") || exceptions) {
+    const label = limit ? policyLabels[limit] : "Inherit";
+    const note = element("small","🔒 Central · " + label + (exceptions ? " · Tool exceptions" : ""),"central-lock");
+    note.title = "Your saved preference stays in place. The central rule limits what can run.";
+    line.append(note);
+  }
+}
+
+function refreshLimits() {
+  for (const [id, group] of permissions) {
+    showCentralLimit(group.mode.parentElement,group.mode,id);
+    if (group.list) {
+      for (const line of group.list.querySelectorAll(".tool-setting")) {
+        showCentralLimit(line,line.querySelector("select"),id,line.querySelector("input").value.replace(/^arena__/,""));
+      }
+    }
+  }
+}
+
+function policyControls() {
+  const stale = policyDraft && policyDraft.revision !== policy?.revision;
+  const editable = policy?.can_edit && !policyOffline && !stale;
+  const dirty = Boolean(policyDraft);
+  policyRole.disabled = !policy?.can_edit || policySaving;
+  policyRefresh.disabled = policyReading || policySaving;
+  policySave.disabled = !dirty || !editable || policySaving || policyReading;
+  policyDiscard.disabled = !dirty || policySaving;
+  byId("policy-actions").hidden = !policy?.can_edit && !dirty;
+  policyGroups.inert = Boolean(policySaving || stale || policyOffline);
+  byId("policy-state").textContent = policyOffline ? "Offline" : dirty ? "Unsaved" :
+    policy ? (policy.can_edit ? "Manage" : "View only") : "";
+  policyMessage.classList.toggle("error", Boolean(stale || policyOffline));
+  policyMessage.textContent = policyOffline ? "Policy unavailable. Check the Arena connection and refresh." :
+    stale ? "Central permissions changed elsewhere. Your edits are shown. Discard them to load the latest rules." :
+    policySaving ? "Saving…" : dirty ? "Unsaved changes. Saving updates all gateways." :
+    !policy ? "Loading…" : !policy.can_edit ? "Only authorized maintainers can change these rules." :
+    "Shared with the Developer page · Revision " + policy.revision;
+}
+
+function drawPolicy() {
+  if (!policy) return;
+  const role = policyRole.value;
+  const rules = (policyDraft || policy).policies[role];
+  const query = policyFilter.value.toLowerCase().trim();
+  const open = new Set([...policyGroups.querySelectorAll("details[open]")].map(panel => panel.dataset.group));
+  policyGroups.replaceChildren();
+  function field(key, label) {
+    const row = element("label",label);
+    const select = element("select");
+    select.dataset.key = key;
+    select.setAttribute("aria-label", "Central " + (key.includes(".") ? label : key + " default") + " for " + role);
+    select.add(new Option("Inherit",""));
+    for (const [value,title] of Object.entries(policyLabels)) select.add(new Option(title,value));
+    select.value = rules[key] || "";
+    select.disabled = !policy.can_edit;
+    select.onchange = () => {
+      if (!policy.can_edit || policySaving || policyOffline) return;
+      policyDraft ??= {revision:policy.revision,policies:structuredClone(policy.policies)};
+      const edited = policyDraft.policies[role];
+      if (select.value) edited[key] = select.value;
+      else delete edited[key];
+      policyControls();
+    };
+    row.append(select);
+    return row;
+  }
+  for (const [id,tools] of Object.entries(policy.groups)) {
+    const title = toolGroups[id] || (id === "browser" ? "Browser" : id);
+    const names = tools.filter(name => (title + " " + name).toLowerCase().includes(query));
+    if (query && !names.length) continue;
+    const panel = element("details");
+    panel.dataset.group = id;
+    panel.open = Boolean(query) || open.has(id);
+    const list = element("div");
+    list.append(field(id,"Group default"));
+    for (const name of names) list.append(field(id + "." + name,name));
+    panel.append(element("summary",title + " (" + names.length + ")"),list);
+    policyGroups.append(panel);
+  }
+  if (!policyGroups.childElementCount) policyGroups.append(element("small","No matching tools."));
+  const history = byId("policy-history");
+  history.hidden = !policy.history?.length;
+  history.querySelector("div").replaceChildren(...(policy.history || []).map(item => {
+    const row = element("p",item.actor + " · " + new Date(item.at).toLocaleString());
+    row.append(element("br"),item.changes.join(", "));
+    return row;
+  }));
+}
+
+async function syncPolicy(save = false) {
+  if (!session || policyReading || policySaving || (save && policySave.disabled)) return;
+  if (save) policySaving = true;
+  else policyReading = true;
+  policyControls();
+  let error;
+  try {
+    const next = await readJson(await post("/local/tool-policy",save ? policyDraft : {}));
+    if (!next.groups || !next.policies?.[next.role]) throw new Error("No central permissions available.");
+    const changed = next.revision !== policy?.revision || next.role !== policy?.role || next.can_edit !== policy?.can_edit;
+    if (save || !next.can_edit) policyDraft = null;
+    if (!next.can_edit) policyRole.value = next.role;
+    policy = next;
+    policyOffline = false;
+    byId("policy-content").hidden = false;
+    if (save || changed) {
+      refreshLimits();
+      if (central.open) drawPolicy();
+    }
+  } catch (e) {
+    if (save) error = e.message;
+    else policyOffline = true;
+  } finally {
+    policySaving = policyReading = false;
+    policyControls();
+  }
+  if (error) {
+    await syncPolicy();
+    policyMessage.textContent = error + " " + policyMessage.textContent;
+  }
+}
+
+policyFilter.oninput = policyRole.onchange = drawPolicy;
+policyRefresh.onclick = () => syncPolicy();
+policySave.onclick = () => syncPolicy(true);
+policyDiscard.onclick = () => {
+  policyDraft = null;
+  drawPolicy();
+  policyControls();
+};
+central.addEventListener("toggle", () => {
+  if (central.open) {
+    drawPolicy();
+    syncPolicy();
+  }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) syncPolicy(); });
+setInterval(() => { if (!document.hidden) syncPolicy(); },15000);
 
 function configureAgent() {
   sidebar(true);

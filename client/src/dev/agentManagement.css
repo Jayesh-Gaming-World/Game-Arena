@@ -66,3 +66,37 @@
 .devam-review summary { color: var(--gold); min-height: 44px; padding-block: 12px; font-weight: 700; cursor: pointer; }
 .devam-findings { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .devam-review dd { overflow-wrap: anywhere; min-width: 0; }
+
+.devam-tools { gap: 10px; }
+.devam-disclosure {
+  display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0; border: 0;
+  background: none; color: var(--gold); font: inherit; font-weight: 800; cursor: pointer; text-align: left;
+}
+.devam-disclosure::before { content: ""; width: 7px; height: 7px; flex: none; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); margin: 0 4px; }
+.devam-disclosure[aria-expanded="true"]::before { transform: translateY(-2px) rotate(45deg); }
+.devam-disclosure:disabled { cursor: default; }
+.devam-tools h2 button { width: 100%; flex-wrap: wrap; }
+.devam-tool-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.devam-tool-bar input { flex: 1 1 200px; min-width: 0; min-height: 44px; }
+.devam-tool-list { border-radius: 10px; border: 1px solid var(--line); max-height: 55vh; overflow: auto; overscroll-behavior: contain; }
+.devam-tool-grid { display: grid; grid-template-columns: minmax(0,1fr) repeat(2, minmax(155px, 21%)); align-items: center; gap: 6px 12px; padding: 6px 12px; }
+.devam-tool-grid label { display: grid; min-width: 0; }
+.devam-tool-grid label span, .devam-tool-titles { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: capitalize; }
+.devam-tool-grid label span { display: none; }
+.devam-tool-grid select { border-radius: 8px; min-height: 44px; min-width: 0; padding-inline: 8px; }
+.devam-tool-grid select:disabled { opacity: .8; cursor: default; }
+.devam-tool-titles { position: sticky; top: 0; z-index: 1; background: #2a1a10; padding-block: 10px; }
+.devam-tool-group { border-top: 1px solid var(--line); }
+.devam-tool-item { font-size: 13px; background: rgba(0,0,0,.18); border-top: 1px solid rgba(240,195,106,.10); }
+.devam-tool-item code { border-inline-start: 2px solid var(--line); margin-left: 10px; padding-left: 12px; overflow-wrap: anywhere; }
+.devam-tool-history summary { cursor: pointer; color: var(--gold); font-weight: 700; padding-block: 12px; min-height: 44px; }
+.devam-tool-history summary:focus-visible { outline: 3px solid var(--gold); }
+.devam-tool-history li { font-size: 13px; }
+@media(max-width: 650px) {
+  .devam-tool-titles { display: none; }
+  .devam-tool-grid:not(.devam-tool-titles) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 8px; }
+  .devam-tool-grid > :first-child { grid-column: 1/-1; }
+  .devam-tool-grid label span { display: block; margin-bottom: 4px; }
+  .devam-tool-grid select { padding-inline: 4px; font-size: 14px; }
+  .devam-tool-item code { margin: 0; }
+}

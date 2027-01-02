@@ -30,6 +30,11 @@ def connect(client):
 
 @pytest.fixture
 def router(tmp_path, monkeypatch):
+    async def central_policy(_):
+        return {"revision": 0, "role": "contributor", "policies": {"contributor": {}}}
+
+    monkeypatch.setattr("app.gateway_policy.current", central_policy)
+
     async def stream(self, provider, body, on_usage):
         assert provider == "custom"
         on_usage(USAGE)

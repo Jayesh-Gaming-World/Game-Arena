@@ -23,6 +23,8 @@ NOT_SESSION_ROUTES = {("POST", "/api/dev/test-suites/ingest")}
 # Valid input for each write, so the request gets past validation to the sign-in check.
 # A new Developer write endpoint needs an entry here.
 BODIES = {
+    ("PUT", "/api/dev/agent-management/tool-policy"): {
+        "revision": 0, "policies": {"contributor": {}, "maintainer": {}}},
     ("PUT", "/api/dev/git-workflow/{pr_number}/repair-delegation"): {"enabled": True},
     ("PATCH", "/api/dev/feedback/{feedback_id}"): {"priority": "P2"},
     ("POST", "/api/dev/git-workflow/dashboard/{pr_number}/close-obsolete"): {

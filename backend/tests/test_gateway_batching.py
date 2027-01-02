@@ -11,7 +11,11 @@ from app.gateway_store import AgentConfig
 
 
 @pytest.fixture
-def turn(tmp_path):
+def turn(tmp_path, monkeypatch):
+    async def inherited(_):
+        return {"revision": 0, "role": "contributor", "policies": {"contributor": {}}}
+
+    monkeypatch.setattr("app.gateway_policy.current", inherited)
     runtime = Router(tmp_path / "auth.json").agents
     selected = ["files_read", "files_write", "docker_build"]
     runtime.local.configure(dict(enabled=True, selected=selected))

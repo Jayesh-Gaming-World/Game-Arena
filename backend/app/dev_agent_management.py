@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 from app import agent_management as management
+from app import tool_policy
 from app.auth import require_developer
 
 router = APIRouter(prefix="/api/dev/agent-management", tags=["dev-agent-management"])
@@ -69,3 +70,17 @@ def configure_ci(payload: CIConfig, authorization: str | None = Header(default=N
         raise HTTPException(status_code=409,detail=str(error)) from error
     except management.AgentManagementError as error:
         raise HTTPException(status_code=422,detail=str(error)) from error
+
+
+def _policy_response(**kwargs):
+    return JSONResponse(jsonable_encoder(tool_policy.snapshot(**kwargs)), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/tool-policy")
+def read_tool_policy(authorization: str | None = Header(default=None)):
+    return _policy_response(developer=require_developer(authorization))
+
+
+@router.put("/tool-policy")
+def edit_tool_policy(payload: tool_policy.Update, authorization: str | None = Header(default=None)):
+    return _policy_response(developer=require_developer(authorization), update=payload)

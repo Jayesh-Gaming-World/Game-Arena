@@ -102,6 +102,33 @@
             </details>
           </div>
         </details>
+        <details id="tool-policy">
+          <summary>Central permissions <small id="policy-state"></small></summary>
+          <div class="stack">
+            <div class="row">
+              <select id="policy-role" aria-label="Permissions for">
+                <option value="contributor">Contributors</option>
+                <option value="maintainer">Maintainers</option>
+              </select>
+              <button type="button" class="mini push" id="policy-refresh">Refresh</button>
+            </div>
+            <small id="policy-message" role="status"></small>
+            <div id="policy-content" class="stack" hidden>
+              <small>Tool rules override the group default. Profiles can restrict access further. Mandatory approvals always apply.</small>
+              <input type="search" id="policy-filter" placeholder="Find a tool" aria-label="Filter central tools">
+              <div id="policy-groups"></div>
+              <small>Group Ask confirms changes. Tool Ask confirms every call. Read blocks writes. Auto allows routine actions.</small>
+              <div class="row" id="policy-actions" hidden>
+                <button type="button" id="policy-save">Save permissions</button>
+                <button type="button" class="mini" id="policy-discard">Discard</button>
+              </div>
+              <details id="policy-history" hidden>
+                <summary>Recent changes</summary>
+                <div></div>
+              </details>
+            </div>
+          </div>
+        </details>
         <details id="agent-settings">
           <summary>Development agent <small id="agent-state">Off</small></summary>
           <div class="stack">

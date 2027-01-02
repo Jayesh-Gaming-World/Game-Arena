@@ -45,6 +45,7 @@ class MergeTool(unittest.IsolatedAsyncioTestCase):
 
     def test_interactive_approval(self):
         t = self.t
+        t.central = None
         t.bindings, t.body = {}, Obj(tools=[])
         entry = next(e for e in Workspace.definitions() if e[2].function.name == m.MERGE)
         AgentTurn.add(t, *entry, None)

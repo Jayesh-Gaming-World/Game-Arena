@@ -177,6 +177,19 @@ details[open] > summary:after { transform: rotate(90deg); }
 #local-requests pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--bg); padding: .6rem; }
 #local-requests button { background: var(--bg); }
 
+/* Central access is distinct from the agent's saved local selections. */
+#tool-policy .stack { padding: .35rem .5rem; gap: .5rem; }
+#tool-policy #policy-content { padding: 0; }
+#policy-groups details { border-top: 1px solid var(--line); }
+#policy-groups summary { padding-inline: .1rem; font-weight: 600; }
+#policy-groups label { display: grid; grid-template-columns: minmax(0,1fr) 5.7rem; align-items: center; gap: .4rem; padding: .2rem 0; font-size: .87rem; }
+#policy-groups select { padding: .3rem .2rem; font-size: inherit; }
+#policy-groups label + label { padding-left: .6rem; border-left: 1px solid var(--line); }
+#policy-groups details > div, #policy-history > div { max-height: 17rem; overflow: auto; }
+#policy-message:empty { display: none; }
+#policy-history p { font-size: .85rem; padding-block: .4rem; border-top: 1px solid var(--line); }
+#permissions .central-lock { color: var(--gold); font-size: .78rem; grid-column: 1 / -1; flex-basis: 100%; padding: 0 0 .15rem; }
+
 .run-progress { color: var(--sub); font-size: .86rem; margin: .15rem 0 .5rem; overflow-wrap: anywhere; }
 .run-progress summary { font-weight: 450; padding: .25rem 0; width: fit-content; }
 .run-progress:not([data-finished]) summary::before {

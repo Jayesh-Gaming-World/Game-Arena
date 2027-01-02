@@ -23,6 +23,8 @@ try {
     const state = {track_usage:true,local_mcp:local,providers:[{id:"gemini",model:"demo"},{id:"grok",model:"offline"}],apps:[],schedules:[],
       tools:[{id:"arena",name:"Game Arena",enabled:true,connected:true,authorized:true,count:12,write:true}],
       usage:{web:totals,gemini:totals}};
+    const centralPolicy = {role:"maintainer",can_edit:true,revision:1,history:[],
+      groups:{terminal:["terminal_run"],arena:["list_feedback"]},policies:{maintainer:{},contributor:{}}};
     page.on("pageerror", e => errors.push(e));
     await page.route("**/*", async route => {
       const req = route.request();
@@ -36,6 +38,15 @@ try {
       assert.equal(req.headers()["x-gateway-csrf"],"local");
       if (url.pathname === "/local/router") return route.fulfill({json:state});
       const input = req.postDataJSON();
+      if (url.pathname === "/local/tool-policy") {
+        if (input.policies) {
+          assert.ok(centralPolicy.can_edit);
+          assert.equal(input.revision,centralPolicy.revision);
+          centralPolicy.policies = input.policies;
+          centralPolicy.revision++;
+        }
+        return route.fulfill({json:centralPolicy});
+      }
       if (url.pathname === "/local/usage/tracking") {
         state.track_usage = input.enabled;
         return route.fulfill({json:{track_usage:state.track_usage}});
@@ -120,6 +131,38 @@ try {
       assert.equal(await get("#"+id).getAttribute("open"),null);
       await summary.click();
     }
+    await get("#tool-policy > summary").click();
+    await get("#policy-filter").fill("list_feedback");
+    const rule = get('#policy-groups select[data-key="arena.list_feedback"]');
+    await rule.selectOption("ask");
+    await get("#policy-role").selectOption("maintainer");
+    await rule.selectOption("read");
+    await get("#policy-role").selectOption("contributor");
+    assert.equal(await rule.inputValue(),"ask");
+    await get("#policy-save").click();
+    await get("#policy-message").getByText(/Revision 2/).waitFor();
+    assert.deepEqual(centralPolicy.policies,{contributor:{"arena.list_feedback":"ask"},maintainer:{"arena.list_feedback":"read"}});
+    await rule.selectOption("disabled");
+    centralPolicy.revision++;
+    await get("#policy-refresh").click();
+    await get("#policy-message").getByText(/changed elsewhere/).waitFor();
+    assert.equal(await rule.inputValue(),"disabled");
+    assert.ok(await get("#policy-save").isDisabled());
+    await get("#policy-discard").click();
+    assert.equal(await rule.inputValue(),"ask");
+    centralPolicy.role = "contributor";
+    centralPolicy.can_edit = false;
+    centralPolicy.policies.contributor = {terminal:"disabled"};
+    await get("#policy-refresh").click();
+    await get("#policy-message").getByText(/Only authorized/).waitFor();
+    assert.ok(await rule.isDisabled());
+    assert.ok(await get("#policy-save").isHidden());
+    assert.ok(await get("#mode-terminal option[value=auto]").isDisabled());
+    centralPolicy.policies.contributor = {};
+    centralPolicy.revision++;
+    await get("#policy-refresh").click();
+    await page.waitForFunction(() => !document.querySelector("#mode-terminal option[value=auto]").disabled);
+    await get("#tool-policy > summary").click();
     assert.ok(await get("#servers input").isChecked());
     assert.equal(await get("#online-providers .active").count(),2);
     assert.doesNotMatch(await get("#online-providers").innerText(),/Grok/);

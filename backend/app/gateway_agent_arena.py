@@ -11,6 +11,7 @@ import time
 
 from fastapi import HTTPException
 
+from app import gateway_policy
 from app.gateway_inference import ToolDefinition
 from app.gateway_tools import ToolServers, _READS
 
@@ -59,7 +60,8 @@ class ArenaAgent:
         _require(not self._closed and self.servers.rows.get("arena") is self._row
                  and self._row["expires"] > time.time() and name in self.tools)
         try:
-            result = await self._session.rpc("tools/call", name=name, arguments=arguments)
+            meta = await gateway_policy.confirmation_metadata(self.servers, name, arguments)
+            result = await self._session.rpc("tools/call", name=name, arguments=arguments, **meta)
         except HTTPException:
             self.servers.offline.add("arena")
             raise
@@ -74,7 +76,8 @@ class ArenaAgent:
         if not self._row:
             self._row, self._session, tools = await self.servers.session("arena")
             self.tools = {t["name"]: t for t in tools if isinstance(t, dict) and isinstance(t.get("name"), str)}
-        who = await self._rpc("who_am_i")
+        # Identity for the broker is separate from exposing who_am_i to the model.
+        who = getattr(self, "policy_account", None) or await self._rpc("who_am_i")
         _require(not self.identity or self.identity["login"] == who.get("github_user"))
         login = who.get("github_user")
         _require(isinstance(login, str) and login and "feedback:read" in who.get("scopes", []))

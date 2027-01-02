@@ -148,3 +148,10 @@ def test_scheduled_local_tools_never_expand_and_revocation_blocks_dispatch(tmp_p
                 pass
 
     asyncio.run(run())
+
+
+@pytest.fixture(autouse=True)
+def offline_policy(monkeypatch):
+    async def inherited(_):
+        return {"revision": 0, "role": "contributor", "policies": {"contributor": {}}}
+    monkeypatch.setattr("app.gateway_policy.current", inherited)

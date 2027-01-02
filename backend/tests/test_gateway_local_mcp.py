@@ -146,3 +146,29 @@ def test_local_mcp_commands_require_one_time_browser_consent(gateway, decision_t
     else:
         assert "error" in result or result["result"]["isError"]
         assert not calls
+
+
+@pytest.fixture(autouse=True)
+def offline_policy(monkeypatch):
+    async def inherited(_):
+        return {"revision": 0, "role": "contributor", "policies": {"contributor": {}}}
+    monkeypatch.setattr("app.gateway_policy.current", inherited)
+
+
+def test_central_policy_hides_and_blocks_stale_external_selection(gateway, monkeypatch):
+    client, headers, calls = gateway
+    configure(client, headers, "files_list")
+    auth = issue(client, headers)
+    assert client.post("/local/tool-policy", json={}).status_code == 403
+
+    async def restricted(*args, **kwargs):
+        return {"revision": 2, "role": "contributor", "can_edit": False,
+                "policies": {"contributor": {"files": "disabled"}}}
+
+    monkeypatch.setattr("app.gateway_policy.current", restricted)
+    monkeypatch.setattr("app.gateway_policy.request_policy", restricted)
+    assert not client.post("/local/tool-policy", headers=headers, json={}).json()["can_edit"]
+    assert client.post("/local/tool-policy", headers=headers, json={"role": "maintainer"}).status_code == 422
+    assert not rpc(client, auth).json()["result"]["tools"]
+    assert rpc(client, auth, "tools/call", name="files_list", arguments={}).json()["result"]["isError"]
+    assert not calls
