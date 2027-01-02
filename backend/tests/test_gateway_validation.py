@@ -22,8 +22,14 @@ def test_validation_fences_and_evidence(monkeypatch, tmp_path):
                            bindings=dict.fromkeys(["github_get_pr", "docker_test", "arena__claim_pr_job"]))
     broker = v.Validation(turn)
     path = "backend/tests/test_example.py"
-    pr = dict(number=12, merge_sha="a"*40, main_sha="b"*40, files=[path])
-    clone = SimpleNamespace(validation_login="dev", call=AsyncMock())
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text("test")
+    old = "backend/tests/test_old.py"
+    removed = "backend/tests/test_removed.py"
+    missing = "backend/tests/test_missing.py"
+    pr = dict(number=12, merge_sha="a"*40, main_sha="b"*40,
+              files=[path, old, removed, missing], current_files=[path, missing])
+    clone = SimpleNamespace(validation_login="dev", root=tmp_path, call=AsyncMock())
     for name, result in dict(merged_pr=pr, prepare_validation=clone, verify_upstream=None).items():
         monkeypatch.setattr(v.git, name, AsyncMock(return_value=result))
     ticket = dict(id=7, status="in_progress", fixer="author", fixer_actor="other")
@@ -66,6 +72,8 @@ def test_validation_fences_and_evidence(monkeypatch, tmp_path):
         row["head_sha"] = pr["merge_sha"]
         await broker.call(v.CLAIM, args)
         assert ticket["status"] == "fixed"
+        assert broker.required == {path}
+        assert set(broker.pr["files"]) == {path, old, removed, missing}
         with pytest.raises(HTTPException):
             broker.guard("git_push", True)
         with pytest.raises(HTTPException):

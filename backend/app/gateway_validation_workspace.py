@@ -39,22 +39,25 @@ async def merged_pr(number):
             and comparison.get("ancestor") == merge, "Upstream main does not contain the merge.")
     count = data.get("changed_files")
     require(type(count) is int and 0 < count <= 3000, "Cannot verify the complete PR file list.")
-    files, seen = [], set()
+    files, current_files, seen = [], [], set()
     for offset in range(0, count, 100):
         page = await _api(f"{path}/files?per_page=100&page={offset // 100 + 1}",
-                          "map({filename,previous_filename})")
+                          "map({filename,previous_filename,status})")
         require(isinstance(page, list) and len(page) == min(count - offset, 100),
                 "Incomplete PR file list.")
         for row in page:
             require(isinstance(row, dict) and isinstance(row.get("filename"), str)
-                    and row["filename"] and row["filename"] not in seen, "Invalid PR file list.")
+                    and row["filename"] and row["filename"] not in seen
+                    and isinstance(row.get("status"), str), "Invalid PR file list.")
             seen.add(row["filename"])
             files.append(row["filename"])
+            if row["status"] != "removed":
+                current_files.append(row["filename"])
             if row.get("previous_filename"):
                 require(isinstance(row["previous_filename"], str))
                 files.append(row["previous_filename"])
     return dict(number=number, merge_sha=merge, main_sha=tip, head_sha=data["head"],
-                files=files, author=data.get("author"), title=data.get("title"))
+                files=files, current_files=current_files, author=data.get("author"), title=data.get("title"))
 
 
 async def _verify_clone(job, pr):

@@ -148,8 +148,10 @@ class Validation:
             await self.resolve(row, "fixed")
         self.job = await git.prepare_validation(self.turn.workspace, pr)
         require(self.job.validation_login == a.identity["login"])
-        self.required = {p for p in pr["files"] if re.fullmatch(
-            r"backend/tests/test_[a-zA-Z0-9_]+\.py|tools/[a-zA-Z0-9_.-]+\.test\.mjs", p)}
+        root = self.job.root.resolve()
+        self.required = {p for p in pr["current_files"] if re.fullmatch(
+            r"backend/tests/test_[a-zA-Z0-9_]+\.py|tools/[a-zA-Z0-9_.-]+\.test\.mjs", p)
+            and (root / p).resolve().is_relative_to(root) and (root / p).is_file()}
         return dict(acquired=True, feedback_id=a._feedback, merge_sha=pr["merge_sha"], main_sha=pr["main_sha"],
                     required_tests=sorted(self.required))
 

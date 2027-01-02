@@ -167,10 +167,12 @@ class AgentTurn(RecoveryTurn, ReadBatches):
         self.remaining = 32
 
     async def close(self):
-        validation.git.cleanup_validation(self.validation.job)
         self.runtime.active.pop(self.cfg.actor, None)
-        if self.agent:
-            await self.agent.close()
+        try:
+            if self.agent:
+                await self.agent.close()
+        finally:
+            validation.git.cleanup_validation(self.validation.job)
 
     def activity(self, name, status, detail):
         row = self.runtime.store.log(self.body.model, self.cfg.actor, name, status, detail)

@@ -15,8 +15,8 @@ class MergeEvidenceTest(unittest.IsolatedAsyncioTestCase):
         self.pr = dict(number=509, state="closed", merged=True, base="main", repo=gw.REPO,
                        merge_commit_sha="a"*40, head="b"*40, changed_files=101,
                        author="dev", title="Fixed")
-        self.page = [dict(filename=f"file-{i}") for i in range(100)]
-        self.last = [dict(filename="final.py", previous_filename="client/old.tsx")]
+        self.page = [dict(filename=f"file-{i}", status="modified") for i in range(100)]
+        self.last = [dict(filename="final.py", previous_filename="client/old.tsx", status="renamed")]
         self.api = self.enterContext(patch.object(check, "_api", new_callable=AsyncMock))
         self.responses = [self.pr, dict(type="commit", sha="c"*40),
                           dict(status="ahead", ancestor="a"*40), self.page, self.last]
@@ -29,6 +29,17 @@ class MergeEvidenceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(evidence["files"]), 102)
         self.assertEqual(evidence["files"][-1], "client/old.tsx")
         self.assertIn("page=2", self.api.await_args.args[0])
+
+    async def test_renamed_and_removed_paths_preserve_visual_evidence(self):
+        self.pr["changed_files"] = 2
+        self.api.side_effect = [*self.responses[:3], [
+            dict(filename="backend/tests/test_new.py", previous_filename="backend/tests/test_old.py", status="renamed"),
+            dict(filename="backend/tests/test_removed.py", status="removed"),
+        ]]
+        evidence = await check.merged_pr(509)
+        self.assertEqual(evidence["current_files"], ["backend/tests/test_new.py"])
+        self.assertEqual(evidence["files"], ["backend/tests/test_new.py", "backend/tests/test_old.py",
+                                             "backend/tests/test_removed.py"])
 
     async def test_closed_unmerged_wrong_base_or_ancestor(self):
         for change in [dict(merged=False), dict(base="dev"), dict(repo="other/repo"), dict(changed_files=3001)]:
