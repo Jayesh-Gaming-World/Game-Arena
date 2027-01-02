@@ -80,6 +80,8 @@ class RouterStore:
             db.executescript("""
               CREATE TABLE IF NOT EXISTS agent_profiles (
                 revision INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT UNIQUE NOT NULL, settings TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS usage_preferences (
+                id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
               CREATE TABLE IF NOT EXISTS registrations (
                 actor TEXT PRIMARY KEY, model TEXT, login TEXT);
               CREATE TABLE IF NOT EXISTS activity (
@@ -94,6 +96,13 @@ class RouterStore:
               CREATE TABLE IF NOT EXISTS schedules (
                 id TEXT PRIMARY KEY, config TEXT, slot TEXT, last_run TEXT, result TEXT, error TEXT);
             """)
+            row = db.execute("SELECT enabled FROM usage_preferences WHERE id=1").fetchone()
+            self.track_usage = row is None or bool(row[0])
+
+    def set_usage_tracking(self, enabled: bool):
+        with closing(self.connect()) as db:
+            db.execute("INSERT OR REPLACE INTO usage_preferences VALUES(1,?)", (enabled,))
+        self.track_usage = enabled
 
     def connect(self):
         return sqlite3.connect(self.path, isolation_level=None, timeout=2)
@@ -108,6 +117,8 @@ class RouterStore:
                 "SELECT provider,name FROM retired_providers WHERE provider IN (SELECT provider FROM totals)")}
 
     def record(self, provider, usage, today=None):
+        if not self.track_usage:
+            return False
         counters = values(usage)
         self.session[provider].update(counters)
         with closing(self.connect()) as db:
@@ -117,6 +128,7 @@ class RouterStore:
                 output_tokens=output_tokens+excluded.output_tokens,
                 cached_input_tokens=cached_input_tokens+excluded.cached_input_tokens""",
                        (provider, (today or date.today()).isoformat(), *counters.values()))
+        return True
 
     def usage(self, today=None):
         today = today or date.today()

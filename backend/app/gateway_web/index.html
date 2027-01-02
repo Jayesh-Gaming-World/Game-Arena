@@ -204,12 +204,13 @@
         <div class="row">
           <h2><button type="button" id="usage-toggle" aria-controls="usage-table" aria-expanded="true">Token usage</button></h2>
           <small id="usage-summary" hidden></small>
+          <button type="button" class="mini" id="usage-tracking" role="switch" aria-label="Track token usage" aria-checked="true" disabled>On</button>
           <button type="button" class="mini" id="breakdown" aria-expanded="false" aria-controls="meter">Breakdown</button>
           <select class="push" id="usage-filter" aria-label="Usage provider"><option value="">All providers</option></select>
         </div>
         <div id="usage-table">
           <table aria-label="Tokens by provider">
-            <thead><tr><th>Provider</th><th>Session</th><th>Today</th><th>This week</th><th>Lifetime</th></tr></thead>
+            <thead><tr><th>Provider</th><th>Session</th><th>This run</th><th>Today</th><th>This week</th><th>Lifetime</th></tr></thead>
             <tbody id="meter" aria-live="polite"></tbody>
           </table>
         </div>

@@ -144,6 +144,18 @@ class Router:
                 rows.insert(0, dict(id="web", name="ChatGPT Web", models=web))
             return {"providers": rows}
 
+        @app.post("/local/usage/tracking")
+        async def tracking(request: Request):
+            browser_request(request)
+            try:
+                data = json.loads(await read_body(request))
+            except (ValueError, RecursionError):
+                data = None
+            if not isinstance(data, dict) or set(data) != {"enabled"} or type(data["enabled"]) is not bool:
+                raise HTTPException(422, "Choose whether to track token usage.")
+            self.store.set_usage_tracking(data["enabled"])
+            return {"track_usage": self.store.track_usage}
+
         @app.post("/local/router")
         async def snapshot(request: Request):
             browser_request(request)
@@ -151,7 +163,8 @@ class Router:
             names = self.store.retired_provider_names()
             names.update({p["id"]: p["name"] for p in profiles if is_ollama(p["id"])})
             return dict(providers=profiles, usage_names=names, tools=self.tools.public(), apps=self.store.apps(),
-                        schedules=self.store.schedules(), usage=self.store.usage(), activity=self.store.recent(),
+                        schedules=self.store.schedules(), track_usage=self.store.track_usage,
+                        usage=self.store.usage(), activity=self.store.recent(),
                         local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles())
 
         @app.post("/local/{kind}")

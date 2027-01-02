@@ -204,8 +204,8 @@ test("fails when body has Feedback: #218 but title omits trailing (#218)", () =>
     body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)" matching the linked feedback item/);
-  assert.match(r.errors.join(" "), /Fix lobby layout \(#<id>\)/);
+  assert.match(r.errors.join(" "), /PR title must end with "\(Feedback #<id>\)" matching the linked feedback item/);
+  assert.match(r.errors.join(" "), /Fix lobby layout \(Feedback #<id>\)/);
 });
 
 test("fails when title ends with (#218) and body has Feedback: #219", () => {
@@ -223,7 +223,7 @@ test("fails when title ends with PR (#218)", () => {
     body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)" matching the linked feedback item/);
+  assert.match(r.errors.join(" "), /PR title must end with "\(Feedback #<id>\)" matching the linked feedback item/);
 });
 
 test("fails when title ends with pull request (#218)", () => {
@@ -232,7 +232,7 @@ test("fails when title ends with pull request (#218)", () => {
     body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)"/);
+  assert.match(r.errors.join(" "), /PR title must end with "\(Feedback #<id>\)"/);
 });
 
 test("fails when only the title has trailing (#218) and the body lacks Feedback: #<id>", () => {
@@ -580,4 +580,16 @@ test("paired review and CI backend edits still require a verified direct maintai
   assert.equal(evaluatePrRules({ ...input, trustedApprovers: [] }).ok, false);
   assert.equal(evaluatePrRules({ ...input, author: "maintainer-two" }).ok, false);
   assert.equal(evaluatePrRules({ ...input, author: "game-arena-grok-bot[bot]" }).approvalPending, true);
+});
+
+test("explicit feedback suffix matches one header even after PR mentions", () => {
+  const body = "Feedback: `#218`\nLifecycle-Owner: jayeshVenkat (human)\nRelated PRs #22 and #23";
+  for (const title of ["Fix lobby (Feedback #218)", "Fix PR (Feedback #218)", "Fix lobby (#218)"]) {
+    const result = evaluatePrRules(base({ title, body }));
+    assert.equal(result.ok, true, result.errors.join("\n"));
+    assert.deepEqual(result.feedbackIds, [218]);
+  }
+  for (const title of ["Fix (Feedback #219)", "Fix (Feedback #218) extra", "Fix (PR #218)", "Fix (Feedback #abc)"]) {
+    assert.equal(evaluatePrRules(base({ title, body })).ok, false, title);
+  }
 });

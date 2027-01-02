@@ -126,6 +126,9 @@ details[open] > summary:after { transform: rotate(90deg); }
 #meter tr + tr:last-child :is(th,td) { border-top: 1px solid var(--line); }
 #meter tr + tr:last-child :is(b,strong) { font-weight: 650; }
 #meter span { display: block; color: var(--sub); font-size: .8rem; }
+.usage > .row { flex-wrap: wrap; }
+#transcript.tracking-off .run-tokens { display: none; }
+.run-progress .run-breakdown { display: block; font-size: .78rem; margin: .25rem 0; }
 .run { border-top: 1px solid var(--line); padding-block: .75rem; }
 .run p { padding-block: .35rem; }
 @media (max-width: 32rem) {
