@@ -125,7 +125,22 @@ Choose only trusted tools. Read exposes inspection functions, Ask pauses for
 confirmation on changes, and Auto permits eligible changes. Publishing and
 PR state changes require interactive confirmation. Existing PR edits require
 a live claim on a writable fork Draft. The router renews claims during a run.
-It cannot approve or merge a PR. External clients get no browser agent tools.
+External clients get no browser agent tools.
+
+The GitHub group includes two interactive tools for registered maintainers.
+Pass the PR number and full current head SHA to `github_check_merge_pr` for
+a read-only preflight. It reports blockers without claiming a job. A passing
+preflight still requires server authorization and final GitHub App checks.
+
+With explicit confirmation, `github_merge_pr` checks the live CI and Merge
+roles, approved App driver, feedback ownership, queue, independent approval,
+PR checks and green main. It reserves the exact revision through Arena and
+dispatches `app-merge.yml` on upstream main through the local GitHub CLI.
+The private key stays in GitHub Actions. After dispatch the gateway verifies
+the merged head before reporting success. If confirmation times out, check
+the workflow and reconcile the reservation before retrying. Scheduled turns
+and external MCP clients have no merge tool.
+
 The model sees selected tool results and applicable project instructions.
 The activity log records the actor, model, tool, status and timing.
 
@@ -192,6 +207,19 @@ browser and MCP actions. Supplying a shell, a pipe or a credential path is
 rejected. `pwd` reports a virtual root. Source reads are limited to visible
 regular files up to 256,000 bytes. No arbitrary program runs on the host.
 
+### Automatic read batching
+
+Each agent asks its provider to group independent reads in one response.
+The gateway dispatches up to three eligible calls at a time per turn and
+returns their results in request order. Calls arriving in different model
+responses cannot overlap. Browser actions, Docker jobs, writes, unknown
+tools and approvals run one at a time after preceding reads finish.
+
+Local `terminal_run` calls qualify only when the installed sandbox parses
+the full command as a supported workspace inspection. Without that sandbox,
+terminal calls remain sequential. Existing selection and permission checks
+still apply. Parallel execution never grants a tool or an approval.
+
 ### localhost/mcp
 
 Open **Tools → localhost/mcp**, turn on **Enable**, check individual
@@ -251,3 +279,19 @@ credentials are in `chatgpt.providers.json` and `chatgpt.mcp.json`.
 The local `chatgpt.router.sqlite3` database stores hashed app keys, daily
 totals, scheduled prompts and latest results. These files use filesystem
 permissions, without additional encryption. Avoid secrets in saved prompts.
+
+### Agent checkout recovery
+
+Check Git status before claiming work. For local Draft PRs the gateway verifies
+the claim, branch, fork access and exact head, then uses a separate clone under
+`.jobs/<actor>/pr-<number>/<head>` beside the profile workspace. Later calls
+in the turn use that clone. A matching checkout can resume with uncommitted
+edits. A changed binding or unexpected local commit requires inspection.
+The gateway never stashes or resets the original branch.
+
+Recoverable reads and failed sandbox commands return a code, a reason and a
+suggested next step. Pending writes in that batch are deferred. The model must
+reassess before trying again. An immediate identical retry stops, as does a
+second identical failure or a fifth recoverable failure in one run. Permission
+loss, stale claims and uncertain writes stop execution. Publishing still
+requires confirmation.

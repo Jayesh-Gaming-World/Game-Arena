@@ -24,6 +24,7 @@ const schedule = byId("schedule");
 const frequency = byId("frequency");
 const at = byId("at");
 const filter = byId("usage-filter");
+let runUsage = {};
 const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", ollama: "Ollama", custom: "Custom API" };
 let router = {providers: [], apps: [], tools: [], schedules: [], usage: {}};
 let version = 0;
@@ -103,6 +104,7 @@ function refreshControls() {
   prompt.disabled = !ready || busy;
   send.disabled = !ready || busy;
   schedule.disabled = busy;
+  byId("usage-tracking").disabled = busy || typeof router.track_usage !== "boolean";
   stop.hidden = !pending;
   clear.disabled = !emptyChat.hidden || busy;
   byId("sidebar").inert = busy;
@@ -314,6 +316,17 @@ function addMessage(role, text) {
   return { item, content };
 }
 
+// Each stream update replaces the cumulative snapshot. Capture this reply before the next prompt.
+function appendRunTokens(log, summary) {
+  const records = Object.values(runUsage);
+  if (router.track_usage === false || !records.length) return;
+  const sum = key => records.reduce((total, record) => total + (record[key] || 0), 0);
+  const input = sum("input_tokens"), output = sum("output_tokens");
+  summary.append(element("span", "(" + (input + output).toLocaleString() + " tok)", "run-tokens"));
+  log.append(element("span", input.toLocaleString() + " input · " + output.toLocaleString() +
+    " output · " + sum("cached_input_tokens").toLocaleString() + " of input cached", "run-tokens run-breakdown"));
+}
+
 // This stream dispatches one tool at a time. Keep only phase names and timings,
 // never arguments, tool results, or the contents of approval requests.
 function progressFor(answer) {
@@ -375,6 +388,7 @@ function progressFor(answer) {
       const prefix = status === "Done" ? "Worked for" : status + " after";
       phase.textContent = prefix + " " + duration(performance.now() - started);
       clock.remove();
+      appendRunTokens(details, summary);
       details.dataset.finished = status;
     }
   };
@@ -387,6 +401,10 @@ function readEvent(event, onText, progress) {
   if (payload === "[DONE]") return true;
   const data = JSON.parse(payload);
   if (data.error) throw new Error(errorText(data) ?? "The provider could not complete the prompt.");
+  if (data.run_usage && router.track_usage !== false) {
+    runUsage = data.run_usage;
+    showUsage();
+  }
   if (data.approval) requestDecision(data.approval);
   progress.event(data);
   const fragment = data.choices?.[0]?.delta?.content;
@@ -457,6 +475,8 @@ byId("prompt-form").addEventListener("submit", async (event) => {
     return;
   }
 
+  runUsage = {};
+  showUsage();
   const input = { role: "user", content };
   const selectedModel = model.value;
   pending = new AbortController();
@@ -833,9 +853,30 @@ function renderSchedules() {
   }));
 }
 
+const tracking = byId("usage-tracking");
+function showTracking(enabled) {
+  transcript.classList.toggle("tracking-off", enabled === false);
+  tracking.setAttribute("aria-checked",String(enabled));
+  tracking.textContent = enabled ? "On" : "Off";
+  tracking.disabled = settingsBusy || Boolean(pending) || typeof enabled !== "boolean";
+}
+tracking.onclick = async () => {
+  if (settingsBusy || pending) return;
+  await runSettings(async () => {
+    ++version;
+    const result = await readJson(await post("/local/usage/tracking",{enabled:!router.track_usage}));
+    router.track_usage = result.track_usage;
+    showTracking(router.track_usage);
+  });
+};
+
 function showUsage() {
-  const accounts = Object.entries(router.usage).filter(([id]) => !filter.value || id === filter.value);
-  const periods = {session:"Session",today:"Today",week:"This week",lifetime:"Lifetime"};
+  showTracking(router.track_usage);
+  // The session snapshot can lag behind the stream, especially on a new provider.
+  const accounts = [...new Set([...Object.keys(router.usage), ...Object.keys(runUsage)])]
+    .filter(id => !filter.value || id === filter.value)
+    .map(id => [id, {...router.usage[id], run: runUsage[id]}]);
+  const periods = {session:"This session",run:"This run",today:"Today",week:"This week",lifetime:"Lifetime"};
   const breakdown = byId("breakdown").getAttribute("aria-expanded") === "true";
   const rows = accounts.map(([id,usage]) => [names[id] || id, [usage]]);
   if (!accounts.length || accounts.length > 1) rows.push([filter.value ? names[filter.value] : "All providers",accounts.map(([,usage]) => usage)]);
@@ -908,6 +949,10 @@ async function poll() {
     if (JSON.stringify(next.activity) !== JSON.stringify(router.activity)) {
       router.activity = next.activity;
       renderActivity();
+    }
+    if (next.track_usage !== router.track_usage) {
+      router.track_usage = next.track_usage;
+      showTracking(router.track_usage);
     }
     if (JSON.stringify(next.usage) !== JSON.stringify(router.usage)) {
       router.usage = next.usage;

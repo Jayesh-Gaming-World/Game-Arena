@@ -28,6 +28,10 @@ _PR = {"type": "object", "properties": {"pr_number": {"type": "integer", "minimu
        "required": ["pr_number"], "additionalProperties": False}
 
 
+HEAD_VERIFY_SECONDS = 15.0
+HEAD_POLL_SECONDS = 1.0
+
+
 def _require(condition, detail="Game Arena authorization or claim changed. Refresh before continuing."):
     if not condition:
         raise HTTPException(409, detail)
@@ -131,8 +135,10 @@ class ArenaAgent:
         return definitions
 
     async def call(self, name, args):
+        read = False
         async with self._lock:
-            _require(isinstance(args, dict) and name in {t.function.name for _, _, t in self.definitions()},
+            permitted = {t.function.name: not mutating for _, mutating, t in self.definitions()}
+            _require(isinstance(args, dict) and name in permitted,
                      "This Game Arena tool is not enabled.")
             tool = name.removeprefix("arena__")
             if tool in _DESCRIPTIONS:
@@ -149,12 +155,18 @@ class ArenaAgent:
                 _require("actor" not in args)
                 if "actor" in self.tools[tool]["inputSchema"].get("properties", {}):
                     args = {**args, "actor": self.actor}
-                value = await self._rpc(tool, **args)
-            text = json.dumps(value, ensure_ascii=False)[:16000]
-            for key in ("token", "refresh"):
-                if self._row.get(key):
-                    text = text.replace(self._row[key], "[redacted]")
-            return text
+                read = permitted[name]
+                if not read:
+                    value = await self._rpc(tool, **args)
+        if read:
+            # Keep independent network waits out of the claim/heartbeat lock.
+            value = await self._rpc(tool, **args)
+            _require(not self._closed and name in {t.function.name for _, m, t in self.definitions() if not m})
+        text = json.dumps(value, ensure_ascii=False)[:16000]
+        for key in ("token", "refresh"):
+            if self._row.get(key):
+                text = text.replace(self._row[key], "[redacted]")
+        return text
 
     async def _live(self, number):
         pr = await self.live_pr(number)
@@ -190,21 +202,39 @@ class ArenaAgent:
         self.claim.update(branch=self._branch, repository=self._repository, feedback_id=self._feedback)
         self._ready = job.get("last_verified_action") == "mark_ready"
 
+    async def _pushed_head(self, number, expected_head):
+        """Poll only the old PR head. Never replay Git or advance an unverified claim."""
+        old = self.claim["head_sha"]
+        _require(expected_head != old and re.fullmatch(r"[0-9a-f]{40}", expected_head or ""),
+                 "A new commit is required before advancing the claim.")
+        while True:
+            self._valid(number)
+            pr = await self._live(number)
+            self._valid(number)
+            _require(pr["draft"] and (pr["branch"], pr["repository"]) == (self._branch, self._repository),
+                     "Push sent. The draft or source branch changed. Verify GitHub before continuing.")
+            if pr["head_sha"] == expected_head:
+                return pr
+            _require(pr["head_sha"] == old,
+                     "Push sent. GitHub reports another commit. Inspect the PR before continuing.")
+            await asyncio.sleep(HEAD_POLL_SECONDS)
+
     async def _acquire(self, number, *, advance=False, expected_head=None):
         _require(self.claim is None or advance, "Finish or release the current claim first.")
         await self._presence("agent_heartbeat")
         _require(self._can_build())
-        pr = await self._live(number)
         if advance:
-            self._valid(number)
-            _require(pr["draft"] and (pr["branch"], pr["repository"]) == (self._branch, self._repository)
-                     and pr["head_sha"] != self.claim["head_sha"]
-                     and expected_head == pr["head_sha"], "The pushed commit is not the live PR head.")
+            try:
+                pr = await asyncio.wait_for(self._pushed_head(number, expected_head), HEAD_VERIFY_SECONDS)
+            except asyncio.TimeoutError:
+                raise HTTPException(504, "Push sent. GitHub did not confirm the PR head within 15 seconds. "
+                                         "Check the PR and fork before continuing. Do not push again.") from None
             kind = self.claim["job_type"]
             invocation = self._proof["invocation_id"]
             previous = self._proof["generation"]
             self._blocked = True
         else:
+            pr = await self._live(number)
             row = (await self._rpc("sync_pr_workflow", actor=self.actor, pr_number=number)).get("workflow") or {}
             kind = _JOBS.get(row.get("state"))
             _require(kind and row.get("pr_number") == number and row.get("head_sha") == pr["head_sha"]
