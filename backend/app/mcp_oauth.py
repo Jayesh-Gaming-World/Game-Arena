@@ -11,7 +11,6 @@ import html
 import ipaddress
 import json
 import logging
-import os
 import re
 import secrets
 import socket
@@ -25,6 +24,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from app.db import get_connection
+from app.runtime_config import getenv
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
@@ -50,6 +50,7 @@ class Identity:
     scopes: frozenset[str]
     actor: str | None = None
     actor_setup_required: bool = False
+    shared_profiles: bool = False
 
     @property
     def role(self) -> str:
@@ -70,7 +71,7 @@ class OAuthError(Exception):
 
 
 def _env(name: str) -> str:
-    return os.environ.get(name, "").strip()
+    return getenv(name, "").strip()
 
 
 def _allowlist(name: str) -> set[str]:
@@ -179,6 +180,8 @@ def init_mcp_oauth() -> None:
             """
         )
         connection.execute("ALTER TABLE mcp_oauth_refresh_tokens ADD COLUMN IF NOT EXISTS actor TEXT")
+        connection.execute("ALTER TABLE mcp_oauth_refresh_tokens ADD COLUMN IF NOT EXISTS "
+                           "shared_profiles BOOLEAN NOT NULL DEFAULT FALSE")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_mcp_refresh_family ON mcp_oauth_refresh_tokens (family_id)"
         )
@@ -413,7 +416,7 @@ def _register_client(request: Request, name: str, uris: list[str]) -> str:
 @router.post("/oauth/register")
 async def register(request: Request):
     try:
-        _require_configured()
+        await run_in_threadpool(_require_configured)
         body = await _read_body(request)
         try:
             data = json.loads(body)
@@ -606,6 +609,12 @@ def _consent_page(pending: dict, consent: str, *, actor_error: bool = False) -> 
             )
             + "</fieldset>"
         )
+    if writer:
+        actor_fields += (
+            "<p><label><input type='checkbox' name='shared_profiles' value='yes'> "
+            "Allow this app to register and use multiple local agent profiles under my GitHub account. "
+            "Only enable for a trusted gateway.</label></p>"
+        )
     return _page(
         "Allow access to Arena feedback?",
         f"<p>Signed in to GitHub as <strong>{html.escape(pending['login'])}</strong>.</p>"
@@ -664,7 +673,7 @@ def github_callback(request: Request):
 @router.post("/oauth/consent")
 async def consent(request: Request):
     try:
-        _require_configured()
+        await run_in_threadpool(_require_configured)
         form = await _parameters(request)
     except OAuthError as error:
         return _problem(error)
@@ -718,6 +727,7 @@ def _decide_consent(request: Request, form: dict[str, str]) -> Response:
                 if actor != selected:
                     return _problem(OAuthError("invalid_request", "The actor was just registered. Reconnect to continue."))
         payload["actor"] = actor
+        payload["shared_profiles"] = WRITE in granted and form.get("shared_profiles") == "yes"
         connection.execute(
             "INSERT INTO mcp_oauth_codes (code_hash, family_id, payload, expires_at) "
             "VALUES (%s, %s, %s, NOW() + (%s * INTERVAL '1 second'))",
@@ -772,7 +782,8 @@ def verify_access_token(token: str, origin: str) -> Identity | None:
         revoked = connection.execute(
             "SELECT 1 FROM mcp_oauth_refresh_tokens WHERE family_id = %s AND revoked LIMIT 1", (family,)
         ).fetchone()
-    return None if revoked else Identity(login, user_id, scopes, actor, bool(needs_actor))
+    return None if revoked else Identity(login, user_id, scopes, actor, bool(needs_actor),
+                                         claims.get("shared_profiles") is True)
 
 
 def _revoke_family(connection, family: str) -> None:
@@ -780,7 +791,8 @@ def _revoke_family(connection, family: str) -> None:
 
 
 def _issue(connection, origin: str, *, family: str, client_id: str, login: str, user_id: str,
-           granted: list[str], effective: list[str], actor: str | None = None) -> dict:
+           granted: list[str], effective: list[str], actor: str | None = None,
+           shared_profiles: bool = False) -> dict:
     now = int(time.time())
     refresh = secrets.token_urlsafe(48)
     needs_actor = WRITE in effective and actor is None
@@ -789,15 +801,15 @@ def _issue(connection, origin: str, *, family: str, client_id: str, login: str, 
     # The stored scopes stay as consented; the access token carries what is allowed today.
     connection.execute(
         "INSERT INTO mcp_oauth_refresh_tokens "
-        "(token_hash, family_id, client_id, github_login, github_id, scopes, resource, actor, expires_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW() + (%s * INTERVAL '1 second'))",
+        "(token_hash, family_id, client_id, github_login, github_id, scopes, resource, actor, shared_profiles, expires_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW() + (%s * INTERVAL '1 second'))",
         (_hash(refresh), family, client_id, login, user_id, " ".join(granted), resource_url(origin),
-         actor, REFRESH_TTL),
+         actor, shared_profiles, REFRESH_TTL),
     )
     access = sign_access_token({
         "iss": origin, "aud": resource_url(origin), "sub": user_id, "login": login,
         "client_id": client_id, "scope": " ".join(effective), "fam": family,
-        "actor": actor, "actor_setup_required": needs_actor,
+        "actor": actor, "actor_setup_required": needs_actor, "shared_profiles": shared_profiles,
         "iat": now, "exp": now + ACCESS_TTL, "jti": secrets.token_urlsafe(12),
     })
     return {"access_token": access, "token_type": "Bearer", "expires_in": ACCESS_TTL,
@@ -837,7 +849,8 @@ def _exchange_code(form: dict, client_id: str, origin: str) -> dict:
     with get_connection() as connection:
         return _issue(connection, origin, family=row["family_id"], client_id=client_id,
                       login=bound["login"], user_id=bound["user_id"],
-                      granted=bound["scopes"], effective=effective, actor=bound.get("actor"))
+                      granted=bound["scopes"], effective=effective, actor=bound.get("actor"),
+                      shared_profiles=bound.get("shared_profiles") is True)
 
 
 def _refresh(form: dict, client_id: str, origin: str) -> dict:
@@ -871,7 +884,7 @@ def _refresh(form: dict, client_id: str, origin: str) -> dict:
                 result = _issue(connection, origin, family=row["family_id"], client_id=client_id,
                                 login=row["github_login"], user_id=row["github_id"],
                                 granted=row["scopes"].split(), effective=sorted(effective),
-                                actor=row["actor"])
+                                actor=row["actor"], shared_profiles=row["shared_profiles"])
     if result is None:
         raise failure
     return result
@@ -890,7 +903,7 @@ def _token_grant(form: dict, client_id: str, origin: str) -> dict:
 @router.post("/oauth/token")
 async def token(request: Request):
     try:
-        _require_configured()
+        await run_in_threadpool(_require_configured)
         form = await _parameters(request)
         client_id = form.get("client_id", "")
         scheme, _, value = request.headers.get("authorization", "").partition(" ")
@@ -903,7 +916,8 @@ async def token(request: Request):
             if client_id and client_id != basic:
                 raise OAuthError("invalid_request", "Conflicting client_id.")
             client_id = basic
-        issued = await run_in_threadpool(_token_grant, form, client_id, public_origin(request))
+        origin = await run_in_threadpool(public_origin, request)
+        issued = await run_in_threadpool(_token_grant, form, client_id, origin)
     except OAuthError as error:
         return error.response()
     return JSONResponse(issued, headers=NO_STORE)

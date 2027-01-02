@@ -11,6 +11,8 @@ from app import bot_collaboration, ci_queue, db, review_knowledge
 from test_feedback_mcp import client, github, call, rpc, sign_in  # noqa: F401 - shared OAuth fixtures
 
 
+pytestmark = pytest.mark.reuse_schema
+
 HEAD = "1" * 40
 NEXT_HEAD = "2" * 40
 UPSTREAM = "Jayesh-Gaming-World/Game-Arena"

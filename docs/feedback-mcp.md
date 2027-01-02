@@ -128,7 +128,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   due, never-claimed `change_requested` job. No prior release is needed.
   A fresh `draft_requested` job stays with its owner. For previously claimed
   work, confirm release or expiry and the full expiry cooldown. Respect holds
-  and check the live head. Only an acquired claim transfers the fixer and
+  and check the live head. Only an acquired Build handoff transfers the fixer and
   actor. Preserve the PR header and feedback ID. See
   [Build ownership and history](pr-lifecycle-claims.md#build-ownership-and-history).
 - **Draft and Fix.** Claim `draft_build` with `claim_pr_job` on the current
@@ -182,6 +182,12 @@ Full lease, fencing, generation and reconciliation semantics are in
   Under distributed enforcement use `claim_distributed_review` and
   `reserve_distributed_merge` instead. A send-back goes to stage 4 (Fix). See
   [PR review rounds](pr-lifecycle-claims.md#pr-review-rounds-pr_review).
+- Any eligible maintainer may claim a due, unclaimed post-merge job across
+  fixers. Contributors may validate only their own work. Keep the original
+  fixer and record the validator in `dev_lifecycle_log`. For another fixer's
+  work, reserve each action and pass your own `validator_actor` and current
+  `claim_id` to `close_feedback` for both fixed and closed. Omit `fixer` and
+  `fixer_actor`. Respect active leases, cooldowns and interrupted actions.
 - **Claim `post_merge_verification` before post-merge verification and
   closure.** After GitHub confirms the merge into upstream `main`, and before
   running post-merge verification of merged `main` (desktop web, e.g.

@@ -8,10 +8,11 @@ assert(local || (site.protocol === 'https:' && site.hostname.endsWith('.vercel.a
 const url = site.origin, revision = process.argv[3];
 assert.match(revision, /^[a-f0-9]{40}$/);
 const games = { basketball: 'basketball', bullseye: 'bullseye', galaxy: 'galaxy-blitz', turbo: 'turbo-rush', bowling: 'strike-zone', cricket: 'cricket-smash', penalty: 'penalty-kings', hyperpuck: 'hyper-puck' };
-const out = fs.mkdtempSync(local ? '/tmp/local-phone-' : '/tmp/shadow-phone-'), results = [];
+const out = fs.mkdtempSync(process.env.ARENA_BROWSER_CHANNEL === 'chromium'
+    ? './phone-' : local ? '/tmp/local-phone-' : '/tmp/shadow-phone-'), results = [];
 console.log('Screenshots and results:', out);
 async function run() {
-    const browser = await chromium.launch({ channel: 'chrome', headless: false });
+    const browser = await chromium.launch({ channel: process.env.ARENA_BROWSER_CHANNEL || 'chrome', headless: process.env.ARENA_BROWSER_CHANNEL === 'chromium' });
     try {
         const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' });
         await context.addInitScript(origin => {
@@ -93,6 +94,7 @@ async function run() {
                         await tap(/^start match$/i);
                     await p.waitForFunction(g => performance.getEntriesByName('arena:' + g + ':playable').length > 0, game, { timeout: 90000 });
                     await p.locator('#game-body canvas').first().waitFor();
+                    if (['basketball', 'bullseye', 'bowling'].includes(game)) await tap('Start game');
                     await shot('initial');
                     const nav = await p.locator('#arena-nav').boundingBox();
                     assert(nav && nav.height <= 48 && nav.x >= 0 && nav.x + nav.width <= width, 'Mobile header must fit one row');
@@ -225,6 +227,10 @@ async function run() {
                     await shot('playing');
                     await checkField();
                     await p.locator('#arena-nav [aria-label="Game Arena"]').tap();
+                    // A live game asks whether to pause or quit. A completed game can exit directly.
+                    const quit = button('Quit game');
+                    await quit.or(tile).first().waitFor();
+                    if (await quit.isVisible()) await quit.tap();
                     await tile.waitFor();
                     assert.equal(row.errors.length, 0, row.errors.join('; '));
                     row.pass = true;

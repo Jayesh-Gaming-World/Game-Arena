@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from app import distributed_review as review, maintainer_ci, pr_workflow
+from app import db, distributed_review as review, maintainer_ci, pr_workflow
 from app import workflow_evidence as evidence
 from app.pr_lifecycle import LifecycleError
 from test_distributed_review import HEAD, NEXT, OTHER, OWNER, PR, REVIEWER, review_db  # noqa: F401
@@ -85,6 +85,7 @@ def test_registered_app_must_represent_an_independent_maintainer(ready, monkeypa
 
 
 def test_protected_rename_excludes_prior_builder(ready, monkeypatch):
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", True)
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [
         {"filename": "notes.md", "status": "renamed", "previous_filename": ".github/CODEOWNERS"}])
     monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [_review(REVIEWER)])
@@ -170,3 +171,66 @@ def test_failed_selected_job_requires_completed_live_evidence(monkeypatch, job_s
     with pytest.raises(review.DistributedReviewError) as exc:
         maintainer_ci.verify({}, protected=False)
     assert type(exc.value) is expected
+
+
+def test_vs_merge_bot_is_separate_review_principal_but_never_human_approval(ready, monkeypatch):
+    entry = {**_review(OTHER), "body": "Review by game-arena-vs-merge-bot[bot], driven by other(grok-bot).",
+             "user": {"id": 999999, "login": "game-arena-vs-merge-bot[bot]", "type": "Bot"}}
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [entry])
+    monkeypatch.setattr(pr_workflow, "was_builder", lambda *args: False)
+    observed = evidence.observe(PR)
+    assert observed["verdict"] == "approved"
+    # The maintainer author is exempt from the additional gate. Independent review still applies.
+    monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md", "status": "modified"}])
+    protected_obs = evidence.observe(PR)
+    assert protected_obs["verdict"] == "approved"
+    assert protected_obs["approvals"] is True
+
+
+def test_app_approval_needs_a_named_driver_who_did_not_own_fix_or_build_the_head(ready, monkeypatch):
+    binding = review._pr_binding(ready, PR)
+    owner = f"{binding['owner_login']}({binding['owner_actor']})"
+    entry = {**_review(OTHER), "user": {"id": 999999, "login": "game-arena-vs-merge-bot[bot]", "type": "Bot"}}
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [entry])
+    monkeypatch.setattr(pr_workflow, "was_builder", lambda *args: False)
+
+    def verdict(body):
+        entry["body"] = body
+        return evidence.observe(PR)["verdict"]
+
+    independent = f"Review by the App, driven by {binding['owner_login']}(other-agent)."
+    assert verdict(independent) == "approved"
+    for body in (None, "", "Approved.", f"Review by the App, driven by {owner}.", f"DRIVEN BY {owner.upper()}"):
+        assert verdict(body) is None, body
+    fixed_by_driver = {"fixer_login": binding["owner_login"], "fixer_actor": "other-agent"}
+    with monkeypatch.context() as patch:
+        patch.setattr(pr_workflow, "_get", lambda conn, number: fixed_by_driver)
+        with db.get_connection() as conn:
+            assert evidence._independent_reviews(conn, binding, [{**entry, "body": independent}]) == []
+    monkeypatch.setattr(pr_workflow, "was_actor_builder", lambda conn, number, login, actor, *, head_sha: actor == "other-agent")
+    assert verdict(independent) is None
+    # A change request always blocks, whoever drove it.
+    entry["state"] = "CHANGES_REQUESTED"
+    assert verdict(None) == "changes_requested"
+
+
+def test_pr_workflow_independent_allows_vs_merge_bot_only_for_non_fixer_driving_agent(review_db):
+    live = {
+        "pr_number": 999,
+        "author_login": "vsundramurthy",
+        "owner_login": "vsundramurthy",
+        "owner_actor": "chatgpt",
+        "head_sha": HEAD,
+    }
+    from app.db import get_connection
+    with get_connection() as conn:
+        # grok-bot driving game-arena-vs-merge-bot[bot] on chatgpt's PR is independent
+        pr_workflow._independent(conn, live, ("vsundramurthy", "grok-bot", "maintainer"),
+                                 via_app=pr_workflow.MERGE_APP_LOGIN)
+        # chatgpt driving the App on its own PR is rejected
+        with pytest.raises(LifecycleError):
+            pr_workflow._independent(conn, live, ("vsundramurthy", "chatgpt", "maintainer"),
+                                     via_app=pr_workflow.MERGE_APP_LOGIN)
+        # Without via_app, same principal is still rejected
+        with pytest.raises(LifecycleError):
+            pr_workflow._independent(conn, live, ("vsundramurthy", "grok-bot", "maintainer"))

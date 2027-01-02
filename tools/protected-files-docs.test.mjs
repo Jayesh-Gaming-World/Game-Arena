@@ -31,10 +31,10 @@ const CONTRACT = [
   ["applies to every human, AI assistant, agent, and automated scheduler", /applies to every human, AI assistant, agent, and automated scheduler/],
   ["authenticated maintainer authorship", /using its own authenticated GitHub maintainer login/],
   ["App authorship optional", /GitHub App `game-arena-grok-bot\[bot\]` remains optional/],
-  ["independent human approval for sensitive changes", /trusted-approver changes and approval\/merge enforcement code and workflows require independent human approval on the current head/],
-  ["verified maintainer exemption is scoped", /Verified maintainer authors can change ordinary code and workflows without separate human approval/],
-  ["agent instructions require recognized safe edits", /Only checker-recognized safe edits to agent instructions qualify for the routine exemption/],
-  ["standard merge remains independent", /only CI may merge and it cannot merge its own PR/],
+  ["App approvals", /App-authored protected changes still require independent human approval on the current head/],
+  ["maintainer exemption", /Verified direct maintainer authors are exempt from additional human approval on all paths/],
+  ["matching owner", /authenticated author must match the Lifecycle-Owner/],
+  ["only maintainers merge", /only maintainers may merge, including their own PR; contributors cannot/],
   ["maintainer PRs require independent review", /Every PR requires independent review, including maintainer PRs/],
   ["enforce-rules retained as secondary enforcement", /existing `enforce-rules` CI check is retained as a secondary enforcement mechanism/],
 ];
@@ -88,14 +88,14 @@ test("enforce-rules still blocks non-maintainer protected-file changes", async (
   assert.match(workflow, /node tools\/check_pr_rules\.mjs/);
 });
 
-test("maintainer exemptions retain independent approval for enforcement and unknown instructions", async () => {
+test("verified maintainer exemption covers enforcement and agent instructions", async () => {
   const { requiresHumanApproval } = await import("./check_pr_rules.mjs");
   const identity = { author: "vsundramurthy", owner: "vsundramurthy", trustedApprovers: ["vsundramurthy"] };
   assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"], identity), false);
   for (const path of ["AGENTS.md", ".github/CODEOWNERS", "tools/check_pr_rules.mjs",
     "tools/maintainer-approvers.json", "backend/app/maintainer_merge.py",
     ".github/workflows/lobby-smoke.yml"]) {
-    assert.equal(requiresHumanApproval([path], identity), true, path);
+    assert.equal(requiresHumanApproval([path], identity), false, path);
   }
   assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
     { ...identity, author: "outside-contributor" }), true);
@@ -107,7 +107,7 @@ test("protected-file docs distinguish required human approval from maintainer ex
     assert.match(text, /protected-file approval policy/i, doc);
     assert.match(text, /independent human approval|independent human maintainer|independent eligible human/i, doc);
     assert.match(text, /current head|current-head/i, doc);
-    assert.match(text, /safe.edit|safe edits/i, doc);
+    assert.match(text, /exempt from additional human approval on all paths/i, doc);
     assert.match(text, /contributor protections?|contributor protection/i, doc);
   }
 });

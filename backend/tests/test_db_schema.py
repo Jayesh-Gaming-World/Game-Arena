@@ -2,6 +2,8 @@
 
 from uuid import uuid4
 
+import pytest
+
 from app import (
     boost_prices, boosts, bot_collaboration, ci_queue, contributors, db,
     dev_ac_reload, dev_git_workflow, game_challenges, game_metrics, garage,
@@ -9,6 +11,7 @@ from app import (
 )
 import tools
 from app import dev_agent_skillset
+from app import dev_secrets
 from app import bot_actions
 from app.schema_registry import initialize_core_schema
 
@@ -64,6 +67,7 @@ _FEATURE_INITIALIZERS = [
     (presence, "init_presence"),
     (game_metrics, "init_game_metrics"),
     (contributors, "init_contributors"),
+    (dev_secrets, "init_dev_secrets"),
     (pr_lifecycle, "init_pr_lifecycle"),
     (bot_collaboration, "init_bot_collaboration"),
     (bot_actions, "init_bot_actions"),
@@ -210,3 +214,37 @@ def test_repeated_schema_initialization_preserves_existing_domain_rows(disposabl
             if user_id is not None:
                 connection.execute("DELETE FROM scores WHERE user_id = %s", (user_id,))
                 connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
+
+
+@pytest.mark.reuse_schema
+def test_worker_cleanup_rolls_back_failed_setup_and_checks_target(api_database, monkeypatch):
+    with pytest.raises(RuntimeError, match="fixture failed"):
+        with api_database() as first:
+            first.execute("CREATE TEMP TABLE uncommitted_setup (id integer)")
+            raise RuntimeError("fixture failed")
+    with api_database() as second:
+        assert first is second
+        assert second.execute("SELECT to_regclass('pg_temp.uncommitted_setup') AS t").fetchone()["t"] is None
+        with db.get_connection() as application:
+            assert application.info.backend_pid != second.info.backend_pid
+
+    monkeypatch.setenv("DATABASE_URL", db.database_url() + "_changed")
+    with pytest.raises(RuntimeError, match="Test database changed"):
+        with api_database():
+            pytest.fail("Refuse cleanup when the target changes")
+
+
+def test_unmarked_api_fixture_keeps_full_startup(api_database, monkeypatch):
+    from app import main
+
+    calls = []
+    original = db.init_db
+
+    def initialize():
+        calls.append(True)
+        original()
+
+    monkeypatch.setattr(db, "init_db", initialize)
+    with api_database():
+        assert calls == [True]
+        assert main.init_db is original

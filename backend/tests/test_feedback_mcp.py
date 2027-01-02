@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from app import db, mcp_oauth
 from app.main import app
 
+pytestmark = pytest.mark.reuse_schema
+
 ORIGIN = "https://testserver"
 RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -21,7 +23,7 @@ EXPECTED_AGENT_WORK_TOOLS = {
     "submit_agent_result", "release_agent_request", "close_agent_request",
 }
 EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
-    "get_agent_management_policy",
+    "get_agent_management_policy", "list_eligible_pr_jobs",
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_workflow", "sync_pr_workflow", "list_dev_lifecycle_log", "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
@@ -35,13 +37,14 @@ EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
     "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
+    "register_setting", "get_setting_status", "set_unprotected_setting",
     "claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
     "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
     "dismiss_distributed_review_verdict", "reserve_distributed_merge", "renew_distributed_merge", "reserve_maintainer_merge", "reconcile_distributed_merge",
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
-    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action",
+    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action", "close_obsolete_feedback",
     # Bot action catalog admin tools are visible to the live database Owner.
     "add_action_category", "update_admin_action_request",
 }
@@ -77,14 +80,13 @@ def github(monkeypatch):
 
 
 @pytest.fixture()
-def client(disposable_database, monkeypatch, github):
+def client(disposable_database, api_database, monkeypatch, github):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("FEEDBACK_MCP_PUBLIC_ORIGIN", raising=False)
     monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
     monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
-    db.init_db()
-    with db.get_connection() as connection:
+    with api_database(seed_contributors=True) as connection:
         connection.execute(
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
             "mcp_oauth_codes, mcp_oauth_refresh_tokens, mcp_oauth_actors RESTART IDENTITY CASCADE"
@@ -125,9 +127,11 @@ def callback(client, started):
                       follow_redirects=False)
 
 
-def approve(client, page, decision="allow", actor="grok-bot"):
+def approve(client, page, decision="allow", actor="grok-bot", *, shared=False):
     consent = page.text.split("name='consent' value='")[1].split("'")[0]
     fields = {"consent": consent, "decision": decision}
+    if shared:
+        fields["shared_profiles"] = "yes"
     if actor is not None:
         fields["actor"] = actor
     return client.post("/oauth/consent", data=fields,
@@ -617,6 +621,56 @@ def test_tools_end_to_end(client, github):
     assert not call(client,token,"get_review_knowledge",q="Stabilize the bat collision check.")["structuredContent"]["rules"]
 
 
+def test_close_obsolete_feedback_is_maintainer_only(client, github, monkeypatch):
+    from app import pr_obsolete
+
+    name = "close_obsolete_feedback"
+    args = dict(pr_number=431, feedback_id=423, actor="ChatGPT", head_sha="A" * 40,
+                reason="  Superseded by the label migration.  ")
+    calls = []
+
+    def close(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 3:
+            raise PermissionError("Maintainer identity changed.")
+        if len(calls) == 2:
+            raise pr_obsolete.ObsoleteError("The PR reopened.")
+        return {"id": 423, "status": "closed"}
+
+    monkeypatch.setattr(pr_obsolete, "close_obsolete", close)
+    for uid, login in [(202, "second-writer"), (303, "readerdev")]:
+        github["id"] = uid
+        _, tokens = sign_in(client, github, login, actor="chatgpt")
+        token = tokens["access_token"]
+        assert name not in {t["name"] for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
+        denied = call(client, token, name, **args)
+        assert denied["isError"] and "structuredContent" not in denied
+        assert ("maintainer" if login == "second-writer" else "Insufficient scope") in denied["content"][0]["text"]
+
+    github["id"] = 101
+    _, owner = sign_in(client, github, actor="chatgpt")
+    token = owner["access_token"]
+    tool = next(t for t in rpc(client, token, "tools/list").json()["result"]["tools"] if t["name"] == name)
+    assert tool["annotations"]["destructiveHint"] and not tool["annotations"]["readOnlyHint"]
+    assert set(tool["inputSchema"]["required"]) == set(args)
+    assert tool["securitySchemes"][0]["scopes"] == ["feedback:write"]
+    for key in args:
+        assert call(client, token, name, **{k: v for k, v in args.items() if k != key})["isError"]
+    for invalid in ({"actor": "  "}, {"head_sha": "x" * 40}, {"pr_number": True},
+                    {"feedback_id": 0}, {"reason": "  "}, {"reason": "x" * 501}, {"login": "forged"}):
+        assert call(client, token, name, **(args | invalid))["isError"]
+    assert not calls
+    assert call(client, token, name, **args)["structuredContent"] == {"id": 423, "status": "closed"}
+    identity = calls[0].pop("identity")
+    assert identity.login == "jayeshvenkat" and identity.user_id == "101"
+    assert calls == [args | dict(actor="chatgpt", head_sha="a" * 40,
+                                 reason=args["reason"].strip())]
+    failed = call(client, token, name, **args)
+    assert failed["isError"] and failed["content"][0]["text"] == "The PR reopened."
+    revoked = call(client, token, name, **args)
+    assert revoked["isError"] and "maintainer" in revoked["content"][0]["text"]
+
+
 def test_repair_delegations_require_active_owner(client, github):
     _, owner = sign_in(client, github, "jayeshvenkat")
     visible = call(client, owner["access_token"], "list_repair_delegations", actor="chatgpt")
@@ -988,6 +1042,42 @@ def agent_work_mcp_db(client):
         connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
 
 
+def test_shared_local_profiles_require_consent_and_account_registration(client, github, agent_work_mcp_db):
+    client_id = register(client, name="Game Arena Local Router")
+    page = callback(client, authorize(client, client_id))
+    assert "name='shared_profiles'" in page.text
+    approved = approve(client, page, actor="game-arena-local-router", shared=True)
+    tokens = exchange(client, client_id, query(approved.headers["location"])["code"]).json()
+    token = tokens["access_token"]
+    checks = dict(repo_access=True, workspace_write=True, docker_access=True)
+    for actor in ("ryan", "sam"):
+        denied = call(client, token, "create_feedback", message="Unregistered", reporter_actor=actor)
+        assert denied["isError"] and "confirmed actor" in denied["content"][0]["text"]
+        registered = call(client, token, "register_agent", actor=actor, environment="local", **checks)
+        assert not registered["isError"], registered
+
+    renewed = refresh(client, client_id, tokens["refresh_token"]).json()["access_token"]
+    for actor in ("sam", "ryan"):
+        result = call(client, renewed, "agent_heartbeat", actor=actor, environment="local")
+        assert not result["isError"], result
+        report = call(client, renewed, "create_feedback", message="Shared gateway", reporter_actor=actor)
+        assert report["structuredContent"]["reporter_actor"] == actor
+    assert call(client, renewed, "register_agent", actor="human", environment="local", **checks)["isError"]
+    assert call(client, renewed, "register_agent", actor="sam", environment="cloud", **checks)["isError"]
+
+    # Reconnecting without sharing must not inherit another grant's opt-in.
+    page = callback(client, authorize(client, client_id))
+    approved = approve(client, page, actor=None)
+    single = exchange(client, client_id, query(approved.headers["location"])["code"]).json()["access_token"]
+    assert call(client, single, "agent_heartbeat", actor="sam", environment="local")["isError"]
+    github.update(id=202, login="second-writer")
+    page = callback(client, authorize(client, client_id))
+    approved = approve(client, page, actor="game-arena-local-router", shared=True)
+    other = exchange(client, client_id, query(approved.headers["location"])["code"]).json()["access_token"]
+    denied = call(client, other, "create_feedback", message="Wrong account", reporter_actor="sam")
+    assert denied["isError"] and "confirmed actor" in denied["content"][0]["text"]
+
+
 def test_oauth_consent_offers_existing_registered_actor(client, github, agent_work_mcp_db):
     _, first = sign_in(client, github, actor="chatgpt")
     token = first["access_token"]
@@ -1100,3 +1190,37 @@ def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(
             assert result["structuredContent"]["mode"] == "shadow_only"
         if not writer_access:
             assert call(client, token, "get_agent_management_policy", actor="chatgpt", environment="local")["isError"] is True
+
+
+def test_maintainer_settings_do_not_grant_secret_access(client, github, monkeypatch):
+    from app import runtime_config
+    monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", base64.b64encode(b"x" * 32).decode())
+    _, tokens = sign_in(client, github, actor="chatgpt")
+    token = tokens["access_token"]
+    actor = "chatgpt"
+    key = "MATCH_LABEL"
+    secret = "NEW_PROVIDER_KEY"
+    with db.get_connection() as conn:
+        conn.execute("TRUNCATE dev_secret_history, dev_secret_values")
+    try:
+        for name, protected in [(key, False), (secret, True)]:
+            result = call(client, token, "register_setting", key=name, actor=actor, is_protected=protected)
+            assert not result["isError"], result
+            assert result["structuredContent"]["is_protected"] is protected
+        assert call(client, token, "register_setting", key="DEV_MODE_EMAILS", actor=actor, is_protected=False)["isError"]
+        for name in [secret, "DEV_MODE_EMAILS"]:
+            denied = call(client, token, "set_unprotected_setting", key=name, actor=actor, version=0, value="never-echo")
+            assert denied["isError"] and "never-echo" not in str(denied)
+        args = dict(key=key, actor=actor, version=0, value="Weekend")
+        assert not call(client, token, "set_unprotected_setting", **args)["isError"]
+        assert runtime_config.getenv(key) == "Weekend"
+        assert call(client, token, "set_unprotected_setting", **args)["isError"]
+        metadata = call(client, token, "get_setting_status", key=key)["structuredContent"]
+        assert metadata == {"name": key, "is_protected": False, "configured": True, "version": 1}
+        github.update(login="second-writer", id=102)
+        _, other = sign_in(client, github, actor="chatgpt")
+        assert call(client, other["access_token"], "set_unprotected_setting", **dict(args, version=1))["isError"]
+        assert call(client, other["access_token"], "get_setting_status", key=key)["isError"]
+    finally:
+        with db.get_connection() as conn:
+            conn.execute("TRUNCATE dev_secret_history, dev_secret_values")

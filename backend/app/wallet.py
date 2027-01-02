@@ -177,7 +177,17 @@ class ChallengeOut(BaseModel):
     resets_at: str
 
 
-class ShotReport(BaseModel):
+class QueuedReport(BaseModel):
+    # Optional during rollout for clients that predate offline delivery.
+    expected_scope: str | None = Field(default=None, max_length=80)
+
+    def check_scope(self, user_id: int | None, guest_id: str | None) -> None:
+        actual = progress_scope(user_id) if user_id is not None else f"guest:{guest_id}"
+        if self.expected_scope is not None and self.expected_scope != actual:
+            raise HTTPException(status_code=409, detail="The active wallet has changed.")
+
+
+class ShotReport(QueuedReport):
     event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
     made: bool
     session_finished: bool = False
@@ -964,6 +974,7 @@ def record_challenge_shot(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_shot(user_id, guest_id, payload.event_id, payload.made, payload.session_finished)
 
 # Bullseye has its own daily challenges, tracked separately from Fast Hoops.
@@ -1001,16 +1012,6 @@ BULLSEYE_CHALLENGES: list[dict[str, Any]] = [
         "reward_ac": 15,
     },
 ]
-
-
-class QueuedReport(BaseModel):
-    # Optional during rollout for clients that predate offline delivery.
-    expected_scope: str | None = Field(default=None, max_length=80)
-
-    def check_scope(self, user_id: int | None, guest_id: str | None) -> None:
-        actual = progress_scope(user_id) if user_id is not None else f"guest:{guest_id}"
-        if self.expected_scope is not None and self.expected_scope != actual:
-            raise HTTPException(status_code=409, detail="The active wallet has changed.")
 
 
 class BullseyeDartReport(QueuedReport):

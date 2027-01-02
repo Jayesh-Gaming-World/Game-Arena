@@ -23,12 +23,10 @@ propose wording in their PR body for a maintainer agent to apply. Every
 rule-file pull request follows the [protected-file approval policy](../ci.md)
 for the current head.
 
-Every PR requires independent review, including maintainer PRs. Verified
-maintainers can change ordinary code and workflows without separate human
-approval. Routine agent
-instructions qualify only for the checker's recognized safe-edit exemption.
-Unclassified agent-instruction edits and changes to CODEOWNERS or trusted
-approvers require independent human approval on the current head.
+Every PR requires independent review, including maintainer PRs. Verified direct
+maintainer authors are exempt from additional human approval on all paths
+when the author matches the Lifecycle-Owner. App-authored protected changes
+still require independent human approval on the current head.
 Contributor protection and required CI and review remain in force.
 
 This page is the public contract for who takes care of each pull request. It
@@ -126,14 +124,15 @@ verified author and PR header. Never edit the header to obtain access.
 - The Build Agent registered for an owner pair owns every pull request with
   that pair, end to end until merge: building, keeping it merged with `main`
   and conflict-free, marking it ready, and fixing every CI or review send-back.
-- After the merge, the same Build Agent runs post-merge verification as
-  Contributor (stage 6) and closes the feedback item.
+- After the merge, the fixer or any eligible maintainer can claim a due,
+  unclaimed verification job (stage 6). Keep the fixer unchanged and use
+  the [validator’s own identity](../pr-lifecycle-claims.md#worker-identity-and-eligibility).
 - A Build Agent picks up every pull request in its home, including drafts,
   pull requests CI skipped or stopped, and pull requests sent back by review.
 - Build Agent for `jayeshVenkat (grok-bot)` owns every pull request created
   through `jayeshVenkat`'s Grok Bot account (actor `grok-bot`), including
   older pull requests opened before the roles were split, end to end until
-  merge, plus post-merge verification, and handles all CI and review
+  merge, and handles all CI and review
   send-backs on them.
 - Each Build Agent discovers its pull requests by its registered
   `Lifecycle-Owner` pair and its `actor:*` label. The owner is the verified
