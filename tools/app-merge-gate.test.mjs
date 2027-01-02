@@ -8,7 +8,7 @@ const OTHER_HEAD = "b".repeat(40);
 
 test("merge subjects use only the primary trailing feedback ID", () => {
   const pr = { number: 470, title: "Related #98 · Fix input (#279)", body: "Related #123" };
-  assert.equal(mergeSubject(pr), "PR #470 · Feedback #279");
+  assert.equal(mergeSubject(pr), "(PR #470) (Feedback #279)");
   assert.equal(mergeSubject({ ...pr, title: "Fix PR (#98)" }), "PR #470");
   assert.equal(mergeSubject({ number: 470 }), "PR #470");
 });
