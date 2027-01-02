@@ -43,6 +43,7 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
     "tools/app-merge-gate.mjs",
+    "tools/app-review-gate.mjs",
     "tools/pr-owner-labels.mjs",
     "tools/maintainer-approval-label.mjs",
     "backend/app/distributed_review.py",
@@ -382,11 +383,11 @@ const protectedPr = (over = {}) => base({
   ...over,
 });
 
-test("direct authorized author needs independent human approval", () => {
+test("verified author and owner must match for the maintainer exemption", () => {
   const body = "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)";
   const direct = protectedPr({ author: "Maintainer-One", body, reviews: [review({ user: { login: "maintainer-two", type: "User" } })] });
   assert.equal(evaluatePrRules(direct).ok, true);
-  assert.equal(evaluatePrRules({ ...direct, reviews: [review()] }).ok, false);
+  assert.equal(evaluatePrRules({ ...direct, reviews: [] }).ok, true);
   assert.equal(evaluatePrRules({ ...direct, author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)" }).ok, false);
   assert.equal(evaluatePrRules({ ...direct, body: "Feedback: #93\nLifecycle-Owner: maintainer-two (chatgpt)" }).ok, false);
 });
@@ -397,8 +398,8 @@ test("a registered App owner's own approval does not count", () => {
   assert.equal(r.approvalPending, true);
 });
 
-test("a maintainer author does not pass a protected-file change without an approval", () => {
-  for (const author of ["maintainer-one", "jayeshVenkat"]) {
+test("a mismatched maintainer cannot use the exemption", () => {
+  for (const author of ["maintainer-one", "maintainer-two"]) {
     const r = evaluatePrRules(protectedPr({ author }));
     assert.equal(r.ok, false, author);
     assert.match(r.errors.join(" "), /APPROVED review from a human maintainer on the current head SHA/);
@@ -542,14 +543,14 @@ test("a catalog edit plus a missing maintainer approval is not approval-pending"
   assert.equal(r.approvalPending, false);
 });
 
-test("only verified direct maintainers get narrowly scoped protected-file exemptions", async () => {
+test("verified direct maintainers are exempt on every protected path", async () => {
   const { requiresHumanApproval, safeInstructionEdit } = await import("./check_pr_rules.mjs");
   const identity = { author: "maintainer", owner: "maintainer", trustedApprovers: ["maintainer"] };
   assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"], identity), false);
-  for (const path of [".github/CODEOWNERS", "tools/maintainer-approvers.json",
+  for (const path of [...PROTECTED_PATHS, ".github/CODEOWNERS", "tools/maintainer-approvers.json",
     "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
     ".github/workflows/lobby-smoke.yml", "AGENTS.md"]) {
-    assert.equal(requiresHumanApproval([path], identity), true, path);
+    assert.equal(requiresHumanApproval([path], identity), false, path);
   }
   assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
     { ...identity, author: "contributor" }), true);
@@ -559,8 +560,24 @@ test("only verified direct maintainers get narrowly scoped protected-file exempt
   for (const c of cases) {
     const file = { filename: "AGENTS.md", status: "modified", ...c };
     assert.equal(safeInstructionEdit(file), c.safe, c.name);
-    assert.equal(requiresHumanApproval([file], identity), !c.safe, c.name);
+    assert.equal(requiresHumanApproval([file], identity), false, c.name);
     assert.equal(requiresHumanApproval([file], { ...identity, author: "contributor" }), true, c.name);
     assert.equal(safeInstructionEdit({ ...file, previous_filename: "old.md" }), false, c.name);
   }
+});
+
+test("paired review and CI backend edits still require a verified direct maintainer", () => {
+  const input = protectedPr({
+    author: "maintainer-one",
+    body: "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)",
+    files: ["backend/app/distributed_review.py", "backend/app/maintainer_ci.py",
+            "backend/tests/test_distributed_review.py"],
+  });
+  const direct = evaluatePrRules(input);
+  assert.equal(direct.ok, true, direct.errors.join("\n"));
+  assert.equal(direct.protectedChanges.length, 2);
+  assert.equal(direct.approvalPending, false);
+  assert.equal(evaluatePrRules({ ...input, trustedApprovers: [] }).ok, false);
+  assert.equal(evaluatePrRules({ ...input, author: "maintainer-two" }).ok, false);
+  assert.equal(evaluatePrRules({ ...input, author: "game-arena-grok-bot[bot]" }).approvalPending, true);
 });

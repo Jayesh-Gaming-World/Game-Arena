@@ -4,7 +4,6 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 from threading import Lock, RLock
@@ -14,6 +13,7 @@ import httpx
 
 from app import db, lesson_failure_log
 from app.pr_lifecycle import REPOSITORY
+from app.runtime_config import getenv
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "docs" / "review-knowledge-areas.json"
 SCOPES = ("all_games", "multiplayer", "arena_shell", "single_game")
@@ -279,7 +279,7 @@ def _normalize(args):
 def _github_files(pr_number):
     """Read changed file names from the fixed upstream repository."""
     failure = "Pass paths with the changed files instead."
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    token = getenv("GITHUB_TOKEN", "").strip()
     # The existing backend reads this fixed public repository without credentials.
     # Use GITHUB_TOKEN when configured, as the test-suite monitor does.
     if not REPOSITORY:
@@ -480,7 +480,7 @@ def _github_feedback_prs(report):
     """Find open pull requests not yet recorded on the feedback item."""
     if not REPOSITORY:
         return []
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    token = getenv("GITHUB_TOKEN", "").strip()
     key = (REPOSITORY, bool(token))
     now = monotonic()
     with _cache_lock:
@@ -895,7 +895,7 @@ def list_lessons(args, identity=None):
     # All approved Feedback MCP readers share list_feedback's visibility. Partition by
     # caller as well so cached private lessons are never shared between accounts.
     caller = None if identity is None else [str(identity.login).lower(), str(identity.user_id)]
-    token_present = bool(os.environ.get("GITHUB_TOKEN", "").strip())
+    token_present = bool(getenv("GITHUB_TOKEN", "").strip())
     key = json.dumps({
         "query": query,
         "caller": caller,

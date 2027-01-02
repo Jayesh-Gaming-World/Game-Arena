@@ -7,11 +7,13 @@ from fastapi.testclient import TestClient
 from app import auth, db, gamer_id
 from app.main import app
 
+pytestmark = pytest.mark.reuse_schema
+
 EMAIL = "real.person@example.com"
 
 
 @pytest.fixture()
-def client(disposable_database, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(disposable_database, api_database, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(
         auth,
         "verify_google",
@@ -22,13 +24,11 @@ def client(disposable_database, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             "email_verified": True,
         },
     )
-    db.init_db()
-    with db.get_connection() as connection:
+    with api_database() as connection:
         connection.execute(
             "TRUNCATE login_limits, scores, score_posts, wallets, wallet_badges, sessions, "
             "user_identities, users RESTART IDENTITY CASCADE"
         )
-        connection.commit()
     with TestClient(app) as test_client:
         yield test_client
 

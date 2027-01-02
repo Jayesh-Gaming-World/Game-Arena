@@ -1,5 +1,13 @@
 name: Lobby startup
-run-name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'GameArena Workflow' || '' }}
+# Only main pushes get a custom title. The merge subject supplies both IDs.
+run-name: >-
+  ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (startsWith(github.event.head_commit.message, '(PR #') &&
+       format('GameArena Workflow {0}', github.event.head_commit.message) ||
+       (startsWith(github.event.head_commit.message, 'PR #') ||
+        contains(github.event.head_commit.message, '(#')) &&
+       format('GameArena Workflow · {0}', github.event.head_commit.message) ||
+       format('GameArena Workflow · Push {0}', github.run_number)) || '' }}
 on:
   push:
     branches: [main, backend-test-isolation]
@@ -307,7 +315,7 @@ jobs:
           if-no-files-found: error
       - run: python3 tools/check_db_guard.py
 
-  # Two file-balanced shards, each with its own PostgreSQL service and xdist workers.
+  # Up to three duration-balanced shards, each with its own PostgreSQL service and xdist workers.
   security-backend:
     name: security-backend (${{ matrix.shard }})
     needs: [security-prepare, plan, game-performance, watchdog]
@@ -321,7 +329,7 @@ jobs:
       needs.security-prepare.outputs.backend_required == 'true'
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix: ${{ fromJSON(needs.security-prepare.outputs.backend_matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20

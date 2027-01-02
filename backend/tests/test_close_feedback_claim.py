@@ -7,6 +7,8 @@ from test_feedback_mcp import (  # noqa: F401
 )
 from test_pr_lifecycle import args, attempt, proof
 
+pytestmark = pytest.mark.reuse_schema
+
 POST = "post_merge_verification"
 
 

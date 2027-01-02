@@ -26,7 +26,8 @@ const fileList = matrix => matrix.include.flatMap(shard => shard.paths.split(' '
 test('full pytest plan includes every default backend test file exactly once and is deterministic', () => {
   const a = plan('all');
   assert.equal(a.required, 'true');
-  assert.equal(a.matrix.include.length, 2);
+  assert.deepEqual(a.matrix.include.map(job => job.shard), [1, 2, 3]);
+  for (const job of a.matrix.include) assert.ok(job.paths.trim());
   const files = fileList(a.matrix);
   assert.equal(new Set(files).size, files.length);
   const find = python(['-c', 'from pathlib import Path; print("\\n".join(sorted(p.as_posix() for p in Path("backend").rglob("*.py") if p.name.startswith("test_") or p.name.endswith("_test.py"))))']);
@@ -38,33 +39,51 @@ test('full pytest plan includes every default backend test file exactly once and
 test('scoped, empty, and web-required plans preserve selection and cache tests', () => {
   const one = 'backend/tests/test_cache_headers.py';
   const two = 'backend/tests/test_static_assets.py';
-  assert.deepEqual(fileList(plan(`${one} ${two} ${one}`).matrix).sort(), [one, two].sort());
+  const scoped = plan(`${one} ${two} ${one}`).matrix;
+  assert.deepEqual(scoped.include.map(job => job.shard), [1, 2]);
+  assert.deepEqual(fileList(scoped).sort(), [one, two].sort());
   assert.deepEqual(plan('').matrix.include, []);
   assert.equal(plan('').required, 'false');
   assert.deepEqual(fileList(plan('', true).matrix).sort(), [one, two].sort());
-  assert.equal(plan(one).matrix.include.length, 1);
+  assert.deepEqual(plan(one).matrix.include, [{ shard: 1, paths: one }]);
 });
 test('combination requires every expected exact-run report and preserves all test results', () => {
   const dir = mkdtempSync(join(tmpdir(), 'security-results-'));
   try {
-    const matrix = JSON.stringify({include:[{shard:1,paths:'a'},{shard:2,paths:'b'}]});
     const output = join(dir, 'merged.xml');
-    const run = () => python(['tools/ci-security-shards.py', 'combine', matrix, dir, output, '--prefix', 'candidate-']);
+    const run = (...ids) => {
+      const matrix = JSON.stringify({ include: ids.map(shard => ({ shard, paths: `test_${shard}.py` })) });
+      return python(['tools/ci-security-shards.py', 'combine', matrix, dir, output, '--prefix', 'candidate-']);
+    };
     const emit = (id, body) => {
       mkdirSync(join(dir, `candidate-shard-${id}`));
       writeFileSync(join(dir, `candidate-shard-${id}`, 'backend-results.xml'), body);
     };
     emit(1, '<testsuites><testsuite><testcase name="one" time="2"/></testsuite></testsuites>');
-    assert.notEqual(run().status, 0, 'missing shard must fail');
+    assert.equal(run(1).status, 0);
+    assert.notEqual(run().status, 0, 'empty matrix must fail');
+    assert.notEqual(run(1, 1).status, 0, 'duplicate shard must fail');
+    assert.notEqual(run(1, 2).status, 0, 'missing second shard must fail');
     emit(2, '<testsuites><testsuite><testcase name="two"><failure message="bad">bad</failure></testcase></testsuite></testsuites>');
-    assert.equal(run().status, 0);
+    assert.equal(run(1, 2).status, 0);
+    assert.notEqual(run(1, 2, 3).status, 0, 'missing third shard must fail');
+    emit(3, '<testsuite><testcase name="three"/></testsuite>');
+    assert.notEqual(run(1, 2).status, 0, 'unexpected report must fail');
+    rmSync(join(dir, 'candidate-shard-2'), { recursive: true });
+    assert.notEqual(run(1, 3).status, 0, 'a gap must fail even with matching reports');
+    emit(2, '<testsuite><testcase name="two"><failure message="bad">bad</failure></testcase></testsuite>');
+    assert.equal(run(1, 2, 3).status, 0);
     const merged = readFileSync(output, 'utf8');
-    assert.match(merged, /name="one"/); assert.match(merged, /name="two"/); assert.match(merged, /<failure/);
-    emit(3, '<testsuite><testcase name="unexpected"/></testsuite>');
-    assert.notEqual(run().status, 0, 'unexpected report must fail');
+    assert.deepEqual([...merged.matchAll(/<testcase name="([^"]+)"/g)].map(m => m[1]), ['one', 'two', 'three']);
+    assert.match(merged, /<failure/);
+    emit(4, '<testsuite><testcase name="unexpected"/></testsuite>');
+    assert.notEqual(run(1, 2, 3).status, 0, 'unexpected fourth report must fail');
+    assert.notEqual(run(1, 2, 3, 4).status, 0, 'more than three shards must fail');
+    rmSync(join(dir, 'candidate-shard-3'), { recursive: true });
+    assert.notEqual(run(1, 2, 4).status, 0, 'invalid shard identifier must fail even with matching reports');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-test('security aggregate is fail closed and parallel stage respects original runner cap', () => {
+test('security aggregate is fail closed and parallel stage allows three backend jobs', () => {
   assert.deepEqual(jobs.security.needs, ['security-prepare','security-backend','security-node']);
   const gate = jobs.security.steps.find(s => s.name === 'Require all selected security jobs');
   const expression = gate.if.replace(/needs\.([\w-]+)/g, (_, n) => `needs[${JSON.stringify(n)}]`);
@@ -80,7 +99,7 @@ test('security aggregate is fail closed and parallel stage respects original run
   }
   assert.equal(mustFail('success','success','success','false'), true);
   assert.equal(mustFail('success','skipped','success',''), true);
-  assert.equal(jobs['security-backend'].strategy['max-parallel'], 2);
+  assert.equal(jobs['security-backend'].strategy['max-parallel'], 3);
   assert.equal(jobs['security-backend'].strategy['fail-fast'], false);
   assert.ok(jobs['security-backend'].services.postgres);
   for (const name of ['security-node','security-backend']) {
