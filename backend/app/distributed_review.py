@@ -54,7 +54,7 @@ MAX_LOOKUPS_PER_ACCOUNT_HOUR = 8
 FINDINGS_MAX = 8000
 VERDICTS = ("approved", "changes_requested")
 MANDATORY = frozenset(("enforce-rules", "security", "game-performance", "watchdog"))
-REQUIRED = MANDATORY | {"plan", "ci-admission"}
+REQUIRED = MANDATORY | {"plan"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.
@@ -637,7 +637,7 @@ def _verified_ci(binding):
                 raise DistributedReviewError("CI jobs are ambiguous, incomplete or bound to another head.")
             by_name[job["name"]] = job.get("conclusion")
         if any(name not in by_name for name in REQUIRED):
-            raise DistributedReviewError("A mandatory or admission check is missing.")
+            raise DistributedReviewError("A mandatory check or the plan job is missing.")
         if any(by_name[name] != "skipped" for name in POST_MERGE_JOBS & by_name.keys()):
             raise DistributedReviewError("Post-merge jobs must never run on pull requests.")
         # An unnumbered backend job only marks an empty scope: it stands alone

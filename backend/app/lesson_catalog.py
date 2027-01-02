@@ -603,7 +603,6 @@ _CI_SIGNALS = {
     "multiplayer-suites": ("multiplayer", "netcode"),
     "two-players": ("multiplayer", "netcode"),
     "multiplayer-browser.yml": ("multiplayer", "netcode"),
-    "ci-admission": ("ci-queue",),
     "isolated game arena preview": ("delivery",),
     "isolated-preview.yml": ("delivery",),
 }

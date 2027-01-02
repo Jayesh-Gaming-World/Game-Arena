@@ -115,7 +115,7 @@ Build role is public.
    (`.github/workflows/test-catalog-post-merge.yml`), and `enforce-rules`
    fails a pull request that changes it. If the catalog conflicts, take
    `main`'s version (`git checkout origin/main -- backend/app/test_suites_catalog.json`). It keeps the
-   expected workflow count in `tools/ci-admission.test.mjs`
+   expected workflow count in `tools/ci-workflow.test.mjs`
    consistent with the actual workflows.
 
 CI Agent also posts a `ci-conflict` note per head for each conflicting PR, as described in
@@ -1017,10 +1017,8 @@ feedback unclosed until merged `main` is verified. See
 The CI admission label and gate are removed (feedback #402).
 Ready (non-draft) pull requests run CI on open, push and ready-for-review.
 Draft pull requests run no CI; their jobs are skipped until the pull request is
-marked ready. No label event starts, reruns or cancels CI. The `ci-admission`
-job stays as an always-green check so a required check with that name never
-waits on a check that no longer runs; it reads no labels. Review or merge a
-pull request only after a successful Lobby startup run on its current head with
+marked ready. No label event starts, reruns or cancels CI.
+Review or merge a pull request only after a successful Lobby startup run on its current head with
 every selected check passing. See
 [pull request CI without admission](docs/ci.md#pull-request-ci-without-admission).
 

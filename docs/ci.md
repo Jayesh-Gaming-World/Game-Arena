@@ -90,7 +90,7 @@ Feedback #371: browser tests took about 35 minutes, so they no longer run in
 pull request or push CI. Every other test still runs there.
 
 - **Pull request and push CI** is `.github/workflows/lobby-smoke.yml` (Lobby
-  startup). It runs `plan`, `ci-admission`, `enforce-rules`, `security`
+  startup). It runs `plan`, `enforce-rules`, `security`
   (backend pytest and `node --test tools/*.test.mjs`), `game-performance`,
   `watchdog` and `notify-green`. It runs no
   browser test suite: the Lobby startup matrix, the `browser` startup
@@ -98,7 +98,7 @@ pull request or push CI. Every other test still runs there.
   `two-players` and the isolated `preview` are not part of it.
 - **Production check on every push to `main`.** Lobby startup runs the
   lightweight `production-alias` job on pushes to `main` only, after `plan`
-  and `ci-admission`, as the previous production check did. It checks out the
+  succeeds. It checks out the
   commit, sets up Node 22 and installs Playwright with Chromium; it builds
   nothing. It waits for the production deployment of that commit and checks the
   production alias with `tools/lobby-smoke.mjs`. After three production
@@ -116,7 +116,7 @@ pull request or push CI. Every other test still runs there.
   concurrency group, `browser-tests`, and never cancels a run.
 - A pull request is reviewed and merged on the checks that run on it: the
   four mandatory checks (`enforce-rules`, `security`, `game-performance` and
-  `watchdog`) and `plan` / `ci-admission`. A missing browser check on a pull
+  `watchdog`) and `plan`. A missing browser check on a pull
   request is expected, not a missing check.
 - The separate Browser tests workflow also repeats the production alias check
   in its `browser` job when the tested revision is `main`. `resolve-ref`
@@ -141,7 +141,7 @@ suites and stops skipped browser checks from using runners.
 
 **Workflows.** `.github/workflows/lobby-smoke.yml` (Lobby startup) is the only
 workflow that runs on `pull_request` events (feedback #305). It runs `plan`,
-`ci-admission`, `enforce-rules`, `security`, `game-performance` and `watchdog`.
+`enforce-rules`, `security`, `game-performance` and `watchdog`.
 Since feedback #371, `.github/workflows/browser-tests.yml` runs the Lobby
 startup browser matrix and the `browser` startup check, and calls
 `multiplayer-browser.yml` and `isolated-preview.yml` as reusable
@@ -236,16 +236,14 @@ Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most three backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 5 |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. After planning, preparation, performance and watchdog finish, up to three backend shards and one Node job run. On `main`, `production-alias` follows `plan`. | 5 | 5 |
 | **Total** | | **5** | **5** |
 
 During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
 `game-performance` and `watchdog` start together. The shard phase waits for
-prepare, `ci-admission`, game-performance and watchdog to finish. Three backend jobs
-and one Node job can then coexist with at most one enforce-rules or production
-alias job. `ci-admission` starts after
-`plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
-`ci-admission` is always green and calls no API. A failure watcher starts only after the job it watches fails.
+`plan`, `security-prepare`, `game-performance` and `watchdog` to finish.
+The four security workers can overlap with `enforce-rules` on a PR or
+`production-alias` on main. The planner remains a required check.
 
 With up to 5 pull request runs going, the planned load is 5 × 5 = 25
 jobs. At most 20 of them run at once on the account, and the remaining jobs wait
@@ -264,7 +262,7 @@ are retained, and `fail-fast: false` still applies.
 To resize this for another plan or project, check the jobs in each workflow,
 count how many can run together, and multiply by the number of pull
 request runs. Set each browser matrix's `max-parallel`, keep the shard count
-unchanged, and update `tools/ci-admission.test.mjs`, which checks both budgets.
+unchanged, and update `tools/ci-workflow.test.mjs`, which checks both budgets.
 
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
@@ -305,10 +303,6 @@ passed on the same head.
   change starts, reruns or cancels CI.
 - `plan` and the four mandatory checks (`enforce-rules`, `security`,
   `game-performance`, `watchdog`) run on every ready pull request.
-- The `ci-admission` job stays as an always-green check, so a required check
-  named `ci-admission` never waits on a check that no longer runs. It reads no
-  labels and calls no API. `security-backend`, `security-node` and
-  `production-alias` still wait for it to succeed.
 - Before merging a pull request, find a successful Lobby startup run on the
   current head and check that every selected check passed.
 - **While `main` is red:** a maintainer pauses normal merges, so all runners go

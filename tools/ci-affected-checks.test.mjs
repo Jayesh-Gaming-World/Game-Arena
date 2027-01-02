@@ -327,7 +327,7 @@ test("docs-only changes run no backend tests and no web build", () => {
 test("workflow-only changes run the CI Node tests, not backend tests", () => {
   const result = gate([".github/workflows/lobby-smoke.yml"]);
   assert.deepEqual(result.backend, []);
-  assert.ok(result.node.includes("tools/ci-admission.test.mjs"));
+  assert.ok(result.node.includes("tools/ci-workflow.test.mjs"));
   assert.ok(result.node.includes("tools/ci-mandatory-first.test.mjs"));
 });
 

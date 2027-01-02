@@ -9,7 +9,7 @@ BINDING = dict(pr_number=456, head_sha="a" * 40, head_ref="fix/414", head_repo_i
 LOBBY = "lobby-smoke"
 LABELS = "pr-owner-labels"
 RULES = "enforce-rules-review"
-FULL = ("plan", "ci-admission", "enforce-rules", "security-prepare", "security-node",
+FULL = ("plan", "enforce-rules", "security-prepare", "security-node",
         "security", "game-performance", "watchdog")
 SHARDS = ("security-backend (1)", "security-backend (2)")
 

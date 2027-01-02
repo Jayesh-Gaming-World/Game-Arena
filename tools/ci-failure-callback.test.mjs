@@ -60,7 +60,7 @@ test("every heavy job ends with a failure-only pull request notification", () =>
 
 test("cheap checks and every other job neither notify nor receive the webhook secret", () => {
   const lobby = workflows["lobby-smoke.yml"];
-  for (const id of ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog"]) {
+  for (const id of ["plan", "enforce-rules", "security", "game-performance", "watchdog"]) {
     assert.ok(lobby.jobs[id], id);
   }
   for (const [file, doc] of Object.entries(workflows)) {
@@ -222,7 +222,7 @@ test("notify-green waits for the PR CI jobs and runs only for ready pull request
   const excluded = new Set(["notify-green", "post-merge-owner-labels", "post-merge-test-catalog"]);
   const others = Object.keys(lobby.jobs).filter((id) => !excluded.has(id));
   assert.deepEqual([...green.needs].sort(), [...others].sort());
-  for (const id of ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog"]) {
+  for (const id of ["plan", "enforce-rules", "security", "game-performance", "watchdog"]) {
     assert.ok(green.needs.includes(id), "needs " + id);
   }
   // Nothing depends on notify-green, so it is always the last job.

@@ -6,6 +6,10 @@ import { MERGE_APP_LOGIN } from "./review_verdict.mjs";
 const HEAD = "a".repeat(40);
 const OTHER_HEAD = "b".repeat(40);
 
+test("App merge requires planning and all four mandatory checks without CI admission", () => {
+  assert.deepEqual(REQUIRED_CHECKS, ["enforce-rules", "security", "game-performance", "watchdog", "plan"]);
+});
+
 test("merge subjects use only the primary trailing feedback ID", () => {
   const pr = { number: 470, title: "Related #98 · Fix input (#279)", body: "Related #123" };
   assert.equal(mergeSubject(pr), "(PR #470) (Feedback #279)");

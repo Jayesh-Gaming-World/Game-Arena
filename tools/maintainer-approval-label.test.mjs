@@ -250,7 +250,7 @@ test("label decisions are idempotent", () => {
 test("main workflow runs contributor approval beside conflict scanning", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   const approval = workflow.split("\n  contributor-approval-label:\n")[1].split("\n  notify-green:\n")[0];
-  assert.match(approval, /needs: \[plan, ci-admission, security, game-performance, watchdog\]/);
+  assert.match(approval, /needs: \[plan, security, game-performance, watchdog\]/);
   assert.match(approval, /github.event_name == 'push'/);
   assert.doesNotMatch(approval, /needs: \[[^\]]*check-pr-conflicts/);
   assert.match(workflow.split("\n  notify-green:\n")[1], /check-pr-conflicts, contributor-approval-label/);

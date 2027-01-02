@@ -13,7 +13,6 @@ on:
   push:
     branches: [main, backend-test-isolation]
   pull_request:
-    # Feedback #402: the CI admission label and gate are removed.
     # Ready (non-draft) pull requests run CI on open, push and ready-for-review;
     # draft pull requests are gated by their draft state. No label event starts CI.
     # edited re-runs enforce-rules when a title or body changes, as before.
@@ -115,28 +114,6 @@ jobs:
             # If even the full matrix cannot be constructed, fail the plan rather
             # than silently scheduling an obsolete subset of the browser checks.
           fi
-
-  # Feedback #402: the CI admission label and gate are removed. The
-  # ci-admission job stays, always green, so a required check named
-  # ci-admission never waits on a check that no longer runs. Draft pull
-  # requests skip CI; ready pull requests run it.
-  ci-admission:
-    name: ci-admission
-    # Feedback #312: run after the short plan job so the initial phase uses at
-    # most 5 jobs. It still reports when plan fails.
-    needs: plan
-    if: >-
-      !cancelled() &&
-      (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: CI admission is removed; ready pull requests run CI
-        run: 'echo "The CI admission label and gate are removed (feedback #402)."'
 
   enforce-rules:
     # Only pull requests have rules to enforce; pushes to main skip this job.
@@ -342,11 +319,10 @@ jobs:
   # Up to three duration-balanced shards, each with its own PostgreSQL service and xdist workers.
   security-backend:
     name: security-backend (${{ matrix.shard }})
-    needs: [security-prepare, ci-admission, game-performance, watchdog]
+    needs: [security-prepare, plan, game-performance, watchdog]
     if: >-
       !cancelled() &&
       needs.security-prepare.result == 'success' &&
-      needs.ci-admission.result == 'success' &&
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success' &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
@@ -411,11 +387,10 @@ jobs:
 
   # Runs concurrently with the backend shards once the short initial gates finish.
   security-node:
-    needs: [security-prepare, ci-admission, game-performance, watchdog]
+    needs: [security-prepare, plan, game-performance, watchdog]
     if: >-
       !cancelled() &&
       needs.security-prepare.result == 'success' &&
-      needs.ci-admission.result == 'success' &&
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success' &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
@@ -586,13 +561,12 @@ jobs:
 
   production-alias:
     name: production-alias
-    needs: [plan, ci-admission]
+    needs: [plan]
     if: >-
       !cancelled() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena') &&
-      needs.ci-admission.result == 'success' &&
       needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 26
@@ -647,14 +621,13 @@ jobs:
     name: check-pr-conflicts
     # Run only after the main CI checks pass. enforce-rules is PR-only.
     # The script also checks the live main SHA before changing labels.
-    needs: [plan, ci-admission, security, game-performance, watchdog]
+    needs: [plan, security, game-performance, watchdog]
     if: >-
       !cancelled() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
       needs.plan.result == 'success' &&
-      needs.ci-admission.result == 'success' &&
       needs.security.result == 'success' &&
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success'
@@ -679,14 +652,13 @@ jobs:
 
   contributor-approval-label:
     name: contributor-approval-label
-    needs: [plan, ci-admission, security, game-performance, watchdog]
+    needs: [plan, security, game-performance, watchdog]
     if: >-
       !cancelled() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
       needs.plan.result == 'success' &&
-      needs.ci-admission.result == 'success' &&
       needs.security.result == 'success' &&
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success'
@@ -741,12 +713,12 @@ jobs:
 
   post-merge-test-catalog:
     name: post-merge-test-catalog
-    needs: [plan, ci-admission, security, game-performance, watchdog, production-alias]
+    needs: [plan, security, game-performance, watchdog, production-alias]
     if: >-
       !cancelled() &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
-      needs.plan.result == 'success' && needs.ci-admission.result == 'success' &&
+      needs.plan.result == 'success' &&
       needs.security.result == 'success' && needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success' && needs.production-alias.result == 'success'
     permissions:
@@ -758,7 +730,7 @@ jobs:
 
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, check-pr-conflicts, contributor-approval-label]
+    needs: [plan, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, check-pr-conflicts, contributor-approval-label]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&

@@ -7,7 +7,7 @@
 //   1. PR is open, ready (not draft), mergeable, and not held by label.
 //   2. Live PR head SHA equals the requested exact head_sha.
 //   3. Exact-head CI is green: all four mandatory checks (enforce-rules,
-//      security, game-performance, watchdog) plus plan and ci-admission passed,
+//      security, game-performance, watchdog) plus plan passed,
 //      and no selected check failed or is pending.
 //   4. Independent code review approved on exact head_sha (via shadowReviewVerdict,
 //      recognizing game-arena-vs-merge-bot[bot] as a separate principal when the
@@ -41,7 +41,7 @@ export function mergeSubject(pr) {
 }
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];
-export const REQUIRED_CHECKS = [...MANDATORY_CHECKS, "plan", "ci-admission"];
+export const REQUIRED_CHECKS = [...MANDATORY_CHECKS, "plan"];
 export const OPTIONAL_SKIPPED = new Set([
   "production-alias",
   "notify-green",

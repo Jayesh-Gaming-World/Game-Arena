@@ -169,7 +169,7 @@ proof on every action.
   file, and `enforce-rules` fails a pull request that changes it. If the
   catalog conflicts, take `main`'s version
   (`git checkout origin/main -- backend/app/test_suites_catalog.json`). Keep the expected workflow count in
-  `tools/ci-admission.test.mjs` consistent with the actual workflows.
+  `tools/ci-workflow.test.mjs` consistent with the actual workflows.
 - Before pushing a merge of `main`, run at least the tests affected by the
   pull request and `node tools/check_pr_rules.mjs`. Before handing the pull
   request to CI, run the full local suites described above.
