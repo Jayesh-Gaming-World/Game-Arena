@@ -86,6 +86,21 @@ def rejected(client, token, name, **arguments):
     return result
 
 
+def assert_review_not_independent(client, token, **arguments):
+    result = call(client, token, "claim_pr_job", **arguments)
+    assert result["isError"] is True, result
+    assert result["structuredContent"] == {
+        "error_code": "REVIEW_NOT_INDEPENDENT",
+        "message": "An independent maintainer is required.",
+        "next_action": "Ask an independent maintainer to review this head.",
+    }
+    assert result["content"] == [{
+        "type": "text",
+        "text": "REVIEW_NOT_INDEPENDENT: An independent maintainer is required. "
+                "Ask an independent maintainer to review this head.",
+    }]
+
+
 def ask_arguments(**overrides):
     return {
         "pr_number": PR, "actor": "chatgpt", "topic": "pr_status",
@@ -709,8 +724,8 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
                   invocation_id="shared-review-proof",
                   eligible_at=(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat())
     # Neither the report fixer nor an ordinary contributor can review.
-    rejected(client, contributor, "claim_pr_job", **review)
-    rejected(client, candidate, "claim_pr_job", **review)
+    assert_review_not_independent(client, contributor, **review)
+    assert_review_not_independent(client, candidate, **review)
     rejected(client, candidate, "ci_queue_heartbeat", bot_slug="queue-b",
              accepting_tasks=True, is_queue_owner=True)
     rejected(client, candidate, "list_maintainer_inbox", owner_login=MAINTAINER)
@@ -737,7 +752,7 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
         impostor = mailbox["token"](OTHER, 999)
         assert ok(client, impostor, "who_am_i")["maintainer_authorized"] is False
         assert not privileged & list_names(client, impostor)
-        rejected(client, impostor, "claim_pr_job", **review)
+        assert_review_not_independent(client, impostor, **review)
 
         # Different Owners cannot share or take over an active review proof.
         claim_result = ok(client, candidate, "claim_pr_job", **review)
@@ -795,7 +810,7 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
         assert not privileged & list_names(client, candidate)
         rejected(client, candidate, "list_maintainer_inbox")
         rejected(client, candidate, "publish_ci_queue_observation", bot_slug="queue-b", entries=[])
-        rejected(client, candidate, "claim_pr_job", **{**review, "pr_number":8892})
+        assert_review_not_independent(client, candidate, **{**review, "pr_number":8892})
         rejected(client, candidate, "renew_pr_claim", **pending_proof)
         rejected(client, candidate, "complete_pr_job", **pending_proof, outcome="changes_requested")
         with db.get_connection() as connection:
