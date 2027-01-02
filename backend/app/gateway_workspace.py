@@ -122,7 +122,7 @@ class Workspace:
         return [
             d("files", False, "files_list", "List source paths under a relative directory.", path=None),
             d("files", False, "files_read", "Read a text file from character offset (start at 0).", path=str, offset=int),
-            d("files", False, "files_search", "Find literal text across source files.", query=str),
+            d("files", False, "files_search", "Find one literal string of 1–256 characters in local source. No regex.", query=str),
             d("files", True, "files_write", "Create or replace UTF-8 source on the selected branch.", path=str, content=str),
             d("github", False, "git_status", "Show the local branch and changed paths."),
             d("github", False, "git_diff", "Show local changes to tracked source."),
@@ -132,6 +132,18 @@ class Workspace:
               number=int, head_sha=str),
             d("github", False, "github_list_prs", "List open Game Arena PRs."),
             d("github", False, "github_get_pr", "Get live PR identity and head.", number=int),
+            d("github", False, "github_pr_diff", "Read remote changed files and patches. Use github_get_pr head_sha. Follow next_offset.",
+              number=int, head_sha=str, offset=int),
+            d("github", False, "github_pr_reviews", "Read prior GitHub verdicts and review bodies with their commit IDs. Follow next_offset.",
+              number=int, head_sha=str, offset=int),
+            d("github", False, "github_pr_comments", "Read inline review comments, reply IDs and original commits. Follow next_offset.",
+              number=int, head_sha=str, offset=int),
+            d("github", False, "github_pr_file", "Read source at the exact PR head without checkout. Follow next_offset.",
+              number=int, head_sha=str, path=str, offset=int),
+            d("github", True, "github_claim_review", "Claim formal independent App review before reviewing a ready head.",
+              number=int, head_sha=str),
+            d("github", True, "github_submit_review", "Submit approved or changes_requested with findings for your claimed head.",
+              number=int, head_sha=str, verdict=str, body=str),
             d("github", False, "github_checks", "List CI check statuses.", number=int),
             d("github", True, "git_branch", "Start a dedicated branch from fresh main.", feedback_id=int, title=str),
             d("github", True, "git_checkout_pr", "Check out your claimed fork draft.", number=int),
@@ -200,6 +212,85 @@ class Workspace:
                     branch=head["ref"], repository=head["repo"]["full_name"], draft=data["draft"],
                     state=data["state"], base=data["base"]["ref"], mergeable=data["mergeable"],
                     title=data["title"])
+
+    async def _review_read(self, name, args):
+        number, sha, offset = _number(args["number"]), args["head_sha"], args.get("offset", 0)
+        require(SHA.fullmatch(sha) and 0 <= offset <= 1_000_000,
+                "Use a full github_get_pr head_sha and a nonnegative offset.")
+        stale = "PR head changed. Refresh github_get_pr and restart the review."
+        require(await self.head(number) == sha, stale)
+        result = dict(number=number, head_sha=sha, next_offset=None)
+        gh = ("gh", "api", "--hostname", "github.com")
+        try:
+            if name == "github_pr_file":
+                path = args["path"]
+                _safe_path(path)
+                # Read a Git object, never follow a symlink or a fork-supplied URL.
+                query = ('query($expr:String!){repository(owner:"Jayesh-Gaming-World",name:"Game-Arena")'
+                         '{object(expression:$expr){... on Blob {text isTruncated}}}}')
+                data = json.loads(await _run(*gh, "graphql", "-f", "query=" + query, "-f", f"expr={sha}:{path}"))
+                blob = data["data"]["repository"]["object"]
+                require(blob and blob.get("text") is not None and blob.get("isTruncated") is False,
+                        "File missing, binary or too large at this PR head.")
+                source = blob["text"]
+                require(offset <= len(source), "Offset exceeds file length.")
+                result.update(path=path, text=source[offset:offset+8000])
+                if offset + 8000 < len(source):
+                    result["next_offset"] = offset + 8000
+            else:
+                diff = name == "github_pr_diff"
+                resource = {"github_pr_diff": "files", "github_pr_comments": "comments",
+                            "github_pr_reviews": "reviews"}[name]
+                require(offset % 5 == 0 and offset < (3000 if diff else 10000), "Use a returned next_offset.")
+                url = f"repos/{REPO}/pulls/{number}/{resource}?per_page=5&page={offset // 5 + 1}"
+                rows = json.loads(await _run(*gh, url))
+                result[resource] = entries = []
+                for row in rows:
+                    if diff:
+                        try:
+                            _safe_path(row["filename"])
+                            if "previous_filename" in row:
+                                _safe_path(row["previous_filename"])
+                        except HTTPException:
+                            entries.append({"omitted": "Restricted path"})
+                            continue
+                        item = {k: row[k] for k in ("filename", "previous_filename", "status", "additions",
+                                                   "deletions", "patch") if k in row}
+                        if "patch" not in item:
+                            item["patch_unavailable"] = True
+                    elif resource == "comments":
+                        try:
+                            _safe_path(row["path"])
+                        except HTTPException:
+                            entries.append({"omitted": "Restricted path"})
+                            continue
+                        item = {k: row.get(k) for k in ("id", "in_reply_to_id", "pull_request_review_id", "path",
+                                                       "side", "line", "original_line", "commit_id", "original_commit_id")}
+                        item.update(author=(row.get("user") or {}).get("login"), body=row.get("body") or "")
+                    else:
+                        item = dict(author=(row.get("user") or {}).get("login"), state=row["state"],
+                                    commit_id=row["commit_id"], body=row.get("body") or "")
+                    entries.append(item)
+                if len(rows) == 5:
+                    if offset + 5 < (3000 if diff else 10000):
+                        result["next_offset"] = offset + 5
+                    else:
+                        result["possible_truncation"] = True
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise HTTPException(422, "GitHub review data incomplete or too large. Do not approve incomplete evidence.") from None
+        require(await self.head(number) == sha, stale)
+        # Keep JSON complete even for heavily escaped patches and long review bodies.
+        while len(encoded := json.dumps(result, ensure_ascii=False)) > LIMIT:
+            if name == "github_pr_file":
+                result["text"] = result["text"][:len(result["text"]) // 2]
+                result["next_offset"] = offset + len(result["text"])
+            else:
+                field = "patch" if diff else "body"
+                longest = max(entries, key=lambda entry: len(entry.get(field, "")))
+                require(longest.get(field), "GitHub review page too large.")
+                longest[field] = longest[field][:len(longest[field]) // 2]
+                longest["truncated"] = True
+        return encoded
 
     async def head(self, number):
         return (await self.live_pr(number))["head_sha"]
@@ -370,9 +461,11 @@ class Workspace:
         if name == "files_read":
             file = self._path(args["path"])
             visible = await self._git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", args["path"])
-            require(args["path"] in visible.split("\0"))
+            require(args["path"] in visible.split("\0"),
+                    "File unavailable. Check files_list or use github_pr_file for PR source.")
             offset = args.get("offset", 0)
-            require(file.is_file() and file.stat().st_size <= 2_000_000 and offset >= 0)
+            require(file.is_file() and file.stat().st_size <= 2_000_000 and offset >= 0,
+                    "Use a source file up to 2 MB and a nonnegative offset.")
             return file.read_text(encoding="utf8", errors="replace")[offset:offset+LIMIT]
         if name == "files_list":
             prefix = args.get("path", "").rstrip("/")
@@ -382,7 +475,8 @@ class Workspace:
                 prefix = ""
             return "\n".join([n async for n, _ in self._sources() if not prefix or n.startswith(prefix + "/")])[:LIMIT]
         found = []
-        require(0 < len(args["query"]) <= 256)
+        require(0 < len(args["query"]) <= 256,
+                    "Use one literal search string of 1–256 characters.")
         async for path, file in self._sources():
             if file.stat().st_size > 2_000_000:
                 continue
@@ -461,10 +555,14 @@ class Workspace:
         specs = {tool.function.name: tool.function.parameters for _, _, tool in self.definitions()}
         require(name in specs and isinstance(args, dict))
         props = specs[name]["properties"]
-        require(set(args) <= set(props) and set(specs[name]["required"]) <= set(args))
+        require(set(args) <= set(props) and set(specs[name]["required"]) <= set(args),
+                    "Check required and allowed argument names.")
         for k, value in args.items():
             expected = {"integer": int, "string": str, "array": list}[props[k]["type"]]
-            require(type(value) is expected and (expected != str or "\0" not in value))
+            require(type(value) is expected and (expected != str or "\0" not in value),
+                    "Check argument types and remove null characters.")
+        if name in {"github_pr_diff", "github_pr_file", "github_pr_reviews", "github_pr_comments"}:
+            return await self._review_read(name, args)
         if name == "github_get_pr":
             return json.dumps(await self.live_pr(args["number"]))
         if name == "github_list_prs":
