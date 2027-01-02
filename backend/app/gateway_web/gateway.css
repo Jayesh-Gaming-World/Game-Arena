@@ -109,9 +109,12 @@ details[open] > summary:after { transform: rotate(90deg); }
 #prompt:focus { outline: none; }
 #schedule-hint { display: block; margin-top: .5rem; }
 #stop:not([hidden]) + #send { display: none; }
+.usage > .row { flex-wrap: wrap; }
+#transcript.tracking-off .run-tokens { display: none; }
+.run-progress .run-breakdown { display: block; font-size: .78rem; margin: .25rem 0; }
 .usage-row {
   display: grid;
-  grid-template-columns: minmax(6rem,1.1fr) repeat(4,minmax(0,1fr));
+  grid-template-columns: minmax(6rem,1.1fr) repeat(5,minmax(0,1fr));
   overflow-wrap: anywhere;
   gap: .7rem;
   font-variant-numeric: tabular-nums;
