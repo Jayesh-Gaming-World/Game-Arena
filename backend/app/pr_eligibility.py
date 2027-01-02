@@ -117,7 +117,7 @@ def _verify(row, stage, performer):
         if not current or any(current[k] != row[k] for k in current):
             return "Workflow changed"
         if stage in ("review", "merge"):
-            flow._independent(conn, live, performer)
+            flow._check_performer(conn, live, performer, stage)
         found = conn.execute("""
             SELECT status, fixer, fixer_actor FROM private_feedback WHERE id=%s
             UNION ALL SELECT status, fixer, fixer_actor FROM feedback WHERE id=%s LIMIT 1

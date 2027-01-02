@@ -12,6 +12,7 @@ _APPROVERS = Path(__file__).resolve().parents[2] / "tools" / "maintainer-approve
 _LOGIN = re.compile(r"[a-z0-9][a-z0-9-]{0,38}")
 _APP = "game-arena-grok-bot[bot]"
 _MERGE_APP = "game-arena-vs-merge-bot[bot]"
+_DRIVER = re.compile(r"\bdriven by ([\w-]+)\(([\w-]+)\)", re.ASCII | re.IGNORECASE)
 
 
 def _metadata(path):
@@ -77,6 +78,20 @@ def _trusted_human(login, user_id):
     raise LifecycleError("Unsupported approver configuration.")
 
 
+def _independent_driver(conn, binding, entry):
+    """The shared App is independent only when its named driving agent did not own or build this head."""
+    from app.pr_workflow import _get, was_actor_builder
+
+    match = _DRIVER.search(entry.get("body") or "")
+    if not match:
+        return False
+    driver = match[1].casefold(), match[2].casefold()
+    row = _get(conn, binding["pr_number"])
+    return (driver != (binding["owner_login"], binding["owner_actor"])
+            and not (row and driver == (row["fixer_login"], row["fixer_actor"]))
+            and not was_actor_builder(conn, binding["pr_number"], *driver, head_sha=binding["head_sha"]))
+
+
 def _independent_reviews(conn, binding, reviews):
     """Retain each independent principal's latest decisive review on this head."""
     from app.pr_workflow import was_builder
@@ -123,7 +138,9 @@ def _independent_reviews(conn, binding, reviews):
         elif login == _MERGE_APP and user["type"] == "Bot":
             # Dedicated review/merge App (App ID 6481788, installation 199830389):
             # separate principal from vsundramurthy; never satisfies human approval.
-            pass
+            # Maintainers may merge their own PRs, so the review must name who drove it.
+            if entry["state"] == "APPROVED" and not _independent_driver(conn, binding, entry):
+                continue
         elif user["type"] != "User" or not _LOGIN.fullmatch(login):
             continue
         if login in excluded or str(uid) in excluded_ids or was_builder(conn, number, login):
