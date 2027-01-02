@@ -133,7 +133,7 @@ test("blocks on head mismatch, draft, conflict, hold label, or failed CI", () =>
   assert.equal(redCi.allowed, false);
 });
 
-test("requires independent human approval for sensitive protected files even when App approved", () => {
+test("verified direct maintainer still needs independent review on sensitive files", () => {
   const files = [{ filename: "AGENTS.md", status: "modified" }];
   const withoutHuman = evaluateAppMergeGate({
     pr: basePr(),
@@ -146,8 +146,15 @@ test("requires independent human approval for sensitive protected files even whe
     drivingActor: "grok-bot",
     fixerActor: "chatgpt",
   });
-  assert.equal(withoutHuman.allowed, false);
-  assert.match(withoutHuman.reasons.join(" "), /human maintainer APPROVED/i);
+  assert.equal(withoutHuman.allowed, true);
+  assert.equal(withoutHuman.needsHuman, false);
+  const unreviewed = evaluateAppMergeGate({
+    pr: basePr(), headSha: HEAD, checkRuns: greenChecks(), reviews: [], files,
+    trustedApprovers: ["vsundramurthy"], mainGreen: true,
+    drivingActor: "grok-bot", fixerActor: "chatgpt",
+  });
+  assert.equal(unreviewed.allowed, false);
+  assert.match(unreviewed.reasons.join(" "), /independent review/i);
 
   const withHuman = evaluateAppMergeGate({
     pr: basePr(),

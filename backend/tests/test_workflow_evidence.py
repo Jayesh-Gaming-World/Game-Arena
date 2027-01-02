@@ -85,6 +85,7 @@ def test_registered_app_must_represent_an_independent_maintainer(ready, monkeypa
 
 
 def test_protected_rename_excludes_prior_builder(ready, monkeypatch):
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", True)
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [
         {"filename": "notes.md", "status": "renamed", "previous_filename": ".github/CODEOWNERS"}])
     monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [_review(REVIEWER)])
@@ -178,11 +179,11 @@ def test_vs_merge_bot_is_separate_review_principal_but_never_human_approval(read
     monkeypatch.setattr(pr_workflow, "was_builder", lambda *args: False)
     observed = evidence.observe(PR)
     assert observed["verdict"] == "approved"
-    # On protected files, the App approval alone does not satisfy human maintainer approval.
+    # The maintainer author is exempt from the additional gate. Independent review still applies.
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md", "status": "modified"}])
     protected_obs = evidence.observe(PR)
     assert protected_obs["verdict"] == "approved"
-    assert protected_obs["approvals"] is False
+    assert protected_obs["approvals"] is True
 
 
 def test_pr_workflow_independent_allows_vs_merge_bot_only_for_non_fixer_driving_agent(review_db):

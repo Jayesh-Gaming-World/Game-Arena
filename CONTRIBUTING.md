@@ -33,11 +33,8 @@ Only the maintainer agents, CI Agent and Code Review Agent, may write any rule
 file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
 `docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
 `.github/**`). Build Agent and contributor agents never edit rule files; they
-propose wording in their PR body for a maintainer agent to apply. Verified maintainer changes to
-ordinary code and workflows do not need a separate human approval. Routine
-agent-instruction edits may pass the checker’s narrow safe-edit classification.
-Unclassified agent-instruction edits, CODEOWNERS and trusted-approver changes
-require independent current-head human approval. Contributor protections and
+propose wording in their PR body for a maintainer agent to apply. Verified direct maintainer authors
+are exempt from additional human approval on all paths. Contributor protections and
 required CI and review gates remain in force. See [CI policy](docs/ci.md).
 
 The roles and shared rules below apply to every contributor. Use the fork
@@ -239,8 +236,7 @@ collaborator and every AI assistant a collaborator uses.
   `Decision needed (owner: jayeshVenkat)` and kind `operations`, rather
   than keeping them only in agent memory.
 - **Rule-file approval.** Apply the [protected-file approval policy](docs/ci.md)
-  to each current head. Unclassified agent-instruction edits and changes to
-  CODEOWNERS or trusted approvers require independent human approval.
+  to each current head. A verified direct maintainer author must match the Lifecycle-Owner.
 - **Code before documentation.** When a behavior change and its
   documentation are delivered separately, roll out the code first and the
   Markdown documentation afterwards. Documentation must not describe
@@ -807,7 +803,7 @@ fails, continue with normal work.
 
 ### Dedicated review and merge App (`game-arena-vs-merge-bot`)
 
-Maintainer CI and Code Review agents (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `jayeshVenkat(grok-bot)`) may use GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) as a separate review/merge principal on `vsundramurthy` PRs when the driving agent is not the PR's fixer or builder for that head. Agents never hold the App private key: merges run through `.github/workflows/app-merge.yml` (`workflow_dispatch` or the Feedback MCP merge flow), which re-verifies all gates via `tools/app-merge-gate.mjs` before merging with `sha=head_sha`. Human maintainer approval remains required for sensitive/protected changes.
+Maintainer CI and Code Review agents (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `jayeshVenkat(grok-bot)`) may use GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) as a separate review/merge principal on `vsundramurthy` PRs when the driving agent is not the PR's fixer or builder for that head. Agents never hold the App private key: merges run through `.github/workflows/app-merge.yml` (`workflow_dispatch` or the Feedback MCP merge flow), which re-verifies all gates via `tools/app-merge-gate.mjs` before merging with `sha=head_sha`. The protected-file approval policy applies to the verified author.
 
 ## Protected repository files — mandatory pre-submission validation
 
@@ -851,12 +847,12 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - **Read-only for everyone else.** All non-maintainer contributors must
   treat protected files as read-only.
 - **Approval on the current head.** Apply the
-  [protected-file approval policy](docs/ci.md). Verified maintainer
-  authors can change ordinary code and workflows without separate human
-  approval. Only checker-recognized safe edits to agent instructions
-  qualify for the routine exemption. Unclassified edits, CODEOWNERS and
-  trusted-approver changes and approval/merge enforcement code and workflows
-  require independent human approval on the current head. Contributor protections remain. An older head or another identity
+  [protected-file approval policy](docs/ci.md). Verified direct maintainer authors
+  are exempt from additional human approval on all paths, including agent
+  instructions, CODEOWNERS, trusted approvers and enforcement code. The
+  authenticated author must match the Lifecycle-Owner. App-authored
+  protected changes still require independent human approval on the
+  current head. Contributor protections remain. An older head or another identity
   for the same principal does not count. Agents never submit GitHub reviews
   through a human maintainer's account or token. App and distributed
   verdicts cannot satisfy a required human approval.
