@@ -21,7 +21,7 @@ PROTECTED = frozenset("""
 AGENTS.md CLAUDE.md CONTRIBUTING.md CODEOWNERS docs/CODEOWNERS docs/ci.md docs/pr-lifecycle-claims.md
 docs/review-knowledge.md docs/feedback-mcp.md backend/app/test_suites_catalog.json
 tools/check_pr_rules.mjs tools/maintainer_approvers.mjs tools/maintainer-approvers.json
-tools/review_verdict.mjs tools/app-merge-gate.mjs tools/pr-owner-labels.mjs tools/maintainer-approval-label.mjs
+tools/review_verdict.mjs tools/app-merge-gate.mjs tools/app-review-gate.mjs tools/pr-owner-labels.mjs tools/maintainer-approval-label.mjs
 backend/app/distributed_review.py backend/app/maintainer_merge.py backend/app/maintainer_ci.py
 backend/app/pr_lifecycle.py backend/app/pr_workflow.py backend/app/workflow_backfill.py backend/app/workflow_evidence.py
 """.lower().split())

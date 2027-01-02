@@ -576,3 +576,56 @@ def test_first_repair_claim_cannot_take_untracked_fresh_draft(live):
     with pytest.raises(jobs.LifecycleError, match="abandoned work"):
         claim(live, jobs.DRAFT, OWNER, actor="claude")
     assert claim(live, jobs.DRAFT)["generation"] == 1
+
+
+def test_same_account_review_through_the_app_needs_role_and_independence(live, clock, monkeypatch):
+    from app import agent_management
+    account = flow.MERGE_APP_OWNER_LOGIN
+    who = Identity(account, "893", AUTHOR.scopes)
+    with db.get_connection() as conn:
+        conn.execute("UPDATE private_feedback SET fixer=%s WHERE id=%s", (f"{account} (GitHub)", live["feedback_id"]))
+    monkeypatch.setattr(flow, "is_mcp_owner", lambda identity, **kw: identity in (who, OWNER))
+    monkeypatch.setattr(jobs, "is_mcp_owner", flow.is_mcp_owner)
+    live.update(state="ready", owner_login=account, author_login=account)
+    roles = {"claude"}
+    asked = []
+
+    def require_role(conn, identity, actor, environment, role):
+        asked.append((identity, environment, role))
+        if actor not in roles:
+            raise agent_management.AgentManagementError("no role")
+
+    monkeypatch.setattr(agent_management, "require_role", require_role)
+    with pytest.raises(jobs.LifecycleError, match="Review role"):
+        claim(live, jobs.REVIEW, who, actor="gemini")
+    roles.add("chatgpt")
+    with pytest.raises(jobs.LifecycleError, match="own fix"):
+        claim(live, jobs.REVIEW, who, actor="chatgpt")
+
+    current = claim(live, jobs.REVIEW, who, actor="claude")
+    assert set(asked) == {(who, "local", "review")}
+    # The claim alone never approves. GitHub must show the independent verdict.
+    with pytest.raises(jobs.LifecycleError, match="GitHub verdict"):
+        finish(current, who, outcome="approved")
+    # Losing the role while reviewing stops the verdict.
+    live["verdict"] = "approved"
+    roles.remove("claude")
+    with pytest.raises(jobs.LifecycleError, match="Review role"):
+        finish(current, who, outcome="approved")
+    roles.add("claude")
+    finish(current, who, outcome="approved")
+    assert state()["state"] == "merge_requested"
+    # The exception covers review only.
+    with pytest.raises(jobs.LifecycleError, match="independent maintainer"):
+        claim(live, jobs.MERGE, who, actor="claude")
+
+
+def test_same_account_exception_is_limited_to_the_app_owner(live):
+    live["state"] = "ready"
+    performer = (AUTHOR.login, "claude", "maintainer")
+    assert flow._review_app(live, performer, "review") is None
+    account = flow.MERGE_APP_OWNER_LOGIN
+    live.update(owner_login=account, author_login=account)
+    assert flow._review_app(live, (account, "claude", "maintainer"), "review") == flow.MERGE_APP_LOGIN
+    assert flow._review_app(live, (account, "claude", "maintainer"), "merge") is None
+    assert flow._review_app(live, (LOGIN, "grok-bot", "maintainer"), "review") is None

@@ -803,7 +803,7 @@ fails, continue with normal work.
 
 ### Dedicated review and merge App (`game-arena-vs-merge-bot`)
 
-Maintainer CI and Code Review agents (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `jayeshVenkat(grok-bot)`) may use GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) as a separate review/merge principal on `vsundramurthy` PRs when the driving agent is not the PR's fixer or builder for that head. Agents never hold the App private key: merges run through `.github/workflows/app-merge.yml` (`workflow_dispatch` or the Feedback MCP merge flow), which re-verifies all gates via `tools/app-merge-gate.mjs` before merging with `sha=head_sha`. The protected-file approval policy applies to the verified author.
+Maintainer CI and Code Review agents (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `vsundramurthy(claude)`, `jayeshVenkat(grok-bot)`) may use GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) as a separate review/merge principal on `vsundramurthy` PRs when the driving agent is not the PR's fixer or builder for that head. Agents never hold the App private key: reviews are posted through `.github/workflows/app-review.yml`, which checks independence, the exact head and CI first, and merges run through `.github/workflows/app-merge.yml` (`workflow_dispatch` or the Feedback MCP merge flow), which re-verifies all gates via `tools/app-merge-gate.mjs` before merging with `sha=head_sha`. The protected-file approval policy applies to the verified author.
 
 ## Protected repository files — mandatory pre-submission validation
 
@@ -834,7 +834,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `backend/app/workflow_backfill.py`
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
-- `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs`
+- `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs`, `tools/app-review-gate.mjs`
 - `.github/workflows/lobby-smoke.yml`
 - `.github/workflows/enforce-rules-review.yml`
 - `docs/ci.md`
