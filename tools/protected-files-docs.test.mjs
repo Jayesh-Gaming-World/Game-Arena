@@ -34,7 +34,7 @@ const CONTRACT = [
   ["App approvals", /App-authored protected changes still require independent human approval on the current head/],
   ["maintainer exemption", /Verified direct maintainer authors are exempt from additional human approval on all paths/],
   ["matching owner", /authenticated author must match the Lifecycle-Owner/],
-  ["standard merge remains independent", /only CI may merge and it cannot merge its own PR/],
+  ["only maintainers merge", /only maintainers may merge, including their own PR; contributors cannot/],
   ["maintainer PRs require independent review", /Every PR requires independent review, including maintainer PRs/],
   ["enforce-rules retained as secondary enforcement", /existing `enforce-rules` CI check is retained as a secondary enforcement mechanism/],
 ];

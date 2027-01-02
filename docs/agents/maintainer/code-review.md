@@ -62,7 +62,7 @@ and before recording a verdict; do not create another schedule.
 - Finish with `complete_pr_job` and `approved` or `changes_requested`.
   An approval queues `merge_requested` for CI. Send a clear list of
   required fixes with a change request. Release the review claim when idle.
-- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 - Independent MCP shadow reviews may be run as validation without
   replacing, duplicating the active claim of, or delaying the official
   App reviewer. They record evidence only. Neither approval nor changes
@@ -104,7 +104,7 @@ and before recording a verdict; do not create another schedule.
   and reconcile or release the live claim. In `shadow_only`, an MCP
   verdict is evidence only; there is no alternate merge path. The
   policy switch never relaxes human protected-file approvals, branch
-  protection or the no-self-merge requirement.
+  protection or the independent review requirement.
 
 ## Maintainer account actor
 

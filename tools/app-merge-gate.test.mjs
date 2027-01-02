@@ -43,6 +43,7 @@ function appApproval(overrides = {}) {
     commit_id: HEAD,
     submitted_at: "2026-12-31T12:01:00Z",
     user: { login: MERGE_APP_LOGIN, type: "Bot" },
+    body: `Review by ${MERGE_APP_LOGIN}, driven by vsundramurthy(grok-bot).`,
     ...overrides,
   };
 }
@@ -67,39 +68,52 @@ test("allows merge when all gates pass with independent game-arena-vs-merge-bot[
     files: [{ filename: "backend/app/model_gateway.py", status: "modified" }],
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: true,
-    drivingActor: "grok-bot",
     fixerActor: "chatgpt",
   });
   assert.equal(res.allowed, true, res.reasons.join("; "));
   assert.equal(res.verdict, "approved");
 });
 
-test("blocks when driving agent is the PR fixer or owner actor (no self-review through App)", () => {
-  const sameFixer = evaluateAppMergeGate({
-    pr: basePr(),
-    headSha: HEAD,
-    checkRuns: greenChecks(),
-    reviews: [appApproval()],
-    files: [{ filename: "backend/app/model_gateway.py", status: "modified" }],
-    trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
-    mainGreen: true,
-    drivingActor: "chatgpt",
-    fixerActor: "chatgpt",
-  });
-  assert.equal(sameFixer.allowed, false);
-  assert.match(sameFixer.reasons.join(" "), /independent review/i);
+const drivenBy = (actor, overrides = {}) =>
+  appApproval({ body: `Review by ${MERGE_APP_LOGIN}, driven by vsundramurthy(${actor}).`, ...overrides });
 
-  const sameOwnerActor = evaluateAppMergeGate({
-    pr: basePr(),
-    headSha: HEAD,
-    checkRuns: greenChecks(),
-    reviews: [appApproval()],
-    files: [{ filename: "backend/app/model_gateway.py", status: "modified" }],
-    trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
-    mainGreen: true,
-    drivingActor: "chatgpt",
-  });
-  assert.equal(sameOwnerActor.allowed, false);
+const ownMerge = (overrides = {}) => evaluateAppMergeGate({
+  pr: basePr(),
+  headSha: HEAD,
+  checkRuns: greenChecks(),
+  reviews: [drivenBy("grok-bot")],
+  files: [{ filename: "backend/app/model_gateway.py", status: "modified" }],
+  trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
+  mainGreen: true,
+  fixerActor: "chatgpt",
+  ...overrides,
+});
+
+test("a maintainer may merge their own PR after an independent review, only while main is green", () => {
+  assert.equal(ownMerge().allowed, true, ownMerge().reasons.join("; "));
+  const redMain = ownMerge({ mainGreen: false });
+  assert.equal(redMain.allowed, false);
+  assert.match(redMain.reasons.join(" "), /main is not green/);
+  assert.equal(ownMerge({ mainGreen: false, fixesMain: true }).allowed, true);
+  assert.equal(ownMerge({ reviews: [] }).allowed, false);
+});
+
+test("an App review driven by the PR owner, fixer or builder, or naming no driver, never counts", () => {
+  for (const [reviews, context] of [
+    [[drivenBy("chatgpt")], {}],
+    [[drivenBy("claude")], { fixerActor: "claude" }],
+    [[drivenBy("claude")], { builderActors: ["claude"] }],
+    [[appApproval({ body: "Approved." })], {}],
+    [[appApproval({ body: undefined })], {}],
+  ]) {
+    const res = ownMerge({ reviews, ...context });
+    assert.equal(res.allowed, false);
+    assert.match(res.reasons.join(" "), /independent review/i);
+  }
+  const human = ownMerge({ reviews: [drivenBy("chatgpt"), humanApproval()] });
+  assert.equal(human.allowed, true, human.reasons.join("; "));
+  const changes = ownMerge({ reviews: [drivenBy("chatgpt", { state: "CHANGES_REQUESTED" }), humanApproval()] });
+  assert.equal(changes.verdict, "changes");
 });
 
 test("blocks on head mismatch, draft, conflict, hold label, or failed CI", () => {
@@ -150,7 +164,6 @@ test("verified direct maintainer still needs independent review on sensitive fil
     files,
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: true,
-    drivingActor: "grok-bot",
     fixerActor: "chatgpt",
   });
   assert.equal(withoutHuman.allowed, true);
@@ -158,7 +171,7 @@ test("verified direct maintainer still needs independent review on sensitive fil
   const unreviewed = evaluateAppMergeGate({
     pr: basePr(), headSha: HEAD, checkRuns: greenChecks(), reviews: [], files,
     trustedApprovers: ["vsundramurthy"], mainGreen: true,
-    drivingActor: "grok-bot", fixerActor: "chatgpt",
+    fixerActor: "chatgpt",
   });
   assert.equal(unreviewed.allowed, false);
   assert.match(unreviewed.reasons.join(" "), /independent review/i);
@@ -171,7 +184,6 @@ test("verified direct maintainer still needs independent review on sensitive fil
     files,
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: true,
-    drivingActor: "grok-bot",
     fixerActor: "chatgpt",
   });
   assert.equal(withHuman.allowed, true, withHuman.reasons.join("; "));
@@ -187,7 +199,6 @@ test("blocks when main is red unless fixesMain is true", () => {
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: false,
     fixesMain: false,
-    drivingActor: "grok-bot",
     fixerActor: "chatgpt",
   });
   assert.equal(blocked.allowed, false);
@@ -202,7 +213,6 @@ test("blocks when main is red unless fixesMain is true", () => {
     trustedApprovers: ["vsundramurthy", "jayeshvenkat"],
     mainGreen: false,
     fixesMain: true,
-    drivingActor: "grok-bot",
     fixerActor: "chatgpt",
   });
   assert.equal(allowedFix.allowed, true, allowedFix.reasons.join("; "));
