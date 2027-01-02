@@ -943,17 +943,40 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
 
     counts = dict.fromkeys(("open", *(f"{stage}_{suffix}" for stage in STAGES.values()
                                       for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
-    if state is not None and state not in counts:
+    feedback_filters = {"feedback_open": ["open"], "pending": ["in_progress", "fixed"], "feedback_closed": ["closed"]}
+    statuses = feedback_filters.get(state)
+    if state is not None and state not in counts and not statuses:
         raise HTTPException(422, "Unknown workflow state.")
     with get_connection() as connection:
         connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         connection.execute("SET LOCAL TIME ZONE 'UTC'")
         now = connection.execute("SELECT now() AS now").fetchone()["now"]
-        for item in connection.execute(_DASHBOARD_CTE + "SELECT state, count(*) AS n FROM queue GROUP BY state"):
-            counts[item["state"]] = item["n"]
-        rows = connection.execute(_DASHBOARD_CTE + """
+        feedback_counts = dict.fromkeys(("open", "in_progress", "fixed", "closed"), 0)
+        for item in connection.execute(_DASHBOARD_CTE + """
+            SELECT state, NULL AS status, count(*) AS n FROM queue GROUP BY state
+            UNION ALL
+            SELECT NULL, status, count(*) FROM reports GROUP BY status
+        """):
+            if item["state"] is not None:
+                counts[item["state"]] = item["n"]
+            elif item["status"] in feedback_counts:
+                feedback_counts[item["status"]] = item["n"]
+        feedback_counts["pending"] = feedback_counts["in_progress"] + feedback_counts["fixed"]
+        if statuses:
+            # A report can have several PRs. Select its latest row before paginating.
+            selection = """
+                SELECT DISTINCT ON (feedback_id) * FROM queue WHERE feedback_status = ANY(%s::text[])
+                ORDER BY feedback_id, updated_at DESC, pr_number DESC
+            """
+            params = (statuses,)
+            total = sum(feedback_counts[status] for status in statuses)
+        else:
+            selection = "SELECT * FROM queue WHERE %s::text IS NULL OR state = %s"
+            params = (state, state)
+            total = counts[state] if state else sum(counts.values())
+        rows = connection.execute(_DASHBOARD_CTE + ", selected AS (" + selection + """)
             , page AS (
-                SELECT * FROM queue WHERE %s::text IS NULL OR state = %s
+                SELECT * FROM selected
                 ORDER BY updated_at DESC, feedback_id DESC, pr_number DESC LIMIT %s OFFSET %s
             )
             SELECT p.feedback_id, p.message, p.pr_number, p.head_sha, p.feedback_status, p.state, p.github_login, p.actor,
@@ -978,9 +1001,8 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                 ORDER BY id DESC LIMIT 1
             ) history ON TRUE
             ORDER BY p.updated_at DESC, p.feedback_id DESC, p.pr_number DESC
-        """, (state, state, limit, offset, RETRY)).fetchall()
-    return {"server_time": now, "counts": counts, "total": counts[state] if state else sum(counts.values()),
-            "rows": rows}
+        """, (*params, limit, offset, RETRY)).fetchall()
+    return {"server_time": now, "counts": counts, "feedback_counts": feedback_counts, "total": total, "rows": rows}
 
 
 def dashboard_history(pr_number: int, before: int | None) -> dict:
