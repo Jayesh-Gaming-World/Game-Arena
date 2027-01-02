@@ -8,11 +8,11 @@ import pytest
 from app import db, pr_lifecycle as jobs, pr_workflow as flow
 from app.mcp_oauth import Identity, READ, WRITE
 from tools.feedback import FeedbackClose, apply_close
-from test_pr_lifecycle import args, proof, report, clock, claim_db, HEAD, OTHER_HEAD, LOGIN  # noqa: F401
+from test_pr_lifecycle import args, proof, report, clock, claim_db, HEAD, OTHER_HEAD, LOGIN, ACTOR  # noqa: F401
 
 AUTHOR = Identity("builder", "891", frozenset({READ, WRITE}))
 OTHER = Identity("other", "892", AUTHOR.scopes)
-OWNER = Identity(LOGIN, "101", AUTHOR.scopes)
+OWNER = Identity(LOGIN, "101", AUTHOR.scopes, actor=ACTOR)
 PR = 43202
 
 
@@ -686,7 +686,7 @@ def test_review_claim_mcp_reports_presence_and_role_without_leaking_details(live
     from app import agent_management as management, feedback_mcp as mcp
 
     account = flow.MERGE_APP_OWNER_LOGIN
-    who = Identity(account, "893", AUTHOR.scopes)
+    who = Identity(account, "893", AUTHOR.scopes, actor="claude")
     live.update(state="ready", owner_login=account, author_login=account)
     monkeypatch.setattr(flow, "is_mcp_owner", lambda identity, **kw: identity == who)
     params = args(PR, live["feedback_id"], job_type=jobs.REVIEW, actor="claude")
