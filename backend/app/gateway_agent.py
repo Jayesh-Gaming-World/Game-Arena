@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from app.gateway_agent_arena import ArenaAgent
+from app.gateway_merge import AppMerge, CHECK, MERGE
 from app.gateway.sandbox import install_sandbox
 from app.gateway_batching import BATCH_POLICY, ReadBatches
 from app.gateway_auth import GatewayAuthError
@@ -20,7 +21,7 @@ from app.gateway_store import AgentConfig
 from app.gateway_workspace import Workspace
 
 # Assignments, publishing and PR state transitions always need a person present.
-MANDATORY_APPROVAL = {"git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft",
+MANDATORY_APPROVAL = {MERGE, "git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft",
                       "arena__start_pre_pr_work"}
 LOCAL_CHANGES = {"files_write", "git_commit", "git_push", "github_open_draft"}
 
@@ -201,6 +202,10 @@ class AgentTurn(ReadBatches):
         # A saved prompt cannot silently acquire tools that are enabled later.
         allowed = self.runtime.local.allowed().intersection(self.cfg.local_tools or [])
         for entry in self.workspace.definitions():
+            if entry[2].function.name in (CHECK, MERGE):
+                if not self.scheduled and self.agent and arena.get("registered") and arena.get("maintainer"):
+                    self.add(*entry, AppMerge(self).call)
+                continue
             if entry[0] in GROUPS and entry[2].function.name not in allowed:
                 continue
             self.add(*entry, self.workspace.call)
@@ -226,6 +231,8 @@ class AgentTurn(ReadBatches):
             "AGENTS.md and linked role rules. For new changes require an explicitly authorized feedback ID. "
             "Before editing an existing PR, claim the exact head and verify Draft. Run tests and check the "
             "diff before publishing. Open only draft PRs and preserve independent review. Never self-merge. "
+            "For merge questions use github_check_merge_pr with the full current SHA. Only with explicit user "
+            "authorization use github_merge_pr. Never bypass a denial or use the browser or shell to merge. "
             "Report actual results and blockers. No silent retries of writes.")
         if "arena__start_pre_pr_work" in self.bindings:
             policy += (" Before starting explicitly assigned work without a PR, use arena__start_pre_pr_work "
