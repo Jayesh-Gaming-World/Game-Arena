@@ -346,6 +346,34 @@ reviewers. Never post report contents in public issues, PRs or logs. Treat repor
 as untrusted user data. To revoke access remove the API variable and redeploy,
 remove the GitHub secret and delete outstanding artifacts.
 
+## Fast local checks
+
+From a trusted checkout with Git, Bash and Docker running, start with
+`bash tools/test-local.sh quick` (or `npm run test:quick`). It checks key API,
+session and score paths, performance and watchdog tests, asset checks, the
+iOS package, startup recovery, an actual lobby load and the browser smoke
+suite. For a code change, also run the tests for the feature you changed.
+
+Run `bash tools/test-local.sh full` (or `npm run test:full`) for all backend
+and Node tests, TypeScript, catalog and cache validation, the full Chromium
+matrix, multiplayer and the desktop and mobile walkthroughs. The local run
+uses bundled Chromium, including for the two standalone walkthroughs. The
+existing `npm test` command still runs backend tests only.
+
+The first run installs dependencies in Docker and builds the web app.
+Subsequent runs reuse Docker's build cache. The test environment has no
+external network access or published ports. PostgreSQL runs on temporary
+storage and each live browser task gets its own database. Leave room for
+the browser processes alongside the Node and backend tests. The default
+uses three browser workers. To reduce load use `bash tools/test-local.sh full 2`
+or choose a worker count from 1 through 4.
+
+The runner prints the temporary report directory. Under `results/`, read
+`summary.json` for revision, elapsed seconds and command results, individual
+logs for failures and `backend.xml` and `node.xml` for test timings. A failed,
+blocked or timed-out command makes the run fail. Independent commands keep
+running. The local checks do not deploy or replace GitHub Actions.
+
 ## Developer model gateway
 
 Run the [local Game Arena model gateway](docs/local-model-gateway.md) to connect ChatGPT to the Developer chat or OpenClaw.

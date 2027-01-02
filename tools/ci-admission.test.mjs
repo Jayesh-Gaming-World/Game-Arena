@@ -31,7 +31,9 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
   body = body.replaceAll("needs.*.result", "Object.values(needs).map((n) => n.result)");
   body = body.replace(/\bneeds\.([A-Za-z0-9_-]+)/g, (_, name) => "needs[" + JSON.stringify(name) + "]");
   const format = (pattern, ...args) => pattern.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
-  const contains = (values, item) => Array.isArray(values) && values.includes(item);
+  const startsWith = (value, prefix) => String(value ?? "").toLowerCase().startsWith(prefix.toLowerCase());
+  const contains = (values, item) => typeof values === "string"
+    ? values.toLowerCase().includes(item.toLowerCase()) : Array.isArray(values) && values.includes(item);
   const success = { success: true, result: "success", outputs: { has_suites: "true", browser: "true", backend_required: "true" } };
   // Feedback #371: browser jobs moved to browser-tests.yml, and security also
   // runs on manual Lobby startup runs.
@@ -47,7 +49,7 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
       };
     }
   }
-  return new Function("github", "format", "contains", "needs", "cancelled", "failure", "return (" + body + ");")(github, format, contains, needs, () => false, () => false);
+  return new Function("github", "format", "startsWith", "contains", "needs", "cancelled", "failure", "return (" + body + ");")(github, format, startsWith, contains, needs, () => false, () => false);
 }
 
 const prEvent = (number, action, labels = [], draft = false) => ({
@@ -61,7 +63,7 @@ const prEvent = (number, action, labels = [], draft = false) => ({
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  const expectedFiles = ["app-merge.yml", "browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
+  const expectedFiles = ["app-merge.yml", "app-review.yml", "browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
   // The conflict-draft workflow is proposed separately; include it once installed.
   if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
   assert.deepEqual(files, expectedFiles.sort());
@@ -144,7 +146,17 @@ test("main merges display one GameArena Workflow run with independent post-merge
   const labeler = lobby.jobs["post-merge-owner-labels"];
   const catalog = lobby.jobs["post-merge-test-catalog"];
   assert.equal(lobby.name, "Lobby startup");
-  assert.equal(evaluate(lobby["run-name"], main), "GameArena Workflow");
+  const title = (message, overrides = {}) => evaluate(lobby["run-name"], {
+    ...main, run_number: 601, event: { head_commit: { message } }, ...overrides,
+  });
+  assert.equal(title("PR #470 · Feedback #279"), "GameArena Workflow · PR #470 · Feedback #279");
+  assert.equal(title("Fix input (#279) (#470)"), "GameArena Workflow · Fix input (#279) (#470)");
+  assert.equal(title("PR #470"), "GameArena Workflow · PR #470");
+  assert.equal(title("Maintenance"), "GameArena Workflow · Push 601");
+  assert.equal(title("", { event: {} }), "GameArena Workflow · Push 601");
+  assert.equal(title("PR #470", { ref: "refs/heads/backend-test-isolation" }), "");
+  assert.equal(title("PR #470", { event_name: "workflow_dispatch" }), "");
+  assert.equal(evaluate(lobby["run-name"], prEvent(321, "synchronize")), "");
   assert.equal(labeler.needs, undefined);
   assert.deepEqual(catalog.needs, ["plan", "ci-admission", "security", "game-performance", "watchdog", "production-alias"]);
   assert.equal(evaluate(catalog.if, main, [], { result: "failure" }), false);

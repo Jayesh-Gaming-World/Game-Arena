@@ -1,10 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { evaluateAppMergeGate, REQUIRED_CHECKS } from "./app-merge-gate.mjs";
+import { evaluateAppMergeGate, mergeSubject, REQUIRED_CHECKS } from "./app-merge-gate.mjs";
 import { MERGE_APP_LOGIN } from "./review_verdict.mjs";
 
 const HEAD = "a".repeat(40);
 const OTHER_HEAD = "b".repeat(40);
+
+test("merge subjects use only the primary trailing feedback ID", () => {
+  const pr = { number: 470, title: "Related #98 · Fix input (#279)", body: "Related #123" };
+  assert.equal(mergeSubject(pr), "PR #470 · Feedback #279");
+  assert.equal(mergeSubject({ ...pr, title: "Fix PR (#98)" }), "PR #470");
+  assert.equal(mergeSubject({ number: 470 }), "PR #470");
+});
 
 function greenChecks() {
   return REQUIRED_CHECKS.map((name) => ({

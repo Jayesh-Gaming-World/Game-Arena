@@ -426,6 +426,16 @@ def _independent(conn, live, performer, *, via_app=None):
         raise LifecycleError("An independent maintainer is required.")
 
 
+def _review_app(live, performer, stage):
+    """Published rules let another agent on the App owner's account review through the App.
+
+    The verdict itself must still be a GitHub review by an independent principal.
+    """
+    if stage == "review" and performer[0] == live["author_login"] == live["owner_login"] == MERGE_APP_OWNER_LOGIN:
+        return MERGE_APP_LOGIN
+    return None
+
+
 def _check_performer(conn, live, performer, stage):
     """Reviews stay independent. Any maintainer may merge, including their own PR (feedback #485).
 
@@ -433,9 +443,20 @@ def _check_performer(conn, live, performer, stage):
     that _require_live checks.
     """
     if stage == "review":
-        _independent(conn, live, performer)
+        _independent(conn, live, performer, via_app=_review_app(live, performer, stage))
     elif stage == "merge" and performer[2] != "maintainer":
         raise LifecycleError("Only maintainers may merge. Contributors cannot merge their own PRs.")
+
+
+def _check_claimant(conn, live, performer, stage, identity, args):
+    if _review_app(live, performer, stage):
+        from app import agent_management
+        environment = {"local-primary": "local", "cloud-standby": "cloud"}.get(args.get("worker_id"))
+        try:
+            agent_management.require_role(conn, identity, performer[1], environment, "review")
+        except agent_management.AgentManagementError as error:
+            raise LifecycleError("An active maintainer agent with the Review role is required.") from error
+    _check_performer(conn, live, performer, stage)
 
 
 def _require_live(live, stage, name, args, recovering):
@@ -475,7 +496,7 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if args["feedback_id"] != live["feedback_id"]:
         raise LifecycleError("PR feedback mismatch.")
     if stage in ("review", "merge"):
-        _check_performer(conn, live, performer, stage)
+        _check_claimant(conn, live, performer, stage, identity, args)
     elif performer[2] != "maintainer" and (live["owner_login"], live["owner_actor"]) != performer[:2]:
         raise LifecycleError("Contributors may work only on their own PRs.")
     if row and row["state"] in TERMINAL:
@@ -560,7 +581,7 @@ def _mutate(conn, name, row, live, stage, args, identity, performer, now):
     number, kind = row["pr_number"], args["job_type"]
     prior = jobs._get(conn, number, kind)
     if stage in ("review", "merge"):
-        _check_performer(conn, live, performer, stage)
+        _check_claimant(conn, live, performer, stage, identity, args)
     if stage in BUILD and (live["owner_login"], live["owner_actor"]) != performer[:2]:
         if performer[2] != "maintainer" or (live["state"] == "draft" and not live["can_push"]):
             raise LifecycleError("Maintainer branch access required.")
