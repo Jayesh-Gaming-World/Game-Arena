@@ -130,3 +130,23 @@ def test_cancelling_turn_drains_readers_and_skips_later_write(turn):
         assert len(turn.body.messages) == 1
 
     asyncio.run(run())
+
+
+def test_read_failure_preserves_batch_order_and_defers_following_write(turn):
+    from fastapi import HTTPException
+
+    async def invoke(name, args):
+        assert name != "files_write"
+        if name == "files_read":
+            raise HTTPException(404, "Missing file")
+        await asyncio.sleep(0)
+        return name
+
+    names = reads(turn, invoke)
+    turn.bindings["files_write"] = ("files", True, False, invoke)
+    asyncio.run(dispatch(turn, [*names, "files_write"]))
+    replies = turn.body.messages[1:]
+    assert [m.tool_call_id for m in replies] == ["call0", "call1", "call2", "call3"]
+    assert replies[0].content == names[0] and replies[2].content == names[2]
+    assert json.loads(replies[1].content)["recoverable"]
+    assert json.loads(replies[3].content)["code"] == "deferred"
