@@ -25,7 +25,7 @@ const frequency = byId("frequency");
 const at = byId("at");
 const filter = byId("usage-filter");
 let runUsage = {};
-const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", custom: "Custom API" };
+const names = { web: "ChatGPT Web", openai: "ChatGPT API", anthropic: "Anthropic", gemini: "Gemini", grok: "Grok", ollama: "Ollama", custom: "Custom API" };
 let router = {providers: [], apps: [], tools: [], schedules: [], usage: {}};
 let version = 0;
 let online = [];
@@ -34,7 +34,15 @@ const agentMode = byId("agent-mode");
 const actor = byId("actor");
 const unattended = byId("unattended");
 const permissions = new Map();
-const actors = new Map();
+const profilePicker = byId("profile-picker");
+const promptProfile = byId("prompt-profile");
+const profileEditor = byId("profile-editor");
+const profileStatus = byId("profile-status");
+const lastProfileKey = "game-arena.router.agent-profile";
+let profile = null;
+let profileDirty = false;
+let localSelection = new Set();
+let customSelection = new Set();
 
 function element(tag, text, cls) {
   const node = document.createElement(tag);
@@ -50,14 +58,39 @@ function button(text, action, cls = "quiet") {
   return node;
 }
 
-function sidebar(open) {
+// Store only open/closed flags, never form values or credentials.
+const narrow = matchMedia("(max-width: 48rem)");
+const panels = new Map();
+const panelKey = id => "game-arena.router.panel." + id;
+function isOpen(id, fallback) {
+  if (panels.has(id)) return panels.get(id);
+  try {
+    const stored = localStorage.getItem(panelKey(id));
+    if (stored === "1" || stored === "0") return stored === "1";
+  } catch { /* Browser storage may be disabled. */ }
+  return fallback;
+}
+function remember(id, open) {
+  panels.set(id,open);
+  try { localStorage.setItem(panelKey(id), open ? "1" : "0"); }
+  catch { /* In-memory preferences still work for this page. */ }
+}
+function restorePanel(panel, id) {
+  panel.open = isOpen(id,panel.open);
+  panel.addEventListener("toggle", () => {
+    if (panel.isConnected) remember(id,panel.open);
+  });
+}
+for (const panel of document.querySelectorAll("details[id]")) restorePanel(panel,panel.id);
+
+const sidebarId = () => narrow.matches ? "sidebar-mobile" : "sidebar-desktop";
+function sidebar(open = isOpen(sidebarId(),!narrow.matches)) {
   byId("sidebar").hidden = !open;
   byId("sidebar-toggle").setAttribute("aria-expanded", String(open));
+  remember(sidebarId(), open);
 }
-
-const narrow = matchMedia("(max-width: 48rem)");
-sidebar(!narrow.matches);
-narrow.onchange = () => sidebar(!narrow.matches);
+sidebar();
+narrow.onchange = () => sidebar();
 byId("sidebar-toggle").onclick = () => sidebar(byId("sidebar").hidden);
 byId("gateway-address").textContent = "Local gateway · " + location.host;
 byId("setup").onclick = () => {
@@ -84,13 +117,15 @@ function refreshControls() {
   clear.disabled = !emptyChat.hidden || busy;
   byId("sidebar").inert = busy;
   byId("setup").hidden = ready;
-  byId("empty-hint").textContent = ready ? "Send a prompt or schedule a recurring task." : "Connect ChatGPT or configure an API model to start.";
+  byId("empty-hint").textContent = ready ? "Send a prompt or schedule a recurring task." : "Connect ChatGPT, Ollama or an API provider to start.";
   byId("schedule-hint").hidden = !schedule.checked;
   byId("schedule-hint").textContent = "Local time · Runs only while the gateway is running. Saves this prompt and model with " +
     (toolIds(true).length ? "read-only Game Arena tools." : "no tools. Custom tools are excluded.");
   const agent = agentMode.checked;
   agentMode.disabled = byId("configure-agent").disabled = unattended.disabled = busy;
-  byId("configure-agent").hidden = !agent;
+  byId("configure-agent").hidden = promptProfile.hidden = !agent;
+  promptProfile.disabled = busy;
+  byId("configure-agent").textContent = profile ? "Edit profile" : "Create profile";
   byId("sidebar-agent").checked = agent;
   byId("agent-state").textContent = agent ? "On" : "Off";
   byId("agent-model").textContent = model.selectedOptions[0]?.text || "";
@@ -138,17 +173,9 @@ function models() {
   else refreshControls();
 }
 model.onchange = () => {
-  actor.value = actors.get(model.value) || "";
-  actor.placeholder = "e.g. " + (model.value.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,32).replace(/-$/,"") || "arena-agent");
+  queueMicrotask(registerSelected);
+  unattended.checked = false;
   byId("agent-status").textContent = "";
-  for (const {check,mode} of permissions.values()) {
-    check.checked = false;
-    mode.value = "read";
-    delete mode.dataset.explicit;
-    mode.disabled = true;
-  }
-  syncLocalGroups();
-  agentMode.checked = false;
   if (messages.length) clearConversation();
   refreshControls();
 };
@@ -185,7 +212,9 @@ async function loadSession() {
   if (arena?.enabled && arena.authorized) {
     post("/local/tools/refresh", {id:"arena"}).then(readJson).catch(() => {}).finally(poll);
   }
-  if (!model.value) byId("configure-providers").open = byId("chatgpt").open = true;
+  if (!model.value) {
+    for (const id of ["configure-providers","chatgpt"]) byId(id).open = isOpen(id,true);
+  }
 }
 
 function post(path, body, signal) {
@@ -540,7 +569,8 @@ async function save(kind, body) {
   if (kind === "providers") {
     if (model.value.startsWith(body.id + "/")) clearConversation();
     online = online.filter(p => p.id !== body.id);
-    if (!body.delete) settingsError.textContent = "Saved. Online models refresh within one minute.";
+    if (body.id === "ollama") nextProbe = 0;
+    else if (!body.delete) settingsError.textContent = "Saved. Online models refresh within one minute.";
   }
   await loadRouter();
   if (kind === "tools" && body.enabled) {
@@ -563,11 +593,12 @@ function remove(kind, item, label = "Remove") {
   }, "mini");
 }
 
-function box(name, status) {
+function box(id, name, status) {
   const panel = element("details");
   const title = element("summary", name);
   if (status) title.append(element("small", status, "active"));
   panel.append(title);
+  restorePanel(panel,id);
   return panel;
 }
 
@@ -583,6 +614,59 @@ function field(form, label, type, value = "") {
   return input;
 }
 
+function ollamaForm(form, profile) {
+  form.parentElement.id = "ollama";
+  const ip = field(form, "IP address", "text", profile?.ip ?? "127.0.0.1");
+  ip.id = "ollama-ip";
+  ip.spellcheck = false;
+  const port = field(form, "Port", "number", profile?.port ?? 11434);
+  Object.assign(port, {id:"ollama-port", min:"1", max:"65535", step:"1"});
+  const endpoint = () => ({ip:ip.value.trim(),port:port.valueAsNumber});
+  const status = element("small");
+  status.setAttribute("role","status");
+  const count = n => n ? n + (n === 1 ? " model" : " models") + " available." : "Connected. Install a model in Ollama first.";
+  const current = online.find(p => p.id === "ollama");
+  if (profile) status.textContent = current ? count(current.models.length) : "No models available. Check the connection.";
+  const probe = async refresh => {
+    ++version;
+    status.className = "";
+    status.textContent = refresh ? "Refreshing models…" : "Testing connection…";
+    try {
+      const result = await readJson(await post("/local/ollama/test",endpoint()));
+      status.textContent = count(result.models.length);
+    } catch (error) {
+      status.className = "error";
+      status.textContent = error.message;
+    }
+    if (refresh) {
+      nextProbe = 0;
+      await probeProviders();
+      models();
+      renderApps();
+    }
+  };
+  const test = button("Test connection", () => {
+    if (form.reportValidity()) runSettings(() => probe(false));
+  });
+  form.append(element("small","No API key required. HTTP is unencrypted. Use a trusted network."), test, status,
+    element("button","Save provider"));
+  if (profile) {
+    const refresh = button("Refresh models", () => runSettings(() => probe(true)));
+    form.append(refresh,remove("providers",profile));
+    form.oninput = () => {
+      refresh.disabled = ip.value.trim() !== profile.ip || port.valueAsNumber !== profile.port;
+      status.textContent = "";
+    };
+  } else form.oninput = () => { status.textContent = ""; };
+  form.onsubmit = event => {
+    event.preventDefault();
+    runSettings(async () => {
+      await save("providers", {id:"ollama",...endpoint()});
+      byId("ollama").open = true;
+    });
+  };
+}
+
 function renderProviders() {
   byId("providers").replaceChildren();
   for (const id of Object.keys(names)) {
@@ -593,9 +677,13 @@ function renderProviders() {
       form.append(element("b", "OpenAI API" + (profile ? " · Saved" : "")));
       byId("openai-api").replaceChildren(form);
     } else {
-      const panel = box(names[id] + (profile ? " · Saved" : ""));
+      const panel = box("provider-" + id,names[id] + (profile ? " · Saved" : ""));
       panel.append(form);
       byId("providers").append(panel);
+    }
+    if (id === "ollama") {
+      ollamaForm(form,profile);
+      continue;
     }
     const base = id === "custom" && field(form, "Base URL", "url", profile?.base_url);
     const upstream = field(form, "Model ID", "text", profile?.model);
@@ -660,21 +748,22 @@ function renderApps() {
   const apps = [...router.apps];
   if (!apps.some(a => a.name.toLowerCase() === "openclaw")) apps.unshift({name:"OpenClaw"});
   byId("apps").replaceChildren(...apps.map(item => {
-    const panel = box(item.name, item.id && "Configured");
+    const panel = box("app-" + (item.id || "openclaw"),item.name, item.id && "Configured");
     panel.append(appForm(item));
     return panel;
   }));
   byId("app-form").replaceChildren(appForm({}));
-  byId("add-app").open = false;
 }
 
 function toolIds(scheduled) {
+  if (agentMode.checked) return (profile?.tool_ids || []).filter(id => !scheduled || id === "arena");
   return router.tools.filter(t => t.enabled && (t.id === "arena"
-    ? t.authorized && (!agentMode.checked || permissions.get("arena").check.checked)
+    ? t.authorized
     : !scheduled)).map(t => t.id);
 }
 
 function renderTools() {
+  renderProfileTools();
   byId("authorize-agent").hidden = router.tools.some(t => t.id === "arena" && t.write);
   byId("servers").replaceChildren(...router.tools.map(item => {
     const arena = item.id === "arena";
@@ -706,7 +795,7 @@ function renderTools() {
       panel.append(button(item.authorized ? "Reconnect with GitHub" : "Sign in with GitHub", () => connectArena(false)));
     }
     if (!arena || item.authorized) {
-      const info = box("Settings");
+      const info = box("server-" + item.id,"Settings");
       info.append(element("small",item.url),remove("tools",item,arena ? "Disconnect" : "Remove"));
       panel.append(info);
     }
@@ -754,8 +843,15 @@ function renderSchedules() {
     const timing = {minutely:"Every",hourly:"Hourly",daily:"Daily",weekly:"Every " + days[job.weekday]}[job.frequency] + " " + slot(job.frequency,job.at);
     run.append(element("b",timing + (job.enabled ? "" : " · Paused")),
       element("p",job.prompt),element("small",job.model + (job.agent ? " · Agent" : job.tool_ids.includes("arena") ? " · Game Arena" : " · No tools")));
-    if (job.agent) run.append(element("p", job.agent.actor + " · " + job.agent.budget + " tokens · " +
-      (job.agent.unattended_writes ? "Auto changes allowed" : "Read only")));
+    if (job.agent) {
+      const agent = job.agent;
+      const current = router.profiles?.find(p => p.actor === agent.actor);
+      const detail = agent.profile_revision
+        ? current?.revision === agent.profile_revision ? "Saved profile" : "Profile changed · Recreate schedule"
+        : agent.budget + " tokens";
+      run.append(element("p", agent.actor + " · " + detail + " · " +
+        (agent.unattended_writes ? "Auto changes allowed" : "Read only")));
+    }
     if (job.last_run) {
       run.append(element("p","Last run · " + new Date(job.last_run).toLocaleString(),"muted"),
         element("p",job.error || job.result,job.error ? "error" : ""));
@@ -767,6 +863,18 @@ function renderSchedules() {
     return run;
   }));
 }
+
+function expandUsage(open) {
+  byId("usage-toggle").setAttribute("aria-expanded",String(open));
+  byId("usage-table").hidden = byId("breakdown").hidden = filter.hidden = !open;
+  byId("usage-summary").hidden = open;
+}
+expandUsage(isOpen("token-usage",true));
+byId("usage-toggle").onclick = () => {
+  const open = byId("usage-table").hidden;
+  expandUsage(open);
+  remember("token-usage",open);
+};
 
 const tracking = byId("usage-tracking");
 function showTracking(enabled) {
@@ -791,18 +899,24 @@ function showUsage() {
   const accounts = [...new Set([...Object.keys(router.usage), ...Object.keys(runUsage)])]
     .filter(id => !filter.value || id === filter.value)
     .map(id => [id, {...router.usage[id], run: runUsage[id]}]);
-  const periods = {session:"This session",run:"This run",today:"Today",week:"This week",lifetime:"Lifetime"};
+  const sessionTotal = accounts.reduce((total,[,u]) =>
+    total + (u.session?.input_tokens || 0) + (u.session?.output_tokens || 0),0);
+  byId("usage-summary").textContent = (filter.value ? names[filter.value] + " · " : "") +
+    sessionTotal.toLocaleString() + " this session";
   const breakdown = byId("breakdown").getAttribute("aria-expanded") === "true";
   const rows = accounts.map(([id,usage]) => [names[id] || id, [usage]]);
   if (!accounts.length || accounts.length > 1) rows.push([filter.value ? names[filter.value] : "All providers",accounts.map(([,usage]) => usage)]);
   byId("meter").replaceChildren(...rows.map(([provider,records]) => {
-    const row = element("section","","usage-row");
-    row.append(element("strong",provider));
-    for (const [period,label] of Object.entries(periods)) {
+    const row = element("tr");
+    const heading = element("th");
+    heading.scope = "row";
+    heading.append(element("strong",provider));
+    row.append(heading);
+    for (const period of ["session","run","today","week","lifetime"]) {
       const sum = key => records.reduce((n,u) => n + (u[period]?.[key] || 0),0);
       const input = sum("input_tokens"), output = sum("output_tokens");
-      const item = element("div");
-      item.append(element("small",label),element("b",(input + output).toLocaleString()));
+      const item = element("td");
+      item.append(element("b",(input + output).toLocaleString()));
       if (breakdown) item.append(element("span",input.toLocaleString() + " input"),
         element("span",sum("cached_input_tokens").toLocaleString() + " of input cached"),
         element("span",output.toLocaleString() + " output"));
@@ -828,7 +942,11 @@ async function loadRouter() {
   const firstLoad = !router.local_mcp;
   router = next;
   renderLocal();
-  if (firstLoad) syncLocalGroups();
+  if (firstLoad) {
+    let last;
+    try { last = localStorage.getItem(lastProfileKey); } catch { /* No browser storage. */ }
+    selectProfile(last);
+  } else refreshProfiles();
   online = online.filter(p => p.id === "web" || router.providers.some(saved => saved.id === p.id));
   renderActivity();
   models();
@@ -853,6 +971,11 @@ async function poll() {
         models();
         renderApps();
       }
+    }
+    if (JSON.stringify(next.profiles) !== JSON.stringify(router.profiles)) {
+      router.profiles = next.profiles;
+      refreshProfiles();
+      renderSchedules();
     }
     if (JSON.stringify(next.local_mcp) !== JSON.stringify(router.local_mcp)) {
       const before = router.local_mcp;
@@ -920,6 +1043,7 @@ for (const [id,name] of Object.entries(toolGroups)) {
   check.onchange = mode.onchange = () => {
     unattended.checked = false;
     mode.disabled = !check.checked;
+    if (localGroups[id]) renderProfileTools();
     refreshControls();
   };
   permissions.set(id,{check,mode});
@@ -930,18 +1054,20 @@ for (const [id,name] of Object.entries(toolGroups)) {
 
 function configureAgent() {
   sidebar(true);
-  byId("tools").open = byId("agent-settings").open = true;
+  byId("tools").open = byId("agent-settings").open = profileEditor.open = true;
   byId("agent-settings").scrollIntoView({block:"start"});
-  actor.focus();
+  (profile ? profilePicker : actor).focus();
 }
 
 agentMode.onchange = () => {
   refreshControls();
-  if (agentMode.checked) configureAgent();
+  if (agentMode.checked && !profile) configureAgent();
+  registerSelected();
 };
 byId("sidebar-agent").onchange = event => {
   agentMode.checked = event.target.checked;
   refreshControls();
+  registerSelected();
 };
 byId("configure-agent").onclick = configureAgent;
 byId("authorize-agent").onclick = () => connectArena(true);
@@ -951,17 +1077,20 @@ byId("back-to-prompt").onclick = () => {
 };
 actor.oninput = () => {
   unattended.checked = false;
-  actors.set(model.value,actor.value);
   byId("agent-status").textContent = "";
 };
 
-function identity() {
-  if (!model.value) throw new Error("Choose an online model.");
+function profileName() {
   const name = actor.value.trim();
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || name.includes("--") || name.endsWith("-")) {
     throw new Error("Enter an actor starting with a lowercase letter. Use lowercase letters, digits and single hyphens between words.");
   }
-  return {model:model.value,actor:name};
+  return name;
+}
+
+function identity() {
+  if (!model.value) throw new Error("Choose an online model.");
+  return {model:model.value,actor:profileName()};
 }
 
 function selectedPermissions() {
@@ -970,36 +1099,196 @@ function selectedPermissions() {
   return selected;
 }
 
-function agentOptions() {
-  const {actor} = identity();
-  const permissions = selectedPermissions();
-  if (!Object.keys(permissions).length) throw new Error("Choose at least one tool group.");
-  const budget = byId("budget");
-  if (!budget.checkValidity()) throw new Error("Enter a token budget from 1,000 to 1,000,000.");
-  if (permissions.arena && !toolIds(false).includes("arena")) throw new Error("Sign in and enable Game Arena under Tools.");
-  if (permissions.arena && permissions.arena !== "read" && !router.tools.find(t => t.id === "arena")?.write) {
-    throw new Error("Sign in with GitHub for Arena writes or select Read.");
+function refreshProfiles() {
+  const list = router.profiles || [];
+  const stale = profile && !list.some(p => p.actor === profile.actor && p.revision === profile.revision);
+  for (const picker of [profilePicker,promptProfile]) {
+    picker.replaceChildren(...list.map(p => new Option(p.actor,p.actor)),new Option("＋ New profile",""));
+    picker.value = profile?.actor || "";
+  }
+  if (stale) {
+    unattended.checked = false;
+    byId("profile-save").disabled = true;
+    profileStatus.textContent = "Profile changed elsewhere. Reload to review the current settings.";
+  }
+}
+
+function selectProfile(name) {
+  profile = router.profiles?.find(p => p.actor === name) || null;
+  try {
+    if (profile) localStorage.setItem(lastProfileKey, profile.actor);
+    else localStorage.removeItem(lastProfileKey);
+  } catch { /* Selection still works without browser storage. */ }
+  refreshProfiles();
+  profileDirty = false;
+  profileStatus.textContent = "";
+  byId("agent-status").textContent = "";
+  actor.value = profile?.actor || "";
+  actor.readOnly = Boolean(profile);
+  actor.placeholder = "e.g. arena-builder";
+  byId("profile-title").textContent = profile?.actor || "New profile";
+  byId("profile-save").textContent = profile ? "Save changes" : "Save profile";
+  byId("profile-save").disabled = Boolean(profile);
+  byId("profile-delete").hidden = byId("profile-note").hidden = !profile;
+  byId("budget").value = profile?.budget ?? 20000;
+  localSelection = new Set(profile?.local_tools || []);
+  customSelection = new Set(profile?.tool_ids.filter(id => id !== "arena") || []);
+  for (const [id,{check,mode}] of permissions) {
+    check.checked = Boolean(profile?.permissions[id]);
+    mode.disabled = !check.checked;
+    mode.value = profile?.permissions[id] || "read";
+    delete mode.dataset.explicit;
+  }
+  syncLocalGroups();
+  refreshControls();
+}
+
+function changeProfile(event) {
+  const next = event.target.value;
+  if (profileDirty && !confirm("Discard unsaved profile changes?")) {
+    event.target.value = profile?.actor || "";
+    return;
+  }
+  if (messages.length) clearConversation();
+  selectProfile(next);
+  registerSelected();
+  if (!profile || event.target === profilePicker) configureAgent();
+}
+profilePicker.onchange = promptProfile.onchange = changeProfile;
+profileEditor.addEventListener("input", () => {
+  profileDirty = true;
+  byId("profile-save").disabled = false;
+  unattended.checked = false;
+  profileStatus.textContent = "Unsaved changes";
+});
+
+function renderProfileTools() {
+  const panel = byId("profile-tools");
+  panel.replaceChildren();
+  function option(name, label, choices, available) {
+    const row = element("label","","row");
+    const box = element("input");
+    box.type = "checkbox";
+    box.value = name;
+    box.checked = choices.has(name);
+    box.disabled = !available && !box.checked;
+    box.onchange = () => {
+      if (box.checked) choices.add(name);
+      else choices.delete(name);
+      box.disabled = !available;
+    };
+    row.append(box, label + (available ? "" : " · Unavailable"));
+    panel.append(row);
   }
   const local = router.local_mcp;
-  const options = {actor,permissions,budget:budget.valueAsNumber,unattended_writes:schedule.checked && unattended.checked};
-  if (local) {
-    options.local_tools = local.enabled ? local.selected : [];
-    for (const id of Object.keys(localGroups)) {
-      if (permissions[id] && !local.tools.some(t => t.group === id && options.local_tools.includes(t.name))) {
-        throw new Error("Enable localhost/mcp and save a selection for " + localGroups[id] + ".");
-      }
+  for (const tool of local?.tools || []) {
+    if (!permissions.get(tool.group)?.check.checked) continue;
+    const available = local.enabled && local.selected.includes(tool.name);
+    if (available || localSelection.has(tool.name)) option(tool.name, tool.name, localSelection, available);
+  }
+  const custom = new Map(router.tools.filter(t => t.enabled && t.id !== "arena").map(t => [t.id,t.name]));
+  for (const id of new Set([...custom.keys(),...customSelection])) {
+    option(id, custom.get(id) || id, customSelection, custom.has(id));
+  }
+}
+
+function profileData() {
+  const actor = profileName();
+  const selected = selectedPermissions();
+  if (!Object.keys(selected).length) throw new Error("Choose at least one tool group.");
+  const budget = byId("budget");
+  if (!budget.checkValidity()) throw new Error("Enter a token budget from 1,000 to 1,000,000.");
+  const local = router.local_mcp;
+  const tools = (local?.tools || []).filter(t => selected[t.group] && localSelection.has(t.name));
+  for (const id of Object.keys(localGroups)) {
+    if (selected[id] && !tools.some(t => t.group === id)) {
+      throw new Error("Enable localhost/mcp and choose a tool for " + localGroups[id] + ".");
     }
   }
-  return options;
+  const tool_ids = [...customSelection];
+  if (selected.arena) tool_ids.unshift("arena");
+  return {actor,permissions:selected,budget:budget.valueAsNumber,tool_ids,
+    local_tools:tools.map(t => t.name),revision:profile?.revision || 0};
+}
+
+byId("profile-save").onclick = () => runSettings(async () => {
+  try {
+    ++version;
+    const data = profileData();
+    const saved = await readJson(await post("/local/agent/profiles",data));
+    router.profiles = [...(router.profiles || []).filter(p => p.actor !== saved.actor),saved];
+    const identityStatus = byId("agent-status").textContent;
+    selectProfile(saved.actor);
+    byId("agent-status").textContent = identityStatus;
+    profileStatus.textContent = "Profile saved";
+    renderSchedules();
+  } catch (error) {
+    profileStatus.textContent = error.message;
+  }
+});
+byId("profile-delete").onclick = () => runSettings(async () => {
+  if (!profile || !confirm("Delete profile " + profile.actor + "? Its workspace stays on disk. Its scheduled runs will stop.")) return;
+  ++version;
+  await readJson(await post("/local/agent/profiles",{actor:profile.actor,revision:profile.revision,delete:true}));
+  router.profiles = router.profiles.filter(p => p.actor !== profile.actor);
+  selectProfile("");
+  byId("registration").hidden = true;
+  profileStatus.textContent = "Profile deleted";
+  renderSchedules();
+});
+
+function agentOptions() {
+  if (!profile || profileDirty) throw new Error("Save your profile before running it.");
+  if (!router.profiles.some(p => p.actor === profile.actor && p.revision === profile.revision)) {
+    throw new Error("Profile changed elsewhere. Reload and select the latest profile.");
+  }
+  const local = router.local_mcp;
+  if (profile.local_tools.some(id => !local?.enabled || !local.selected.includes(id))) {
+    throw new Error("A selected local tool is unavailable. Check localhost/mcp or edit the profile.");
+  }
+  for (const id of toolIds(schedule.checked)) {
+    const tool = router.tools.find(t => t.id === id);
+    if (!tool?.enabled || (id === "arena" && !tool.authorized)) throw new Error("Enable and connect the selected MCP servers first.");
+    if (id === "arena" && profile.permissions.arena !== "read" && !tool.write) {
+      throw new Error("Sign in with GitHub for Arena writes or select Read.");
+    }
+  }
+  return {actor:profile.actor,profile_revision:profile.revision,unattended_writes:schedule.checked && unattended.checked};
+}
+
+function registerSelected() {
+  const banner = byId("registration");
+  banner.hidden = true;
+  if (!agentMode.checked || !profile || profileDirty || !model.value || pending || settingsBusy) return;
+  if (router.registered_models?.[profile.actor] !== model.value) {
+    if (router.registered_models?.[profile.actor]) {
+      banner.hidden = false;
+      banner.querySelector("small").textContent = "Register this profile for the selected model first.";
+    }
+    return;
+  }
+  checkAgent({register:true,profile_revision:profile.revision});
 }
 
 function checkAgent(options) {
   runSettings(async () => {
     const status = byId("agent-status");
-    status.textContent = "Checking access…";
+    const banner = byId("registration");
+    const label = banner.querySelector("small");
+    const progress = banner.querySelector("progress");
+    const registering = Boolean(options.register);
+    banner.hidden = !registering;
+    progress.hidden = byId("profile-progress").hidden = !registering;
+    status.textContent = registering ? "Registering " + actor.value + "…" : "Checking access…";
+    label.textContent = status.textContent;
     try {
       const info = await readJson(await post("/local/agent/status",{...identity(),...options}));
       const arena = info.arena || {};
+      if (registering) {
+        if (!arena.registered) throw new Error(arena.error || "Registration was not confirmed.");
+        router.registered_models = {...router.registered_models,[info.actor]:info.model};
+        label.textContent = "Registered · " + info.actor + " · " + info.model;
+      }
       status.textContent = [
         "GitHub · " + (info.login || "Offline") + (info.repo_access ? " · Repository access" : ""),
         "Workspace · " + (info.ready ? info.workspace : "Not set up") + (info.workspace_write ? " · Writable" : ""),
@@ -1011,6 +1300,9 @@ function checkAgent(options) {
       ].filter(Boolean).join("\n");
     } catch (error) {
       status.textContent = error.message;
+      if (registering) label.textContent = error.message;
+    } finally {
+      progress.hidden = byId("profile-progress").hidden = true;
     }
   });
 }
@@ -1072,8 +1364,9 @@ const localSaved = byId("local-saved");
 // Choosing tools does not turn agent mode on or opt into unattended execution.
 function syncLocalGroups(changed) {
   const local = router.local_mcp;
-  if (!local) return;
   unattended.checked = false;
+  if (profile || !local) return renderProfileTools();
+  localSelection = new Set(local.enabled ? local.selected : []);
   for (const id of Object.keys(localGroups)) {
     const group = local.tools.filter(t => t.group === id);
     if (changed && local.enabled === changed.enabled &&
@@ -1084,6 +1377,7 @@ function syncLocalGroups(changed) {
     mode.disabled = !check.checked;
     if (!mode.dataset.explicit) mode.value = active.some(t => t.mutating) ? "ask" : "read";
   }
+  renderProfileTools();
 }
 
 function hideLocalKey() {

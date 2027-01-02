@@ -83,6 +83,16 @@ Instances using the same home share settings even if their ports differ.
   Completions base URL over HTTPS or loopback HTTP, for example
   `http://127.0.0.1:11434/v1`. Each API provider has one editable profile.
   API calls can incur separate charges. Switching models clears the chat.
+* **Ollama.** Start Ollama and open **Upstream models → Configure providers →
+  Ollama**. Enter a loopback or private network IP and a port (defaults
+  `127.0.0.1` and `11434`). Use **Test connection** before **Save provider**.
+  The router checks `/v1/models` without sending a prompt or API key. Choose
+  a discovered model in the prompt picker. **Refresh models** reloads the
+  list after installing or removing a model. Compatible models can use
+  selected tools. Usage is grouped under Ollama. On a LAN, HTTP sends
+  prompts and tool results unencrypted. Use a trusted network.
+  The browser remembers expanded panels and sidebar visibility locally.
+  Desktop and narrow screens have separate sidebar preferences.
 * **Downstream apps.** Select OpenClaw or add an app, check its allowed models,
   and create its key. Copy the configuration when shown. Save models keeps
   that key. Rotation or removal revokes it for future requests and socket
@@ -104,10 +114,33 @@ successful discovery. Enter submits and Shift+Enter inserts a newline.
 
 ### Local development agent
 
-Enable **Agent** and choose **Configure**. Verify the GitHub CLI login and
-set up a separate workspace for the actor. Use **Sign in with GitHub for
+Enable **Agent**. Choose a saved profile or **New profile**. The profile
+name is the actor name, such as `ollama-builder`. Use lowercase letters,
+digits and single hyphens, starting with a letter, up to 32 characters.
+Expand the profile under **Development agent** to verify identity, set up
+the actor workspace, select tools, choose permissions and set a per-run
+token budget. Click **Save profile**. The browser remembers the selected
+name across reloads and keeps it when switching models.
+
+Choose **Edit profile** or expand the profile in the sidebar, change the
+selections and click **Save changes**. Saving unchanged settings keeps the
+same revision. To use a different actor, create another profile. Deleting
+a profile leaves the workspace on disk and does not revoke credentials.
+Profiles live in the local router database. They contain no secrets,
+authorization results or unattended consent. Access is checked again at
+execution. Local tool choices must also be enabled under **localhost/mcp**.
+Custom MCP servers are interactive only. Each scheduled job is tied to
+the saved profile revision. Recreate schedules after changing a profile
+to confirm the new permissions and any unattended changes.
+
+Verify the GitHub CLI login and set up a separate workspace for the actor. Use **Sign in with GitHub for
 Arena writes** to request write scope, then verify and register the actor
-for the chosen model. A read-only grant cannot establish maintainer access.
+for the chosen model. After **Register agent** succeeds, enabling Agent with
+the remembered profile or selecting that profile in Agent mode repeats
+registration for its registered model. The progress bar stays visible until
+the gateway confirms registration or shows an error. A different model or
+GitHub account requires manual registration. Deleting the profile clears its
+local registration. A read-only grant cannot establish maintainer access.
 Refresh checks the connection and reloads tools without widening the grant.
 Registration cannot grant roles that the Arena service has not approved.
 

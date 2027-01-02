@@ -17,13 +17,30 @@ from typing import Literal
 from app.gateway_auth import _open_private
 
 
-class AgentConfig(BaseModel):
+class AgentSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actor: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=32)
     permissions: dict[Literal["files", "github", "terminal", "docker", "arena"],
                       Literal["read", "ask", "auto"]] = Field(min_length=1)
     budget: StrictInt = Field(ge=1000, le=1000000)
     local_tools: list[str] | None = Field(default=None, max_length=7)
+
+
+class AgentConfig(AgentSettings):
+    unattended_writes: StrictBool = False
+
+
+class AgentProfile(AgentSettings):
+    # No model, credentials, verification result or scheduled consent.
+    revision: StrictInt = Field(ge=0, le=2**53 - 1)
+    local_tools: list[str] = Field(max_length=7)
+    tool_ids: list[str] = Field(max_length=16)
+
+
+class ProfileRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", max_length=32)
+    profile_revision: StrictInt = Field(gt=0, le=2**53 - 1)
     unattended_writes: StrictBool = False
 
 
@@ -36,7 +53,7 @@ class Schedule(BaseModel):
     weekday: StrictInt | None = Field(default=None, ge=0, le=6)
     at: StrictInt = Field(ge=0, le=59)
     enabled: StrictBool = True
-    agent: AgentConfig | None = None
+    agent: AgentConfig | ProfileRun | None = None
 
 
 def digest(key):
@@ -61,6 +78,8 @@ class RouterStore:
         self.session = defaultdict(Counter)
         with closing(self.connect()) as db:
             db.executescript("""
+              CREATE TABLE IF NOT EXISTS agent_profiles (
+                revision INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT UNIQUE NOT NULL, settings TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS usage_preferences (
                 id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
               CREATE TABLE IF NOT EXISTS registrations (
@@ -115,6 +134,47 @@ class RouterStore:
                     if include:
                         result[provider][period].update(dict(zip(values({}), counts)))
         return result
+
+    def profiles(self):
+        with closing(self.connect()) as db:
+            return [dict(actor=actor, revision=rev, **json.loads(settings))
+                    for actor, rev, settings in db.execute(
+                        "SELECT actor,revision,settings FROM agent_profiles ORDER BY actor")]
+
+    def profile(self, actor, revision):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT settings FROM agent_profiles WHERE actor=? AND revision=?",
+                             (actor, revision)).fetchone()
+        if not row:
+            raise HTTPException(409, "Profile changed or deleted. Reload before running.")
+        return AgentProfile(actor=actor, revision=revision, **json.loads(row[0]))
+
+    def edit_profile(self, actor, revision, profile=None):
+        # A new revision also prevents delete/recreate from reviving old schedules.
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if revision:
+                current = db.execute("SELECT settings FROM agent_profiles WHERE actor=? AND revision=?",
+                                     (actor, revision)).fetchone()
+                if not current:
+                    raise HTTPException(409, "Profile changed or deleted. Reload before saving.")
+                if profile and json.loads(current[0]) == profile.model_dump(exclude={"actor", "revision"}):
+                    return profile.model_dump()
+                db.execute("DELETE FROM agent_profiles WHERE actor=?", (actor,))
+            if profile is None:
+                db.execute("DELETE FROM registrations WHERE actor=?", (actor,))
+                return {"ok": True}
+            try:
+                settings = profile.model_dump_json(exclude={"actor", "revision"})
+                rev = db.execute("INSERT INTO agent_profiles(actor,settings) VALUES(?,?)",
+                                 (actor, settings)).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "Profile already exists. Select it to edit.") from None
+            return {**profile.model_dump(), "revision": rev}
+
+    def registered_models(self):
+        with closing(self.connect()) as db:
+            return dict(db.execute("SELECT actor,model FROM registrations"))
 
     def registered(self, actor, model, login, *, save=False):
         with closing(self.connect()) as db:
@@ -236,6 +296,11 @@ class RouterStore:
         result = error = None
         try:
             result = (await asyncio.wait_for(run(job), timeout=1200 if job.get("agent") else 180))[:32000]
+        except HTTPException as exc:
+            if (job.get("agent") or {}).get("profile_revision") and exc.status_code == 409:
+                error = "Profile unavailable or changed. Check the profile and recreate this schedule."
+            else:
+                error = "Run failed. Check model access and tool connections."
         except Exception:
             error = "Run failed. Check model access and tool connections."
         with closing(self.connect()) as db:

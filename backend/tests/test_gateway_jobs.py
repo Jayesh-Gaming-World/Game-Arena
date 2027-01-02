@@ -124,3 +124,26 @@ class CheckoutTests(IsolatedAsyncioTestCase):
         self.assertEqual((self.actor.root / "original").read_text(), "keep me")
         with self.assertRaises(HTTPException):
             turn.guard_workspace("git_branch", None)
+
+    async def test_profile_checkout_rechecks_revision_and_github_access(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from app.gateway_agent import AgentTurn
+        from app.gateway_merge import MERGE
+
+        turn = AgentTurn.__new__(AgentTurn)
+        turn.workspace = self.actor
+        turn.runtime = SimpleNamespace(store=Mock())
+        turn.cfg = SimpleNamespace(actor="router", permissions={"github": "ask"})
+        turn.revision = 3
+        turn.scheduled = False
+        turn.agent = SimpleNamespace(claim=dict(pr_number=7, head_sha=self.head), check_claim=self.claim)
+        turn.bindings = {name: ("github", True, True, None) for name in ("git_checkout_pr", MERGE)}
+        await turn.workspace_call("git_checkout_pr", {"number": 7})
+        turn.runtime.store.profile.assert_called_with("router", 3)
+        self.assertEqual(turn.workspace.binding()["number"], 7)
+        turn.check_permission("github", MERGE, True, True)
+        turn.cfg.permissions["github"] = "read"
+        for name in turn.bindings:
+            with self.assertRaises(HTTPException):
+                turn.check_permission("github", name, True, True)
