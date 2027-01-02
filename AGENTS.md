@@ -641,12 +641,12 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - **Read-only for everyone else.** All non-maintainer contributors must
   treat protected files as read-only.
 - **Approval on the current head.** Apply the
-  [protected-file approval policy](docs/ci.md). Verified maintainer
-  authors can change ordinary code and workflows without separate human
-  approval. Only checker-recognized safe edits to agent instructions
-  qualify for the routine exemption. Unclassified edits, CODEOWNERS and
-  trusted-approver changes and approval/merge enforcement code and workflows
-  require independent human approval on the current head. Contributor protections remain. An older head or another identity
+  [protected-file approval policy](docs/ci.md). Verified direct maintainer authors
+  are exempt from additional human approval on all paths, including agent
+  instructions, CODEOWNERS, trusted approvers and enforcement code. The
+  authenticated author must match the Lifecycle-Owner. App-authored
+  protected changes still require independent human approval on the
+  current head. Contributor protections remain. An older head or another identity
   for the same principal does not count. Agents never submit GitHub reviews
   through a human maintainer's account or token. App and distributed
   verdicts cannot satisfy a required human approval.

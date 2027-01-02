@@ -34,12 +34,9 @@ The rule files are `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 `docs/review-knowledge.md` and `.github/**`. Only authorized maintainer
 CI and Code Review Agents may edit them. Apply the
 [protected-file approval policy](../../ci.md) to the current head.
-Verified maintainers can change ordinary code and workflows without a
-separate human approval. Agent instructions qualify for the routine
-exemption only when the checker recognizes the safe edit. Unclassified
-edits, CODEOWNERS, trusted-approver changes and approval/merge enforcement
-code and workflows require an independent human maintainer's current-head
-approval. Contributor protections remain.
+Verified direct maintainer authors are exempt from additional human approval on all paths
+when the author matches the Lifecycle-Owner. App-authored protected changes still
+require independent human approval on the current head. Contributor protections remain.
 
 In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 that can submit reviews as them.

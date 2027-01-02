@@ -233,13 +233,12 @@ export function winterArenaLayout(width: number, height = 800, gameCount = 12) {
   const contentTop = Math.max(dockBottom, beamBottom + (short ? 4 : Math.round(clamp(6 * scale, 4, 18))));
 
   // Room above the grid where corner ornaments may hang.
-  const shopHeight = 44; // Lobby Shop & Inventory entry, including its touch target.
-  const gridTop = contentTop + welcomeLine + titleSize + shopHeight + titleGap * 3;
+  const gridTop = contentTop + welcomeLine + titleSize + titleGap * 2;
   const ornaments = ornamentSpots(width, beamBottom, gridTop - 4);
   const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
 
   const reserved =
-    contentTop + welcomeLine + titleSize + shopHeight + titleGap * 3 + gridGap * (rows - 1) + bottomPad;
+    contentTop + welcomeLine + titleSize + titleGap * 2 + gridGap * (rows - 1) + bottomPad;
   const available = Math.max(60, height - reserved - footerHeight);
   const rowSpace = Math.floor(available / rows);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.

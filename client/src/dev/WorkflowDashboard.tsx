@@ -21,10 +21,12 @@ type Work = {
   reason: string | null; updated_at: string; duration_seconds: number | null; dropped_count: number;
   fixer?: string | null; claimed_at?: string | null; author_phase?: string | null; author_branch?: string | null;
 };
-type Snapshot = { server_time: string; counts: Record<string, number>; rows: Work[]; total: number };
+const summaries = ["open", "pending", "closed"] as const;
+type FeedbackCounts = Record<typeof summaries[number] | "in_progress" | "fixed", number>;
+type Snapshot = { feedback_counts: FeedbackCounts; server_time: string; counts: Record<string, number>; rows: Work[]; total: number };
 const limit = 50;
 const stages = ["draft", "review", "change", "merge", "validation"];
-const states = ["open", "feedback_in_progress", ...stages.flatMap(stage => [stage + "_requested", stage + "_in_progress"]), "closed"];
+const queues = ["requested", "in_progress"];
 const words = (key: string) => key.replace(/^validation_/, "post-validation_").replaceAll("_", " ");
 const labels: Record<string, string> = {
   change_requested: "Change Requested", convert_to_draft: "Ready on GitHub · Move to Draft before editing",
@@ -175,7 +177,7 @@ function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now:
   return <article>
     <button className="prdash-item" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <span>
-        <span className="prdash-refs">{expanded ? "▾" : "▸"} {row.pr_number && "PR #" + row.pr_number + " · "}Feedback #{row.feedback_id}</span>
+        <span className="prdash-refs">{expanded ? "▾" : "▸"} {row.pr_number && "PR #" + row.pr_number + " · "}Feedback #{row.feedback_id}{row.state !== "cancelled" && " · " + label(row.feedback_status)}</span>
         <strong className="prdash-title">{row.message}</strong>
       </span>
       <span>
@@ -207,7 +209,7 @@ function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now:
 }
 
 export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitWorkflowToolProps, "onFeedbacks">) {
-  const [state, setState] = useState("draft_in_progress");
+  const [state, setState] = useState("pending");
   const [offset, setOffset] = useState(0);
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState<{ key: string; data: Snapshot }>();
@@ -216,6 +218,12 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
   const key = state + "/" + offset;
   const data = result?.key === key ? result.data : null;
   const counts = result?.data.counts;
+  const feedback = result?.data.feedback_counts;
+  const hints = {
+    open: "Open reports",
+    pending: feedback ? feedback.in_progress + " in progress + " + feedback.fixed + " fixed" : "In progress + fixed",
+    closed: "All finished",
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -227,7 +235,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
       setLoading(true);
       try {
         const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-        if (state) query.set("state", state);
+        if (state) query.set("state", state === "open" || state === "closed" ? "feedback_" + state : state);
         const snapshot = await apiRequest<Snapshot>(apiBase, "/api/dev/git-workflow/dashboard?" + query,
           { headers: authHeaders(token), cache: "no-store", signal });
         if (signal.aborted) return;
@@ -244,7 +252,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
       }
     };
     void load();
-    const timer = window.setInterval(load, 5000);
+    const timer = window.setInterval(load, 15000);
     document.addEventListener("visibilitychange", load);
     return () => {
       controller.abort();
@@ -254,7 +262,7 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
   }, [apiBase, token, state, offset, revision, key]);
 
   const select = (next: string) => { setState(next === state ? "" : next); setOffset(0); };
-  const extras = ["follow_up_required", "cancelled"].filter(s => counts?.[s] || s === state);
+
   return <div className="devfb prdash" id="dev-pr-dashboard">
     <header className="devfb-bar">
       <PanelHeader label="Close PR Dashboard" onClose={onClose}>
@@ -268,15 +276,38 @@ export function WorkflowDashboard({ apiBase, token, onBack, onClose }: Omit<GitW
     <main>
       <div className="prdash-line">
         <strong>Workflow overview</strong>
-        <small role="status">{error ? "Updates paused" : result ? "Live · 5s · " + time(result.data.server_time) : "Loading…"}</small>
+        <small role="status">{error ? "Updates paused" : result ? "Live · 15s · " + time(result.data.server_time) : "Loading…"}</small>
       </div>
       {error && <div role="alert" className="devfb-banner" data-tone="error">{error}{data && " Showing the last successful update."}</div>}
-      <section aria-label="Filter by workflow state" className="prdash-counts">
-        {[...states, ...extras].map(s => <button key={s} data-state={s} onClick={() => select(s)}
-          title={s.replace(/^validation_/, "post_validation_")} aria-pressed={s === state}>
-          <b>{counts ? counts[s] ?? 0 : "–"}</b><span>{label(s)}</span>
+      <section aria-label="Filter by feedback status" className="prdash-counts">
+        {summaries.map(s => <button key={s} data-state={s} onClick={() => select(s)} aria-pressed={s === state}>
+          <span>{label(s)}<b>{feedback?.[s] ?? "–"}</b></span>
+          <small>{hints[s]}</small>
         </button>)}
+        <button className="prdash-claimed" data-state="feedback_in_progress" onClick={() => select("feedback_in_progress")}
+          aria-pressed={state === "feedback_in_progress"}>
+          <span>{label("feedback_in_progress")}<b>{counts?.feedback_in_progress ?? "–"}</b></span>
+          <small>Claimed, no PR yet · Included in Pending</small>
+        </button>
       </section>
+      <section aria-label="Filter by workflow state" className="prdash-queues">
+        {queues.map(queue => <div key={queue}>
+          <h3>{queue === "requested" ? "Requested" : "In Progress"}
+            <b>{counts ? stages.reduce((sum, stage) => sum + (counts[stage + "_" + queue] ?? 0), 0) : "–"}</b>
+          </h3>
+          {stages.map(stage => {
+            const id = stage + "_" + queue;
+            const count = counts ? counts[id] ?? 0 : "–";
+            return <button key={id} data-state={id} onClick={() => select(id)}
+              aria-label={label(id) + ", " + count} aria-pressed={id === state}>
+              {stage === "validation" ? "Post-validation" : label(stage)}<b>{count}</b>
+            </button>;
+          })}
+        </div>)}
+      </section>
+      {(!!counts?.follow_up_required || state === "follow_up_required") &&
+        <button className="devfb-btn" data-state="follow_up_required" aria-pressed={state === "follow_up_required"}
+          onClick={() => select("follow_up_required")}>Follow-up required · {counts?.follow_up_required ?? 0}</button>}
       <div className="prdash-line">
         <h2>{state ? label(state) : "All work"}{data && " · " + data.total}</h2>
         {state && <button className="devfb-btn" onClick={() => select("")}>Show all</button>}

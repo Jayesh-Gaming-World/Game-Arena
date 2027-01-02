@@ -44,6 +44,7 @@ def test_dashboard_is_developer_only(client, dev, monkeypatch):
         assert client.get(PATH, headers=dev, params=invalid).status_code == 422
     empty = page(client, dev)
     assert empty["total"] == 0 and empty["rows"] == [] and not any(empty["counts"].values())
+    assert empty["feedback_counts"] == {"open": 0, "in_progress": 0, "fixed": 0, "pending": 0, "closed": 0}
     assert set(empty["counts"]) == {
         "open", "feedback_in_progress", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
         "review_requested", "review_in_progress", "merge_requested", "merge_in_progress",
@@ -82,6 +83,9 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
     assert result["counts"]["open"] == 1
     assert result["counts"]["closed"] == result["counts"]["review_requested"] == 1
     assert result["counts"]["validation_requested"] == 2
+    assert result["feedback_counts"] == {"open": 1, "in_progress": 3, "fixed": 1, "pending": 4, "closed": 1}
+    assert [r["feedback_id"] for r in page(client, dev, state="feedback_open")["rows"]] == [prequeue]
+    assert [r["feedback_id"] for r in page(client, dev, state="feedback_closed")["rows"]] == [906]
     second = page(client, dev, limit=1, state="feedback_in_progress", offset=1)
     assert second["counts"] == result["counts"]
     rows = result["rows"] + second["rows"]
@@ -110,12 +114,17 @@ def test_feedback_in_progress_is_derived_until_a_draft_opens(client, dev):
     item = report(120, status="open")
     row = only_row(client, dev, "open")
     assert all(row[field] is None for field in CLAIM_FIELDS)
+    assert page(client, dev, state="pending")["total"] == 0
 
     apply_triage(item, FeedbackUpdate(status="in_progress", fixer_actor=ACTOR), f"{LOGIN} (GitHub)")
     row = only_row(client, dev, "feedback_in_progress")
     assert (row["github_login"], row["actor"], row["fixer"]) == (LOGIN.lower(), ACTOR, f"{LOGIN} (GitHub)")
     assert row["author_phase"] is None and row["author_branch"] is None
     assert row["pr_number"] is None and row["lease_expires_at"] is None
+    # The claim is the same item inside Pending, and has left Open.
+    pending = page(client, dev, state="pending")
+    assert pending["rows"] == [row] and pending["feedback_counts"]["pending"] == 1
+    assert page(client, dev, state="feedback_open")["rows"] == []
 
     apply_triage(item, FeedbackUpdate(author_phase="implementing", author_branch="feat/claimed"), None)
     with get_connection() as conn:
@@ -153,6 +162,26 @@ def test_claim_without_github_login_keeps_the_recorded_fixer(client, dev):
         conn.execute("UPDATE private_feedback SET fixer='Ada (Google)', in_progress_at=NULL WHERE id=%s", (item,))
     row = only_row(client, dev, "feedback_in_progress")
     assert row["github_login"] is None and row["fixer"] == "Ada (Google)" and row["claimed_at"] is None
+
+
+def test_pending_pages_once_per_report_and_keeps_all_pr_stage_rows(client, dev):
+    active = report(120)
+    fixed = report(121, status="fixed")
+    report(122, status="open")
+    with get_connection() as conn:
+        now = conn.execute("SELECT now() AS n").fetchone()["n"]
+        for number, updated in [(120, now), (123, now - timedelta(hours=1))]:
+            pr_workflow._create(conn, dict(pr_number=number, feedback_id=active, owner_login=LOGIN,
+                                           owner_actor=ACTOR, head_sha=HEAD), "review_requested", updated)
+    pages = [page(client, dev, state="pending", limit=1, offset=i) for i in range(3)]
+    assert all(p["total"] == p["feedback_counts"]["pending"] == 2 for p in pages)
+    assert [len(p["rows"]) for p in pages] == [1, 1, 0]
+    assert {(r["feedback_id"], r["feedback_status"], r["pr_number"]) for p in pages for r in p["rows"]} == {
+        (active, "in_progress", 120), (fixed, "fixed", None),
+    }
+    reviews = page(client, dev, state="review_requested")
+    assert reviews["total"] == reviews["counts"]["review_requested"] == 2
+    assert [r["pr_number"] for r in reviews["rows"]] == [120, 123]
 
 
 def test_dashboard_projects_expiry_and_preserves_previous_duration(client, dev):

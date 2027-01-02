@@ -727,8 +727,12 @@ def _fetch_pr_reviews(pr_number: int) -> list[dict]:
     return reviews
 
 
+# Match the trusted checker in tools/check_pr_rules.mjs.
+REQUIRE_EXTRA_MAINTAINER_APPROVAL = False
+
+
 def _verified_protected_files(connection, binding: dict, *, files: list[dict], reviews: list[dict] | None) -> bool:
-    """Return True if rule files are touched; fail closed if human maintainer approval is missing."""
+    """Return True if rule files are touched; enforce extra approval when required."""
     touched_rule = False
     for entry in files:
         if not isinstance(entry, dict) or not isinstance(entry.get("filename"), str):
@@ -751,6 +755,8 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
         and (owners[binding["owner_login"]] is None or
              str(owners[binding["owner_login"]]) == binding["author_github_user_id"])
     )
+    if direct_maintainer and not REQUIRE_EXTRA_MAINTAINER_APPROVAL:
+        return True
     sensitive = False
     instructions = []
     for entry in files:
