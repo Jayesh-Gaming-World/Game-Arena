@@ -547,11 +547,11 @@ def test_mcp_tools_enforce_auth_and_writer_scope(client, github, monkeypatch):
     assert response["isError"] is True
     assert "Insufficient scope" in response["content"][0]["text"]
 
-    _, other = sign_in(client, github, "second-writer")
+    _, other = sign_in(client, github, "second-writer", actor=ACTOR)
     response = call(client, other["access_token"], "claim_pr_job", **claim)
     assert response["isError"] or response["structuredContent"]["acquired"] is False
 
-    _, owner = sign_in(client, github, LOGIN)
+    _, owner = sign_in(client, github, LOGIN, actor=ACTOR)
     token = owner["access_token"]
     tools = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
     assert {"claim_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action", "complete_pr_job"} <= tools

@@ -103,7 +103,7 @@ def _mcp_sign_in(client, who, login: str):
     consent = page.text.split("name='consent' value='")[1].split("'")[0]
     done = client.post(
         "/oauth/consent",
-        data={"consent": consent, "decision": "allow"},
+        data={"consent": consent, "decision": "allow", "actor": "bot"},
         headers={"Origin": ORIGIN},
         follow_redirects=False,
     )

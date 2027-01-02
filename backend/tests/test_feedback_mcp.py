@@ -89,7 +89,7 @@ def client(disposable_database, api_database, monkeypatch, github):
     with api_database(seed_contributors=True) as connection:
         connection.execute(
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
-            "mcp_oauth_codes, mcp_oauth_refresh_tokens RESTART IDENTITY CASCADE"
+            "mcp_oauth_codes, mcp_oauth_refresh_tokens, mcp_oauth_actors RESTART IDENTITY CASCADE"
         )
         connection.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, pr_workflow_hints")
         for test_login in ("second-writer", "ReaderDev"):
@@ -103,7 +103,7 @@ def client(disposable_database, api_database, monkeypatch, github):
         yield test_client
 
 
-def register(client, redirect=REDIRECT, name="Test app"):
+def register(client, redirect=REDIRECT, name="grok-bot"):
     response = client.post("/oauth/register", json={"redirect_uris": [redirect], "client_name": name})
     assert response.status_code == 201, response.text
     return response.json()["client_id"]
@@ -127,16 +127,21 @@ def callback(client, started):
                       follow_redirects=False)
 
 
-def approve(client, page, decision="allow"):
+def approve(client, page, decision="allow", actor="grok-bot", *, shared=False):
     consent = page.text.split("name='consent' value='")[1].split("'")[0]
-    return client.post("/oauth/consent", data={"consent": consent, "decision": decision},
+    fields = {"consent": consent, "decision": decision}
+    if shared:
+        fields["shared_profiles"] = "yes"
+    if actor is not None:
+        fields["actor"] = actor
+    return client.post("/oauth/consent", data=fields,
                        headers={"Origin": ORIGIN}, follow_redirects=False)
 
 
-def get_code(client, client_id, **overrides):
+def get_code(client, client_id, *, actor="grok-bot", decision="allow", **overrides):
     page = callback(client, authorize(client, client_id, **overrides))
     assert page.status_code == 200, page.text
-    done = approve(client, page)
+    done = approve(client, page, decision=decision, actor=actor)
     assert done.status_code == 302, done.text
     return query(done.headers["location"])["code"]
 
@@ -152,10 +157,10 @@ def refresh(client, client_id, token, **extra):
         "grant_type": "refresh_token", "refresh_token": token, "client_id": client_id, **extra})
 
 
-def sign_in(client, github, login="jayeshvenkat", **overrides):
+def sign_in(client, github, login="jayeshvenkat", *, actor="grok-bot", **overrides):
     github["login"] = login
-    client_id = register(client)
-    response = exchange(client, client_id, get_code(client, client_id, **overrides))
+    client_id = register(client, name=actor)
+    response = exchange(client, client_id, get_code(client, client_id, actor=actor, **overrides))
     assert response.status_code == 200, response.text
     return client_id, response.json()
 
@@ -293,7 +298,7 @@ def test_sign_in_and_consent(client, github):
     assert "https://chatgpt.com" in page.text and "read and change" in page.text
     assert github["sent"]["client_secret"] == "gh-secret"
     assert callback(client, started).status_code == 400  # state is single use
-    done = approve(client, page)
+    done = approve(client, page, actor="human")
     assert done.headers["location"].startswith(REDIRECT)
     result = query(done.headers["location"])
     assert result["state"] == "app-state" and result["iss"] == ORIGIN and result["code"]
@@ -371,6 +376,103 @@ def test_scopes_by_role(client, github):
     assert narrow["scope"] == "feedback:read"
     _, default = sign_in(client, github, "second-writer", scope="offline_access")
     assert default["scope"] == "feedback:read feedback:write offline_access"
+
+
+@pytest.mark.parametrize("actor", ["human", "openclaw"])
+def test_writer_confirms_actor_on_oauth_consent(client, github, actor):
+    client_id = register(client, name="OpenClaw")
+    page = callback(client, authorize(client, client_id))
+    assert "human" in page.text and "openclaw" in page.text
+    approved = approve(client, page, actor=actor)
+    assert approved.status_code == 302, approved.text
+    tokens = exchange(client, client_id, query(approved.headers["location"])["code"]).json()
+    token = tokens["access_token"]
+
+    identity = call(client, token, "who_am_i")["structuredContent"]
+    assert identity["actor"] == actor
+    assert identity["actor_setup_required"] is False
+    assert identity["role"] == "writer"
+
+    other_actor = "human" if actor == "openclaw" else "openclaw"
+    denied = call(client, token, "create_feedback", message="Forged actor", reporter_actor=other_actor)
+    assert denied["isError"] is True
+    assert "confirmed actor" in denied["content"][0]["text"]
+    report = call(client, token, "create_feedback", message="Confirmed actor", reporter_actor=actor)
+    assert report["structuredContent"]["reporter_actor"] == actor
+
+
+@pytest.mark.parametrize("actor", [None, "another-app"])
+def test_oauth_consent_cannot_create_writer_without_confirming_an_offered_actor(client, github, actor):
+    client_id = register(client, name="OpenClaw")
+    page = callback(client, authorize(client, client_id))
+    response = approve(client, page, actor=actor)
+    assert response.status_code == 400, response.text
+    assert "Choose an actor" in response.text
+    assert "location" not in response.headers
+    approved = approve(client, response, actor="openclaw")
+    assert approved.status_code == 302 and query(approved.headers["location"])["code"]
+
+
+def test_writer_can_choose_read_only_while_actor_is_missing(client, github):
+    client_id = register(client, name="OpenClaw")
+    tokens = exchange(client, client_id, get_code(client, client_id, decision="read", actor=None)).json()
+    token = tokens["access_token"]
+    assert tokens["scope"] == "feedback:read"
+    assert call(client, token, "who_am_i")["structuredContent"]["actor"] is None
+    assert call(client, token, "list_feedback")["isError"] is False
+    denied = call(client, token, "create_feedback", message="Read-only attempt", reporter_actor="human")
+    assert denied["isError"] is True
+
+
+def test_reconnect_and_refresh_preserve_confirmed_actor(client, github):
+    client_id = register(client, name="OpenClaw")
+    first = exchange(client, client_id, get_code(client, client_id, actor="human")).json()
+    renewed = refresh(client, client_id, first["refresh_token"]).json()
+    reconnected = exchange(client, client_id, get_code(client, client_id, actor=None)).json()
+    for tokens in (renewed, reconnected):
+        identity = call(client, tokens["access_token"], "who_am_i")["structuredContent"]
+        assert identity["actor"] == "human"
+        assert identity["role"] == "writer"
+
+    # The same OAuth client does not inherit the actor for a different GitHub account.
+    github.update(id=202, login="second-writer")
+    other = exchange(client, client_id, get_code(client, client_id, actor="openclaw")).json()
+    assert call(client, other["access_token"], "who_am_i")["structuredContent"]["actor"] == "openclaw"
+
+
+def test_legacy_oauth_connection_keeps_reads_without_an_actor(client, github):
+    client_id = register(client, name="OpenClaw")
+    family = "legacy-family"
+    refresh_token = "old-refresh-token"
+    scope = "feedback:read feedback:write offline_access"
+    with db.get_connection() as connection:
+        connection.execute(
+            "INSERT INTO mcp_oauth_refresh_tokens "
+            "(token_hash, family_id, client_id, github_login, github_id, scopes, resource, expires_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, NOW() + INTERVAL '1 day')",
+            (hashlib.sha256(refresh_token.encode()).hexdigest(), family, client_id,
+             github["login"], str(github["id"]), scope, RESOURCE),
+        )
+    legacy = mcp_oauth.sign_access_token({
+        "iss": ORIGIN, "aud": RESOURCE, "sub": str(github["id"]), "login": github["login"],
+        "client_id": client_id, "scope": scope, "fam": family, "exp": mcp_oauth.time.time() + 600,
+    })
+    assert call(client, legacy, "who_am_i")["structuredContent"]["actor_setup_required"] is True
+    renewed = refresh(client, client_id, refresh_token).json()
+    assert renewed["scope"] == "feedback:read offline_access"
+
+    report = add_report(client)
+    for token in (legacy, renewed["access_token"]):
+        identity = call(client, token, "who_am_i")["structuredContent"]
+        assert identity["role"] == "reader" and identity["actor"] is None
+        assert "feedback:write" not in identity["scopes"]
+        tools = {item["name"] for item in rpc(client, token, "tools/list").json()["result"]["tools"]}
+        assert "list_feedback" in tools and "create_feedback" not in tools
+        assert report in {row["id"] for row in call(client, token, "list_feedback")["structuredContent"]["feedback"]}
+        denied = call(client, token, "create_feedback", message="Actor setup still needed", reporter_actor="human")
+        assert denied["isError"] is True
+    assert "confirm human" in call(client, legacy, "triage_feedback", id=report, priority="P0")["content"][0]["text"]
+    assert call(client, legacy, "list_feedback")["structuredContent"]["feedback"][0]["priority"] == "P2"
 
 
 def test_access_tokens_are_checked(client, github, monkeypatch):
@@ -538,7 +640,7 @@ def test_close_obsolete_feedback_is_maintainer_only(client, github, monkeypatch)
     monkeypatch.setattr(pr_obsolete, "close_obsolete", close)
     for uid, login in [(202, "second-writer"), (303, "readerdev")]:
         github["id"] = uid
-        _, tokens = sign_in(client, github, login)
+        _, tokens = sign_in(client, github, login, actor="chatgpt")
         token = tokens["access_token"]
         assert name not in {t["name"] for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
         denied = call(client, token, name, **args)
@@ -546,7 +648,7 @@ def test_close_obsolete_feedback_is_maintainer_only(client, github, monkeypatch)
         assert ("maintainer" if login == "second-writer" else "Insufficient scope") in denied["content"][0]["text"]
 
     github["id"] = 101
-    _, owner = sign_in(client, github)
+    _, owner = sign_in(client, github, actor="chatgpt")
     token = owner["access_token"]
     tool = next(t for t in rpc(client, token, "tools/list").json()["result"]["tools"] if t["name"] == name)
     assert tool["annotations"]["destructiveHint"] and not tool["annotations"]["readOnlyHint"]
@@ -661,7 +763,7 @@ def test_writer_creates_feedback_with_defaults(client, github):
 
 
 def test_writer_creates_feedback_with_explicit_fields(client, github):
-    _, tokens = sign_in(client, github)
+    _, tokens = sign_in(client, github, actor="chatgpt")
     token = tokens["access_token"]
     created = call(client, token, "create_feedback", message="Add a shot clock", kind="feature",
                    priority="P1", player_name="Arena QA", platform="ios", source="arena", reporter_actor="chatgpt")
@@ -671,13 +773,13 @@ def test_writer_creates_feedback_with_explicit_fields(client, github):
     assert (created["platform"], created["source"], created["status"]) == ("ios", "arena", "open")
     listed = call(client, token, "list_feedback", kind="feature")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed] == [created["id"]]
-    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress", fixer_actor="claude")
+    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress", fixer_actor="chatgpt")
     assert triaged["structuredContent"]["status"] == "in_progress"
 
 
 def test_create_feedback_takes_reporter_and_legacy_player_name(client, github):
     """Feedback #96: reporter is canonical; player_name stays accepted for older bots."""
-    _, tokens = sign_in(client, github)
+    _, tokens = sign_in(client, github, actor="human")
     token = tokens["access_token"]
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
     properties = tools["create_feedback"]["inputSchema"]["properties"]
@@ -743,7 +845,7 @@ def test_client_id_metadata_document(client, github, monkeypatch):
     document_url = "https://app.example/oauth/client.json"
     monkeypatch.setattr(mcp_oauth, "fetch_client_metadata", lambda url: {
         "client_id": url, "client_name": "Metadata app", "redirect_uris": [REDIRECT]})
-    response = exchange(client, document_url, get_code(client, document_url))
+    response = exchange(client, document_url, get_code(client, document_url, actor="metadata-app"))
     assert response.status_code == 200, response.text
     assert authorize(client, document_url, redirect_uri="https://evil.example/cb").status_code == 400
 
@@ -951,6 +1053,60 @@ def agent_work_mcp_db(client):
         connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
 
 
+def test_shared_local_profiles_require_consent_and_account_registration(client, github, agent_work_mcp_db):
+    client_id = register(client, name="Game Arena Local Router")
+    page = callback(client, authorize(client, client_id))
+    assert "name='shared_profiles'" in page.text
+    approved = approve(client, page, actor="game-arena-local-router", shared=True)
+    tokens = exchange(client, client_id, query(approved.headers["location"])["code"]).json()
+    token = tokens["access_token"]
+    checks = dict(repo_access=True, workspace_write=True, docker_access=True)
+    for actor in ("ryan", "sam"):
+        denied = call(client, token, "create_feedback", message="Unregistered", reporter_actor=actor)
+        assert denied["isError"] and "confirmed actor" in denied["content"][0]["text"]
+        registered = call(client, token, "register_agent", actor=actor, environment="local", **checks)
+        assert not registered["isError"], registered
+
+    renewed = refresh(client, client_id, tokens["refresh_token"]).json()["access_token"]
+    for actor in ("sam", "ryan"):
+        result = call(client, renewed, "agent_heartbeat", actor=actor, environment="local")
+        assert not result["isError"], result
+        report = call(client, renewed, "create_feedback", message="Shared gateway", reporter_actor=actor)
+        assert report["structuredContent"]["reporter_actor"] == actor
+    assert call(client, renewed, "register_agent", actor="human", environment="local", **checks)["isError"]
+    assert call(client, renewed, "register_agent", actor="sam", environment="cloud", **checks)["isError"]
+
+    # Reconnecting without sharing must not inherit another grant's opt-in.
+    page = callback(client, authorize(client, client_id))
+    approved = approve(client, page, actor=None)
+    single = exchange(client, client_id, query(approved.headers["location"])["code"]).json()["access_token"]
+    assert call(client, single, "agent_heartbeat", actor="sam", environment="local")["isError"]
+    github.update(id=202, login="second-writer")
+    page = callback(client, authorize(client, client_id))
+    approved = approve(client, page, actor="game-arena-local-router", shared=True)
+    other = exchange(client, client_id, query(approved.headers["location"])["code"]).json()["access_token"]
+    denied = call(client, other, "create_feedback", message="Wrong account", reporter_actor="sam")
+    assert denied["isError"] and "confirmed actor" in denied["content"][0]["text"]
+
+
+def test_oauth_consent_offers_existing_registered_actor(client, github, agent_work_mcp_db):
+    _, first = sign_in(client, github, actor="chatgpt")
+    token = first["access_token"]
+    denied = call(client, token, "register_agent", actor="human", environment="local",
+                  repo_access=True, workspace_write=True, docker_access=False)
+    assert denied["isError"] is True
+    registered = call(client, token, "register_agent", actor="chatgpt", environment="local",
+                      repo_access=True, workspace_write=True, docker_access=False)
+    assert registered["isError"] is False, registered
+
+    client_id = register(client, name="OpenClaw")
+    page = callback(client, authorize(client, client_id))
+    assert "value='chatgpt'" in page.text
+    approved = approve(client, page, actor="chatgpt")
+    tokens = exchange(client, client_id, query(approved.headers["location"])["code"]).json()
+    assert call(client, tokens["access_token"], "who_am_i")["structuredContent"]["actor"] == "chatgpt"
+
+
 def test_agent_work_mcp_register_and_route_test_request(client, github, agent_work_mcp_db):
     """Real OAuth identities exchange a capability-routed work request without PR authority."""
     from uuid import uuid4
@@ -958,9 +1114,9 @@ def test_agent_work_mcp_register_and_route_test_request(client, github, agent_wo
     suffix = uuid4().hex[:8]
     requester_actor = "build-" + suffix
     executor_actor = "test-" + suffix
-    _, owner = sign_in(client, github)
+    _, owner = sign_in(client, github, actor=requester_actor)
     github["id"] = 202
-    _, contributor = sign_in(client, github, "second-writer")
+    _, contributor = sign_in(client, github, "second-writer", actor=executor_actor)
     requester = owner["access_token"]
     executor = contributor["access_token"]
     requester_args = {"actor": requester_actor, "environment": "local"}
@@ -1050,7 +1206,7 @@ def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(
 def test_maintainer_settings_do_not_grant_secret_access(client, github, monkeypatch):
     from app import runtime_config
     monkeypatch.setenv("DEV_SECRETS_MASTER_KEY", base64.b64encode(b"x" * 32).decode())
-    _, tokens = sign_in(client, github)
+    _, tokens = sign_in(client, github, actor="chatgpt")
     token = tokens["access_token"]
     actor = "chatgpt"
     key = "MATCH_LABEL"
@@ -1073,7 +1229,7 @@ def test_maintainer_settings_do_not_grant_secret_access(client, github, monkeypa
         metadata = call(client, token, "get_setting_status", key=key)["structuredContent"]
         assert metadata == {"name": key, "is_protected": False, "configured": True, "version": 1}
         github.update(login="second-writer", id=102)
-        _, other = sign_in(client, github)
+        _, other = sign_in(client, github, actor="chatgpt")
         assert call(client, other["access_token"], "set_unprotected_setting", **dict(args, version=1))["isError"]
         assert call(client, other["access_token"], "get_setting_status", key=key)["isError"]
     finally:
