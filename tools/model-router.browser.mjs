@@ -207,7 +207,7 @@ try {
     await get("#agent-status").getByText(/Maintainer/).waitFor();
     await get("#local-mcp > summary").click();
     assert.equal(await get("#local-state").innerText(),"Off");
-    assert.deepEqual(await get("#local-tools legend").allTextContents(),["Filesystem","Terminal","Docker"]);
+    assert.deepEqual(await get("#local-tools legend").allTextContents(),["Filesystem","Terminal (Sandbox)","Docker"]);
     await get("#local-enabled").check();
     await get("#local-tools input[value=files_write]").check();
     await get("#local-save").click();
