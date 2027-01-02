@@ -1027,7 +1027,7 @@ function connectArena(write) {
   });
 }
 
-const toolGroups = {github:"GitHub",files:"Files",terminal:"Terminal",docker:"Docker",arena:"Game Arena"};
+const toolGroups = {github:"GitHub",files:"Files",terminal:"Terminal (Sandbox)",docker:"Docker",arena:"Game Arena"};
 for (const [id,name] of Object.entries(toolGroups)) {
   const row = element("div","","row");
   const label = element("label","","row");
@@ -1354,7 +1354,7 @@ function requestDecision(request) {
   panel.scrollIntoView({block:"nearest"});
 }
 
-const localGroups = {files:"Filesystem",terminal:"Terminal",docker:"Docker"};
+const localGroups = {files:"Filesystem",terminal:"Terminal (Sandbox)",docker:"Docker"};
 const localPanel = byId("local-mcp");
 const localEnabled = byId("local-enabled");
 const localTools = byId("local-tools");
