@@ -10,6 +10,7 @@ import queue
 import threading
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -131,8 +132,16 @@ def fail_at(database, text):
     database.before = before
 
 
+@pytest.fixture
+def fixed_game_clock(monkeypatch):
+    # A slow checkpoint can trigger wall-clock catch-up after 250 ms. Only play()
+    # should advance these matches. Leave real thread waits and DB timeouts alone.
+    now, monotonic = time.time(), time.monotonic()
+    monkeypatch.setattr(hp, "time", SimpleNamespace(time=lambda: now, monotonic=lambda: monotonic, sleep=time.sleep))
+
+
 def sync(worker):
-    worker._sync(time.time())
+    worker._sync(hp.time.time())
 
 
 def play(worker, ticks=1):
@@ -201,6 +210,7 @@ def test_no_operation_holds_the_hub_lock_during_sql(workers, database):
     assert database.statements and held == []
 
 
+@pytest.mark.usefixtures("fixed_game_clock")
 def test_ticks_finish_while_each_checkpoint_statement_is_stuck(workers, database):
     worker = workers()
     matches = [paired(worker, f"stuck-db-player-{i}a", f"stuck-db-player-{i}b")[2] for i in range(4)]
@@ -461,6 +471,7 @@ def test_one_failed_save_does_not_affect_later_operations(workers, database, mon
     assert match.id in worker.matches
 
 
+@pytest.mark.usefixtures("fixed_game_clock")
 def test_refused_row_is_discarded_and_every_other_row_is_saved(workers, database, monkeypatch):
     worker = workers()
     matches = [paired(worker, f"steady-player-{i}a", f"steady-player-{i}b")[2] for i in range(3)]

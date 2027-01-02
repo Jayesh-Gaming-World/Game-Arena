@@ -21,6 +21,7 @@ const views = [
   { name: "landscape", viewport: { width: 844, height: 390 }, touch: true, account: false },
 ];
 const only = process.env.SHOP_VIEWS?.split(",");
+const walletOnly = process.argv.includes("--wallet");
 const garageUrl = "/api/wallet/turbo/garage";
 
 function serve(wallet, account) {
@@ -162,15 +163,20 @@ async function check(browser, { name, viewport, touch, account }) {
   const retry = page.locator("#arena-shop-retry");
   const ownerLabel = account ? "Account wallet" : "Guest wallet";
   const lobbyBalance = balance => page.getByRole("button", { name: new RegExp("^" + ownerLabel + ", " + balance + " AC") });
+  const openShop = async (balance, checkReachable = false) => {
+    await press(lobbyBalance(balance));
+    await page.locator("#arena-ac-dialog").waitFor();
+    if (checkReachable) await reachable(open, name + ": arena currency shop button");
+    await press(open);
+  };
   const shot = label => page.screenshot({ path: "arena-shop-" + name + "-" + label + ".png", animations: "disabled", caret: "hide" });
 
   try {
     await page.goto(site);
     await lobbyBalance(300).waitFor();
-    await reachable(open, name + ": lobby shop button");
     if (checkLoading) {
       for (const method of ["Escape", "close", "outside"]) {
-        await press(open);
+        await openShop(300, method === "Escape");
         await dialog.getByText("Loading shop…", { exact: true }).waitFor();
         assert.equal(await dialog.getAttribute("role"), "dialog");
         assert.equal(await dialog.getAttribute("aria-modal"), "true");
@@ -189,7 +195,7 @@ async function check(browser, { name, viewport, touch, account }) {
       }
       releaseShop();
     }
-    await press(open);
+    await openShop(300, !checkLoading);
     await dialog.waitFor();
     await retry.waitFor();
     assert.equal(await dialog.locator("[id^=arena-shop-action-]").count(), 0, name + ": a failed inventory load displayed purchase controls");
@@ -258,7 +264,7 @@ async function check(browser, { name, viewport, touch, account }) {
     await press(close);
     await dialog.waitFor({ state: "hidden" });
     await lobbyBalance(20).waitFor();
-    await press(open);
+    await openShop(20);
     await dialog.waitFor();
     await press(inventory);
     await button("Dune GT: Driving").waitFor();
@@ -266,7 +272,7 @@ async function check(browser, { name, viewport, touch, account }) {
     // Escape must work immediately on reopen, even with a cached inventory.
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await press(open);
+    await openShop(20);
     await dialog.waitFor();
     const backdrop = page.locator("#arena-shop-backdrop");
     const pressOutside = async (backdrop, dialogId) => {
@@ -313,6 +319,21 @@ async function check(browser, { name, viewport, touch, account }) {
       await shot("garage-shared-inventory");
       await press(garage.getByRole("button", { name: "Close garage", exact: true }));
 
+      // The shop opens over the game too, and the game picks up the car chosen there.
+      for (const [id, car, label] of [["midnight_rs", "Midnight RS", "Midnight RS"], ["dune_gt", "Dune GT", "Dune GT x1.1"]]) {
+        // Phones keep the in-game wallet inside Menu.
+        await press(page.getByRole("button", { name: "Game menu", exact: true }));
+        await openShop(20, true);
+        await press(inventory);
+        await press(button(car + ": Drive"));
+        await button(car + ": Driving").waitFor();
+        if (id === "midnight_rs") await shot("over-game");
+        await press(close);
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(wallet.equipped, id);
+        await garageOpen.getByText(label).waitFor();
+      }
+
       // Equipment chosen in the lobby must not change a parked race's bonus.
       const gameButton = name => page.getByRole("button", { name, exact: true });
       await press(gameButton("START RACE"));
@@ -323,7 +344,7 @@ async function check(browser, { name, viewport, touch, account }) {
       await press(gameButton("Pause game"));
       const resume = gameButton("Resume Turbo Rush");
       await resume.waitFor();
-      await press(open);
+      await openShop(20);
       await press(inventory);
       await press(button("Midnight RS: Drive"));
       await button("Midnight RS: Driving").waitFor();
@@ -352,9 +373,144 @@ async function check(browser, { name, viewport, touch, account }) {
   }
 }
 
+// Feedback #291: a wallet that did not load is unknown, never "0 AC". Every wallet
+// request answers 503 until `up` is set, and then reports a real zero balance.
+async function checkUnknownWallet(browser, { name, viewport, touch }) {
+  const label = "wallet-" + name;
+  const wallet = { up: false, reads: 0 };
+  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: "block", reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await context.routeWebSocket("**/*", socket => socket.close());
+  await page.route("**/*", serve({ balance: 0, owned: [], cars: [] }, false));
+  const challenge = game => ({ id: game, name: game + " goal", description: "Play once.", metric: "games", reward_ac: 5,
+    progress: 0, target: 1, completed: false, claimed: false, day: "2027-01-01", resets_at: "2027-01-02T08:00:00Z" });
+  await page.route(url => url.pathname.startsWith("/api/wallet"), route => {
+    wallet.reads++;
+    if (!wallet.up) return route.fulfill({ status: 503, json: { detail: "Fixture temporarily unavailable" } });
+    const today = challenge(new URL(route.request().url()).pathname.split("/")[3] ?? "hoops");
+    return route.fulfill({ json: { currency: "AC", currency_name: "Arena Currency", balance: 0, badges: [],
+      newly_earned: [], newly_completed: [], challenge: today, challenges: [today], history: [], catalog: {} } });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-name", "WalletTester");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("arena_graphics_quality", "low");
+  });
+  const press = locator => touch ? locator.tap() : locator.click();
+  const button = text => page.getByRole("button", { name: text, exact: true });
+  const text = value => page.getByText(value, { exact: true });
+  const pill = page.locator("#arena-wallet");
+  const retry = button("Retry");
+  const signedOut = page.getByText(/challenges load when you are signed in/);
+  // The shared button styles paint a dark background, so a dark label would be invisible.
+  const checkRetry = async where => {
+    await reachable(retry, label + ": " + where + " retry");
+    const color = await retry.evaluate(node => getComputedStyle([...node.querySelectorAll("*")].at(-1) ?? node).color);
+    assert.ok(Math.min(...color.match(/\d+/g).slice(0, 3).map(Number)) > 150, label + ": Retry label is too dark: " + color);
+  };
+  const shot = part => page.screenshot({ path: "arena-" + label + "-" + part + ".png", animations: "disabled", caret: "hide" });
+  const openGame = async slug => {
+    await press(page.locator("#arena-tile-" + slug));
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+  };
+  const openChallenges = async () => {
+    const menu = button("Game menu");
+    await menu.or(button("Challenges")).first().waitFor();
+    if (await menu.isVisible()) await press(menu);
+    await press(button("Challenges"));
+  };
+  const closeChallenges = async () => {
+    await press(page.locator("#arena-modal-close"));
+    await page.locator("#arena-modal-close").waitFor({ state: "hidden" });
+  };
+  let step = "lobby";
+  try {
+    await page.goto(site);
+    await button("Guest wallet, balance not loaded. About Arena Currency").waitFor();
+    assert.doesNotMatch(await pill.innerText(), /\d/, label + ": an unknown balance shows a number");
+
+    step = "Arena Currency dialog";
+    await press(pill);
+    const dialog = page.locator("#arena-ac-dialog");
+    const noBalance = dialog.getByText("Could not load your balance. Check your connection and try again.", { exact: true });
+    await noBalance.waitFor();
+    assert.equal(await noBalance.getAttribute("role"), "alert");
+    assert.doesNotMatch(await page.locator("#arena-ac-balance").innerText(), /\d/);
+    await checkRetry("balance");
+    await shot("failed");
+    const reads = wallet.reads;
+    await press(retry);
+    await page.waitForFunction(() => ![...document.querySelectorAll('[role="button"],button')].some(node => node.textContent === "Trying again…"));
+    await retry.waitFor();
+    await noBalance.waitFor();
+    assert.ok(wallet.reads > reads, label + ": Retry sent no request");
+    await press(dialog.locator("#arena-modal-close"));
+    await dialog.waitFor({ state: "hidden" });
+
+    // Fast Hoops reads the shared wallet; Bullseye reads its own challenges.
+    const noChallenges = text("Could not load today's challenges. Check your connection and try again.");
+    for (const [slug, goal] of [["basketball", "hoops goal"], ["bullseye", "bullseye goal"]]) {
+      step = slug + " challenges";
+      wallet.up = false;
+      await openGame(slug);
+      await openChallenges();
+      await noChallenges.waitFor();
+      assert.equal(await signedOut.count(), 0, label + ": a playing guest is told to play as a guest");
+      await checkRetry("challenges");
+      if (slug === "basketball") await shot("challenges-failed");
+      wallet.up = true;
+      await press(retry);
+      await page.getByText(new RegExp("^" + goal)).waitFor();
+      assert.equal(await noChallenges.count(), 0);
+      await closeChallenges();
+      const back = button("Game Arena");
+      await press(back);
+      await pill.waitFor();
+      if (slug === "basketball") {
+        step = "a real zero";
+        await button("Guest wallet, 0 AC. About Arena Currency").waitFor();
+        await press(pill);
+        await dialog.waitFor();
+        assert.match(await page.locator("#arena-ac-balance").innerText(), /\b0\b/);
+        assert.equal(await dialog.getByText(/Could not load|Loading/).count(), 0);
+        await shot("zero");
+        await press(dialog.locator("#arena-modal-close"));
+        await dialog.waitFor({ state: "hidden" });
+      }
+    }
+
+    // These games have their own panels, which already tell the states apart.
+    wallet.up = false;
+    for (const slug of ["cricket-smash", "penalty-kings", "hyper-puck"]) {
+      step = slug + " challenges";
+      await openGame(slug);
+      await openChallenges();
+      await text("Challenges unavailable.").waitFor();
+      assert.equal(await signedOut.count(), 0, label + ": " + slug + " hides a failed load");
+      await page.goto(site);
+      await pill.waitFor();
+    }
+    assert.deepEqual(errors, []);
+    console.log(label + ": passed");
+  } catch (error) {
+    await page.screenshot({ path: "failure-arena-" + label + ".png" }).catch(() => {});
+    console.error(label + " (" + step + "): " + error.message, errors);
+    process.exitCode = 1;
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
 try {
-  for (const view of views.filter(view => !only || only.includes(view.name))) await check(browser, view);
+  for (const view of views.filter(view => !only || only.includes(view.name))) {
+    if (!walletOnly) await check(browser, view);
+    await checkUnknownWallet(browser, view);
+  }
 } finally {
   await browser.close();
 }

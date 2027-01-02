@@ -11,12 +11,12 @@
 //      and no selected check failed or is pending.
 //   4. Independent code review approved on exact head_sha (via shadowReviewVerdict,
 //      recognizing game-arena-vs-merge-bot[bot] as a separate principal when the
-//      driving agent is not the PR's fixer/owner actor for that head).
+//      agent that drove the review is not the PR's fixer/owner actor for that
+//      head). The App merge driver must also be independent of the fix.
 //   5. Protected-file human approval gate (requiresHumanApproval +
 //      maintainerApprovedCurrentHead from tools/check_pr_rules.mjs) is satisfied
 //      whenever required; bot/App reviews never count as human approval.
-//   6. Upstream main is green on its latest push Lobby startup run, unless
-//      fixes_main is true.
+//   6. Upstream main is green on its latest push Lobby startup run.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -25,9 +25,18 @@ import {
   requiresHumanApproval,
   maintainerApprovedCurrentHead,
   parseLifecycleOwner,
+  trailingTitleFeedbackId,
 } from "./check_pr_rules.mjs";
 import { resolveTrustedApprovers } from "./maintainer_approvers.mjs";
-import { shadowReviewVerdict, MERGE_APP_LOGIN } from "./review_verdict.mjs";
+import { shadowReviewVerdict, isMergeAppDrivingAgentIndependent, MERGE_APP_LOGIN } from "./review_verdict.mjs";
+
+// The push workflow has the commit message but no pull_request context.
+export function mergeSubject(pr) {
+  const feedback = trailingTitleFeedbackId(pr.title);
+  const label = `PR #${pr.number}`;
+  return Number.isSafeInteger(feedback) && feedback > 0
+    ? `(${label}) (Feedback #${feedback})` : label;
+}
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];
 export const REQUIRED_CHECKS = [...MANDATORY_CHECKS, "plan", "ci-admission"];
@@ -37,6 +46,7 @@ export const OPTIONAL_SKIPPED = new Set([
   "check-pr-conflicts",
   "contributor-approval-label",
   "security-backend",
+  // GitHub keeps the matrix expression as the name when the whole job is skipped.
   "security-backend (${{ matrix.shard }})",
   "post-merge-owner-labels",
   "post-merge-test-catalog",
@@ -45,24 +55,64 @@ export const OPTIONAL_SKIPPED = new Set([
 export const HOLD_LABELS = new Set(["hold", "do-not-merge", "wip", "conflict:main"]);
 
 const FULL_SHA = /^[0-9a-f]{40}$/i;
+const REVIEW_DRIVER = /\bdriven by [\w-]+\(([\w-]+)\)/i;
 
-export function latestChecksByName(checkRuns = []) {
+/**
+ * App approvals that do not name the agent that drove them cannot prove
+ * independence, so they are dropped. Change requests always stay.
+ */
+export function independentAppReviews(reviews = [], context = {}) {
+  return (Array.isArray(reviews) ? reviews : []).filter((review) => {
+    if (String(review?.user?.login ?? "").toLowerCase() !== MERGE_APP_LOGIN) return true;
+    if (String(review?.state ?? "").toUpperCase() !== "APPROVED") return true;
+    const drivingActor = REVIEW_DRIVER.exec(review?.body ?? "")?.[1];
+    return Boolean(drivingActor) && isMergeAppDrivingAgentIndependent({ ...context, drivingActor });
+  });
+}
+
+/**
+ * Problems with exact-head CI. Draft and description-only runs add "skipped"
+ * entries beside the real result, so a skip never hides or replaces a result.
+ * A required check that only ever skipped is still missing.
+ */
+export function ciProblems(checkRuns) {
+  const problems = [];
   const latest = new Map();
-  for (const run of Array.isArray(checkRuns) ? checkRuns : []) {
+  for (const run of checkRuns) {
     const name = String(run?.name ?? "").trim();
-    if (!name) continue;
-    const t = Date.parse(run?.completed_at ?? run?.started_at ?? "") || 0;
-    const prev = latest.get(name);
-    if (!prev || t >= prev.time) {
-      latest.set(name, {
-        name,
-        status: String(run?.status ?? "").toLowerCase(),
-        conclusion: String(run?.conclusion ?? "").toLowerCase(),
-        time: t,
-      });
+    if (run?.status !== "completed") {
+      problems.push(`Check ${name} is still ${run?.status || "pending"}.`);
+      continue;
+    }
+    if (run.conclusion === "skipped") continue;
+    const time = Date.parse(run.completed_at ?? "") || 0;
+    const previous = latest.get(name);
+    // On a tie, keep the worse result.
+    if (!previous || time > previous.time || (time === previous.time && run.conclusion !== "success")) {
+      latest.set(name, { time, conclusion: run.conclusion });
     }
   }
-  return latest;
+  for (const name of REQUIRED_CHECKS) {
+    if (!latest.has(name)) problems.push(`Missing required check: ${name}.`);
+  }
+  for (const [name, { conclusion }] of latest) {
+    if (conclusion !== "success") problems.push(`Check ${name} did not succeed (${conclusion || "none"}).`);
+  }
+  return problems;
+}
+
+const MAX_PAGES = 10;
+
+/** Read every page, and fail rather than judge a partial list. */
+export async function readAll(get, path, pick = (page) => page) {
+  const rows = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const batch = pick(await get(`${path}?per_page=100&page=${page}`));
+    if (!Array.isArray(batch)) throw new Error("GitHub returned incomplete evidence.");
+    rows.push(...batch);
+    if (batch.length < 100) return rows;
+  }
+  throw new Error("Too much evidence to verify safely.");
 }
 
 export function evaluateAppMergeGate({
@@ -73,7 +123,6 @@ export function evaluateAppMergeGate({
   files = [],
   trustedApprovers = [],
   mainGreen = false,
-  fixesMain = false,
   drivingActor = "",
   fixerActor = "",
   builderActors = [],
@@ -99,21 +148,13 @@ export function evaluateAppMergeGate({
   if (held.length) reasons.push(`PR is held by label(s): ${held.join(", ")}.`);
 
   // Exact-head CI verification
-  const latest = latestChecksByName(checkRuns);
-  for (const name of REQUIRED_CHECKS) {
-    const check = latest.get(name);
-    if (!check) {
-      reasons.push(`Missing required check: ${name}.`);
-    } else if (check.status !== "completed" || check.conclusion !== "success") {
-      reasons.push(`Required check ${name} is not green (${check.status}/${check.conclusion || "none"}).`);
-    }
-  }
-  for (const [name, check] of latest.entries()) {
-    if (REQUIRED_CHECKS.includes(name)) continue;
-    if (check.status !== "completed") {
-      reasons.push(`Selected check ${name} is still ${check.status || "pending"}.`);
-    } else if (check.conclusion !== "success" && !(OPTIONAL_SKIPPED.has(name) && check.conclusion === "skipped")) {
-      reasons.push(`Selected check ${name} did not succeed (${check.conclusion || "none"}).`);
+  reasons.push(...ciProblems(checkRuns));
+  // A job that only ever skipped is fine only when it is expected to skip.
+  const ran = new Set(checkRuns.filter((run) => run?.conclusion !== "skipped").map((run) => run?.name));
+  const onlySkipped = new Set(checkRuns.map((run) => run?.name).filter((name) => !ran.has(name)));
+  for (const name of onlySkipped) {
+    if (!REQUIRED_CHECKS.includes(name) && !OPTIONAL_SKIPPED.has(name)) {
+      reasons.push(`Selected check ${name} did not succeed (skipped).`);
     }
   }
 
@@ -129,15 +170,8 @@ export function evaluateAppMergeGate({
       builderActors.includes(drivingActor)) {
     reasons.push("A verified independent review and independent merge driver are required.");
   }
-  const verdict = shadowReviewVerdict(reviews, wantHead, authorLogin, {
-    trustedApprovers,
-    authorLogin,
-    ownerLogin,
-    ownerActor,
-    drivingActor,
-    fixerActor,
-    builderActors,
-  });
+  const context = { trustedApprovers, authorLogin, ownerLogin, ownerActor, fixerActor, builderActors };
+  const verdict = shadowReviewVerdict(independentAppReviews(reviews, context), wantHead, authorLogin, context);
   if (verdict !== "approved") {
     reasons.push(
       verdict === "changes"
@@ -157,8 +191,8 @@ export function evaluateAppMergeGate({
   }
 
   // Upstream main health gate
-  if (!fixesMain && !mainGreen) {
-    reasons.push("Upstream main is not green on its latest push Lobby startup run (set fixes_main=true only for a main fix).");
+  if (!mainGreen) {
+    reasons.push("Upstream main is not green on its latest push Lobby startup run.");
   }
 
   return { allowed: reasons.length === 0, reasons, verdict, needsHuman };
@@ -218,12 +252,12 @@ export function checksForMerge(checks, head, runId) {
   return checks.filter(c => !placeholders.has(c));
 }
 
-async function authorize(pr, head, generation, actor, mode) {
-  const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+async function authorize(pr, head, generation, actor, mode, env) {
+  const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   const audience = ["game-arena", "merge", pr, head, generation, actor, mode].join(":");
   url.searchParams.set("audience", audience);
   const oidc = await fetch(url, { redirect: "error", headers: {
-    Authorization: "Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+    Authorization: "Bearer " + env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
   }});
   if (!oidc.ok) throw Error("Workflow identity unavailable.");
   const { value } = await oidc.json();
@@ -239,13 +273,12 @@ async function authorize(pr, head, generation, actor, mode) {
   return proof;
 }
 
-async function main() {
-  const env = process.env;
+export async function main(args = process.argv.slice(2), env = process.env) {
   const prNumber = Number(env.PR_NUMBER);
   const headSha = env.HEAD_SHA;
   const drivingActor = env.DRIVING_ACTOR;
   const generation = env.GENERATION;
-  const dryRun = process.argv[2] !== "--execute";
+  const dryRun = args[0] !== "--execute";
   const repo = env.GITHUB_REPOSITORY;
   const token = env.GITHUB_TOKEN;
   if (repo !== "Jayesh-Gaming-World/Game-Arena" || !token || env.GITHUB_REF !== "refs/heads/main" ||
@@ -257,19 +290,19 @@ async function main() {
     throw Error("Unexpected GitHub App installation.");
   }
   const mode = !dryRun || env.REQUIRE_ACTION === "true" ? "execute" : "dry";
-  const verify = () => authorize(prNumber, headSha, generation, drivingActor, mode);
+  const verify = () => authorize(prNumber, headSha, generation, drivingActor, mode, env);
   const proof = await verify();
   const fixerActor = proof.fixer_actor;
+  const read = (path) => gh(path, token);
   const pr = await gh(`/repos/${repo}/pulls/${prNumber}`, token);
-  const [checksResp, reviews, files, mainRuns] = await Promise.all([
-    gh(`/repos/${repo}/commits/${headSha}/check-runs?per_page=100`, token),
-    gh(`/repos/${repo}/pulls/${prNumber}/reviews?per_page=100`, token),
-    gh(`/repos/${repo}/pulls/${prNumber}/files?per_page=100`, token),
+  const [checkRuns, reviews, files, mainRuns] = await Promise.all([
+    readAll(read, `/repos/${repo}/commits/${headSha}/check-runs`, (page) => page?.check_runs),
+    readAll(read, `/repos/${repo}/pulls/${prNumber}/reviews`),
+    readAll(read, `/repos/${repo}/pulls/${prNumber}/files`),
     gh(`/repos/${repo}/actions/workflows/lobby-smoke.yml/runs?branch=main&event=push&per_page=5`, token),
   ]);
-  if (pr.base?.ref !== "main" || checksResp.total_count !== checksResp.check_runs?.length ||
-      checksResp.total_count >= 100 || !Array.isArray(files) || files.length !== pr.changed_files ||
-      !Array.isArray(reviews) || reviews.length >= 100) throw Error("Incomplete PR evidence.");
+  if (pr.base?.ref !== "main" || !Array.isArray(files) || files.length !== pr.changed_files ||
+      !Array.isArray(reviews)) throw Error("Incomplete PR evidence.");
   const latestMain = (mainRuns?.workflow_runs ?? [])[0];
   const mainGreen = Boolean(latestMain && latestMain.head_sha === pr.base.sha && latestMain.status === "completed" && latestMain.conclusion === "success");
   const approversConfig = JSON.parse(readFileSync(resolve(process.cwd(), "tools/maintainer-approvers.json"), "utf8"));
@@ -277,7 +310,7 @@ async function main() {
   const trustedApprovers = await resolveTrustedApprovers(
     reviews,
     approversConfig,
-    { repo, token },
+    { repo, token, api: "https://api.github.com" },
     {},
     parsedOwner?.valid ? parsedOwner.login : ""
   );
@@ -285,7 +318,7 @@ async function main() {
   const decision = evaluateAppMergeGate({
     pr,
     headSha,
-    checkRuns: checksForMerge(checksResp.check_runs, headSha, proof.ci_run_id),
+    checkRuns: checksForMerge(checkRuns, headSha, proof.ci_run_id),
     reviews,
     files,
     trustedApprovers,
@@ -308,7 +341,7 @@ async function main() {
   }
   const merged = await gh(`/repos/${repo}/pulls/${prNumber}/merge`, token, {
     method: "PUT",
-    body: { sha: headSha, merge_method: "merge" },
+    body: { sha: headSha, merge_method: "merge", commit_title: mergeSubject(pr) },
   });
   if (merged?.merged !== true) throw Error("GitHub did not confirm the merge.");
   console.log(JSON.stringify({ merged: merged?.merged, sha: merged?.sha, message: merged?.message }));

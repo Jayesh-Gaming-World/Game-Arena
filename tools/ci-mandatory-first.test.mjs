@@ -45,7 +45,7 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  const expectedFiles = ["app-merge.yml", "browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
+  const expectedFiles = ["app-merge.yml", "app-review.yml", "browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
   // The conflict-draft workflow is proposed separately; include it once installed.
   if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
   assert.deepEqual(files.sort(), expectedFiles.sort());
@@ -109,11 +109,11 @@ test("no workflow cancels superseded runs on main", () => {
       assert.equal((doc.on ?? doc[true]).pull_request, undefined);
       continue;
     }
-    if (name === "app-merge.yml") {
-      // Feedback #440: the gated App merge workflow runs only on workflow_dispatch,
+    if (name === "app-merge.yml" || name === "app-review.yml") {
+      // Feedback #440 and #482: the gated App workflows run only on workflow_dispatch,
       // one run per pull request, and never cancels a run.
       const doc = loadYaml(text);
-      assert.equal(doc.concurrency.group, "app-merge-" + "$" + "{{ inputs.pr_number }}");
+      assert.equal(doc.concurrency.group, name.replace(".yml", "-") + "$" + "{{ inputs.pr_number }}");
       assert.equal(doc.concurrency["cancel-in-progress"], false);
       assert.deepEqual(Object.keys(doc.on ?? doc[true]), ["workflow_dispatch"]);
       continue;

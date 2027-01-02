@@ -15,7 +15,7 @@ def test_only_merge_role_can_drive_same_account_after_independent_review(live, m
     monkeypatch.setattr(flow, "is_mcp_owner", lambda who, **kw: who in (AUTHOR, OWNER))
     monkeypatch.setattr(flow.jobs, "is_mcp_owner", flow.is_mcp_owner)
     live.update(state="ready", verdict="approved")
-    with pytest.raises(LifecycleError, match="independent"):
+    with pytest.raises(LifecycleError, match="Review role"):
         claim(live, REVIEW, AUTHOR, actor="other-agent")
     finish(claim(live, REVIEW, OWNER), OWNER, outcome="approved")
     with pytest.raises(LifecycleError, match="Merge role"):

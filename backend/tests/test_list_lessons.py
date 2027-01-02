@@ -12,6 +12,8 @@ from test_feedback_mcp import (  # noqa: F401
     ORIGIN, call, client, github, rpc, sign_in,
 )
 
+pytestmark = pytest.mark.reuse_schema
+
 ROOT = Path(__file__).resolve().parents[2]
 FIELDS = {"feedback_id", "learning", "tags", "scope", "game", "pr", "updated_at", "matched"}
 

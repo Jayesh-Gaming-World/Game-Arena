@@ -4,6 +4,8 @@ import pytest
 from app import pr_lifecycle, pr_repair_provenance as provenance
 from test_dev_mode import client  # noqa: F401 - real application fixture
 
+pytestmark = pytest.mark.reuse_schema
+
 PR = 39201
 HEAD = "a" * 40
 PATH = f"/api/pr-repair-provenance/{PR}/{HEAD}"
