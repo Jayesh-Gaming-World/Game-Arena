@@ -321,6 +321,8 @@ async function check(browser, { name, viewport, touch, account }) {
 
       // The shop opens over the game too, and the game picks up the car chosen there.
       for (const [id, car, label] of [["midnight_rs", "Midnight RS", "Midnight RS"], ["dune_gt", "Dune GT", "Dune GT x1.1"]]) {
+        // Phones keep the in-game wallet inside Menu.
+        await press(page.getByRole("button", { name: "Game menu", exact: true }));
         await openShop(20, true);
         await press(inventory);
         await press(button(car + ": Drive"));
