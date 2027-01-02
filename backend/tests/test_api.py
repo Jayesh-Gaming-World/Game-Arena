@@ -598,6 +598,40 @@ def test_challenge_shot_requires_identity(client: TestClient) -> None:
     assert response.status_code == 401
 
 
+# Feedback #267: a shot left unsent on a shared browser must not count for the next player.
+def test_challenge_shot_rejects_another_players_scope(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import auth
+
+    def sign_in(name: str) -> tuple[dict[str, str], str]:
+        monkeypatch.setattr(auth, "verify_google", lambda _token: {"provider_user_id": name, "display_name": name})
+        body = client.post("/api/auth/login", json={"provider": "google", "id_token": name}).json()
+        client.cookies.clear()
+        return {"Authorization": f"Bearer {body['token']}"}, body["player"]["progress_scope"]
+
+    first, first_scope = sign_in("shot-first")
+    second, second_scope = sign_in("shot-second")
+    guest, guest_scope = GUEST_HEADERS, "guest:" + GUEST_HEADERS["X-Guest-Id"]
+
+    def send(headers: dict[str, str], scope: str):
+        return client.post("/api/wallet/shot", headers=headers, json={
+            "event_id": "scoped-shot-1", "made": True, "session_finished": False, "expected_scope": scope,
+        })
+
+    def recorded() -> list[int]:
+        with db.get_connection() as connection:
+            rows = connection.execute("SELECT wallet_id FROM daily_challenge_events").fetchall()
+        return [row["wallet_id"] for row in rows]
+
+    for headers, scope in ((second, first_scope), (guest, first_scope), (first, guest_scope)):
+        refused = send(headers, scope)
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "The active wallet has changed."
+    assert recorded() == []
+    for headers, scope in ((first, first_scope), (second, second_scope), (guest, guest_scope)):
+        assert send(headers, scope).status_code == 200
+    assert len(recorded()) == len(set(recorded())) == 3
+
+
 def test_signed_in_wallet_is_separate_from_guest(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from app import auth
 
