@@ -54,6 +54,17 @@ for a code review of a pull request. "Feedback item" and "feedback report" in
 older text mean the same thing. Tool names, arguments and the required
 ``Feedback: `#<id>` `` header line do not change.
 
+**Search before filing.** Before creating a feedback ticket, call `list_feedback` with
+`similar_to` set to the proposed ticket. Check related terms and the affected
+game or feature too. If the same work exists, do not create another ticket or
+start a second implementation. Report its ID, status, assigned fixer and actor,
+and any live claim. Distinguish assignment from a live lease. If
+`create_feedback` returns `created=false`, stop and inspect the matches.
+Never reword a duplicate to bypass the check. Clarify uncertain scope with
+the requester. Start only explicitly assigned work, verify the stored fixer
+and actor, and stop if a competing start wins. Respect existing leases and
+use the authorized handoff procedure before taking over.
+
 1. **Track the work.** Find the matching Game Arena feedback ticket or create
    one with the requested behavior and acceptance criteria. Mark it
    `in_progress`, verify the status and record its ID before making changes.

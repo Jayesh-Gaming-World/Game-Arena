@@ -517,30 +517,34 @@ class FeedbackMcpCreate(BaseModel):
 
 def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
     """Store a new open report from an MCP writer. Callers must authorize first."""
+    with get_connection() as connection:
+        return insert_report(connection, payload, author)
+
+
+def insert_report(connection, payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
+    """Insert within the caller's transaction."""
     reporter = payload.reporter or FeedbackCreate.clean_name(author[:NAME_MAX])
     # MCP writers sign in with GitHub. Keep an explicit tag, e.g. when relaying a Google player's report.
     if not split_provider(reporter)[1]:
         reporter = tag_provider(reporter, "github")
-    with get_connection() as connection:
-        row = connection.execute(
-            f"""
-            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at, reporter_actor)
-            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), NULL, %s, %s, %s, %s, %s, %s, %s, NULL, %s, 'open', NULL, NULL, NOW(), %s)
-            RETURNING {FEEDBACK_COLUMNS}
-            """,
-            (
-                payload.kind,
-                payload.priority,
-                payload.message,
-                reporter,
-                payload.platform,
-                payload.source,
-                "mcp:" + author.lower(),
-                build_label(),
-                payload.reporter_actor,
-            ),
-        ).fetchone()
-        connection.commit()
+    row = connection.execute(
+        f"""
+        INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at, reporter_actor)
+        VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), NULL, %s, %s, %s, %s, %s, %s, %s, NULL, %s, 'open', NULL, NULL, NOW(), %s)
+        RETURNING {FEEDBACK_COLUMNS}
+        """,
+        (
+            payload.kind,
+            payload.priority,
+            payload.message,
+            reporter,
+            payload.platform,
+            payload.source,
+            "mcp:" + author.lower(),
+            build_label(),
+            payload.reporter_actor,
+        ),
+    ).fetchone()
     return FeedbackOut(**row)
 
 
@@ -921,12 +925,22 @@ def fixer_matches(stored: str | None, wanted: str) -> bool:
     return wanted in (full, split_provider(full)[0].strip())
 
 
+def _fixer_identity(value: str | None) -> tuple[str, str] | None:
+    """Untagged MCP assignments are GitHub logins. Preserve other providers."""
+    name = (value or "").strip().casefold()
+    if not name:
+        return None
+    login, provider = split_provider(name)
+    return login, provider or "GitHub"
+
+
 def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
-            require_fixer_actor: bool = False, resolution_guard=None) -> FeedbackOut:
+            require_fixer_actor: bool = False, resolution_guard=None, triage_identity=None) -> FeedbackOut:
     """Apply changes, recording the fixer.
 
-    An explicit fixer in changes always wins (null clears it and, unless overridden, the
-    fixer actor). Otherwise, when the requested status is in_progress the acting developer
+    MCP starts cannot replace an existing assignment. An explicit handoff uses
+    a separate fixer edit by the assigned account or a maintainer. Otherwise,
+    when the requested status is in_progress the acting developer
     becomes the fixer, and when it is fixed or closed
     the actor fills in a fixer that is still empty. Moving a report into in_progress stamps
     in_progress_at; re-sending in_progress for a report already in progress keeps the original time.
@@ -943,7 +957,15 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
         raise HTTPException(status_code=422, detail="Specify priority, status or learning metadata.")
     assignments = [f"{key} = %s" for key in columns]
     new_status = changes.get("status")
+    mcp_triage = require_fixer_actor and new_status not in ("fixed", "closed")
+    handoff = mcp_triage and new_status != "in_progress" and bool(
+        {"fixer", "fixer_actor", "status"} & changes.keys())
     with get_connection() as connection:
+        # Keep the contributor -> feedback lock order used by lifecycle actions.
+        maintainer = False
+        if handoff and triage_identity is not None:
+            from app.contributors import is_mcp_owner
+            maintainer = is_mcp_owner(triage_identity, connection=connection)
         if resolution_guard is not None:
             resolution_guard(connection, changes)
         for table in ("private_feedback", "feedback"):
@@ -959,6 +981,25 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
                 effective_actor = changes.get("fixer_actor", current["fixer_actor"])
                 if not (effective_actor or "").strip():
                     raise HTTPException(status_code=422, detail=fixer_actor_required_message(new_status))
+            # Both competing starts may have read "open" before entering _update.
+            # Decide only after FOR UPDATE, including for actors sharing a login.
+            if mcp_triage and current["status"] == "in_progress":
+                owner = _fixer_identity(current["fixer"])
+                assigned = current["fixer_actor"]
+                caller = _fixer_identity(actor)
+                if new_status == "in_progress":
+                    target = _fixer_identity(changes.get("fixer", actor))
+                    if ((owner and (caller != owner or target != owner))
+                            or (assigned and assigned != changes.get("fixer_actor", assigned))):
+                        raise HTTPException(status_code=409, detail=(
+                            f"Feedback #{feedback_id} is already in progress with "
+                            f"{current['fixer'] or 'an unassigned account'} ({assigned or 'actor unknown'}). "
+                            "Stop and coordinate an explicit handoff before starting work."
+                        ))
+                elif handoff and owner and owner != caller and not maintainer:
+                    raise HTTPException(status_code=403, detail=(
+                        "Only the assigned account or a maintainer can reassign or reopen active feedback."
+                    ))
             values: list[object] = [changes[key] for key in columns]
             if "fixer" not in changes and actor and new_status in FIXER_STATUSES:
                 if new_status == "in_progress":
@@ -997,7 +1038,7 @@ def triage(feedback_id: int, payload: FeedbackUpdate, request: Request, response
 
 
 def apply_triage(feedback_id: int, payload: FeedbackUpdate, actor: str | None = None, *,
-                 require_fixer_actor: bool = False) -> FeedbackOut:
+                 require_fixer_actor: bool = False, triage_identity=None) -> FeedbackOut:
     """Triage rules shared with the MCP tools. Callers must authorize first.
 
     Learning metadata (scope, game, tags, learning) can be set on a report in any status,
@@ -1010,7 +1051,8 @@ def apply_triage(feedback_id: int, payload: FeedbackUpdate, actor: str | None = 
     for key in ("status", "priority"):
         if changes.get(key, "") is None:
             del changes[key]
-    return _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor)
+    return _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor,
+                   triage_identity=triage_identity)
 
 
 @router.post("/api/feedback/{feedback_id}/close", response_model=FeedbackOut)
