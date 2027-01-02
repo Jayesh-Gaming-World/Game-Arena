@@ -2,6 +2,14 @@
 export const GAMER_ID_MIN = 3;
 export const GAMER_ID_MAX = 20;
 export const GAMER_ID_MAX_CHANGES = 5;
+export const GAMER_ID_TAKEN = "Already taken — try another or generate a random one";
+
+/** What a failed save means. "bad" needs a different ID; "retry" lets the player send the same ID again. */
+export function saveFailure(httpStatus: number | null, detail = ""): { tone: "bad" | "retry"; message: string } {
+  if (httpStatus === 409) return { tone: "bad", message: GAMER_ID_TAKEN };
+  if (httpStatus === 422) return { tone: "bad", message: detail };
+  return { tone: "retry", message: "Could not save. Try again." };
+}
 
 /** Why a typed value cannot be a Gamer ID, or "" when its format is fine. */
 export function gamerIdFormatProblem(value: string): string {
