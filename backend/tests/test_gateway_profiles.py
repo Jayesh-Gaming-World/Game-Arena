@@ -135,3 +135,36 @@ def test_profile_revision_invalidates_approval_and_schedule(tmp_path):
         assert "Profile unavailable" in router.store.schedules()[0]["error"]
 
     asyncio.run(run())
+
+
+def test_profile_checkout_rechecks_revision_and_write_permissions(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.gateway_store import AgentProfile
+
+    router = Router(tmp_path / "profile.json")
+    profile = AgentProfile(**dict(BASE, permissions={"github": "auto", "arena": "auto"}, tool_ids=["arena"]))
+    revision = router.store.edit_profile(profile.actor, 0, profile)["revision"]
+    cfg = router.agents.resolve(dict(actor="solver", profile_revision=revision), ["arena"])
+    turn = AgentTurn(router.agents, ChatRequest(model="test", messages=[{"role":"user", "content":"test"}]),
+                     cfg, False, revision)
+    turn.agent = SimpleNamespace(claim={"pr_number": 7, "head_sha": "a" * 40}, check_claim=AsyncMock())
+    for entry in turn.workspace.definitions():
+        turn.add(*entry, turn.workspace_call)
+
+    async def checkout(workspace, number, head, verify):
+        await verify()
+        return workspace, "checked out"
+
+    monkeypatch.setattr("app.agent_sandbox.turn.checkout_job", checkout)
+    assert asyncio.run(turn.workspace_call("git_checkout_pr", {"number": 7})) == "checked out"
+    turn.check_permission("github", "github_merge_pr", True, True)
+    with pytest.raises(HTTPException, match="permission changed"):
+        turn.check_permission("github", "github_merge_pr", True, False)
+    cfg.permissions["github"] = "read"
+    with pytest.raises(HTTPException, match="permission changed"):
+        asyncio.run(turn.workspace_call("git_checkout_pr", {"number": 7}))
+    cfg.permissions["github"] = "auto"
+    router.store.edit_profile("solver", revision)
+    with pytest.raises(HTTPException, match="deleted"):
+        asyncio.run(turn.workspace_call("git_checkout_pr", {"number": 7}))
