@@ -55,7 +55,7 @@ test("developer feedback sorts by date, priority and status without mutating the
   assert.deepEqual(order("status"), [2, 3, 1]);
   assert.deepEqual(plain(rows.map(r => r.id)), [1, 2, 3]);
   assert.deepEqual(plain(model.summarize(rows)), {
-    total: 3, open: 1, in_progress: 0, fixed: 1, deployed: 0, closed: 1, urgent: 2,
+    total: 3, open: 1, in_progress: 0, fixed: 1, deployed: 0, follow_up: 0, closed: 1, urgent: 2,
   });
 });
 
@@ -407,4 +407,16 @@ test("developer feedback opens on In progress and can still show every report (#
   assert.deepEqual(shown({ ...model.DEFAULT_FILTERS, status: "closed" }), [3]);
   assert.deepEqual(shown(model.NO_FILTERS), [1, 2, 3], "clearing filters shows all statuses");
   assert.match(source("src/dev/FeedbacksPage.web.tsx"), /useState<FeedbackFilters>\(DEFAULT_FILTERS\)/);
+});
+
+test("follow-up uses workflow state independently of status", () => {
+  const data = [row(1, { status: "fixed", follow_up_required: true }), row(2, { status: "deployed" }), row(3, { status: "in_progress", follow_up_required: true })];
+  const pick = filters => plain(model.filterFeedback(data, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+  assert.deepEqual(pick({ followUp: "yes" }), [1, 3]);
+  assert.deepEqual(pick({ followUp: "no" }), [2]);
+  assert.deepEqual(pick({ followUp: "yes", status: "fixed" }), [1]);
+  assert.equal(model.summarize(data).follow_up, 2);
+  assert.equal(model.summarize(data).deployed, 1);
+  assert.equal(model.toDraft(data[0]).status, "fixed");
+  assert.ok(model.DEV_STATUSES.includes("deployed"));
 });

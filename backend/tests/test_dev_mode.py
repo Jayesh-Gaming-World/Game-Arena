@@ -16,7 +16,7 @@ FEEDBACK_KEYS = {
     "pr_details", "implementation", "client_build", "server_build", "created_at",
     "scope", "game", "reported_game", "tags", "learning", "fixer", "in_progress_at",
     "reporter_actor", "fixer_actor",
-    "author_phase", "author_branch", "author_note", "author_phase_at",
+    "author_phase", "author_branch", "author_note", "author_phase_at", "follow_up_required",
 }
 
 
@@ -241,7 +241,7 @@ def test_edit_persists_every_editable_field(client, dev):
     # Marking a report fixed records the developer as its fixer when it had none.
     assert saved == {**report, **changes, "message": "New wording", "reporter": "Dev One",
                      "fixer": "Tester (Google)"}
-    assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [saved]
+    assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [{**saved, "follow_up_required": False}]
 
     cleared = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev,
                            json={"pr_details": "", "implementation": None}).json()["feedback"]
@@ -270,7 +270,7 @@ def test_edit_rejects_invalid_changes(client, dev, changes):
     report = _report(client)
     response = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json=changes)
     assert response.status_code == 422, response.text
-    assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [report]
+    assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [{**report, "follow_up_required": False}]
 
 
 def test_edit_missing_report_is_404(client, dev):
@@ -422,3 +422,21 @@ def test_developer_reported_game_rejects_unknown_games(client, dev, bad):
     listed = client.get("/api/dev/feedback", headers=dev).json()["feedback"]
     assert [row["reported_game"] for row in listed if row["id"] == report["id"]] == ["bullseye"]
 
+
+
+def test_feedback_follow_up_uses_linked_workflow(client, dev):
+    first = _report(client)
+    second = _report(client, message="Other report")
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO pr_workflow (pr_number, feedback_id, owner_login, owner_actor, fixer_login, "
+            "fixer_actor, head_sha, state, next_check_at, updated_at) "
+            "VALUES (9001, %s, 'dev', 'chatgpt', 'dev', 'chatgpt', 'abc', "
+            "'follow_up_required', NOW(), NOW())", (first["id"],)
+        )
+        connection.commit()
+    rows = client.get("/api/dev/feedback", headers=dev).json()["feedback"]
+    assert {row["id"]: row["follow_up_required"] for row in rows} == {
+        first["id"]: True, second["id"]: False,
+    }
+    assert all(row["status"] == "open" for row in rows)
