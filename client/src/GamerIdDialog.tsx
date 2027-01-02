@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { isApiError } from "./api";
 import { checkGamerId, loadGamerIdSuggestions, saveGamerId, type PlayerProfile } from "./auth";
-import { changesLabel, gamerIdFormatProblem, limitFromError, GAMER_ID_MAX } from "./gamerId";
+import { changesLabel, gamerIdFormatProblem, limitFromError, saveFailure, GAMER_ID_MAX, GAMER_ID_TAKEN } from "./gamerId";
 import { PanelClose } from "./PanelHeader";
 
-type Status = { tone: "idle" | "checking" | "ok" | "bad" | "error"; message: string };
+// "retry" is a temporary save failure: the ID already passed its check, so it can be sent again.
+type Status = { tone: "idle" | "checking" | "ok" | "bad" | "error" | "retry"; message: string };
 
 const IDLE: Status = { tone: "idle", message: "3–20 letters or numbers. _ and - can go between them." };
 const AVAILABLE: Status = { tone: "ok", message: "✓ Available" };
-const TAKEN = "Already taken — try another or generate a random one";
 
 /** Picks the first Gamer ID after sign-in, or changes it later from the lobby. */
 export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose, onSignOut }: {
@@ -75,7 +75,7 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
         .then(result => {
           if (mine !== revision.current) return;
           setStatus(result.available ? AVAILABLE
-            : { tone: "bad", message: result.valid ? TAKEN : result.reason });
+            : { tone: "bad", message: result.valid ? GAMER_ID_TAKEN : result.reason });
         })
         .catch(() => {
           if (mine === revision.current) setStatus({ tone: "error", message: "Could not check that ID. Edit it to try again." });
@@ -100,7 +100,7 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
     }
   }
 
-  const canSave = status.tone === "ok" && !saving && !exhausted && !unchanged;
+  const canSave = (status.tone === "ok" || status.tone === "retry") && !saving && !exhausted && !unchanged;
 
   async function save() {
     if (!canSave) return;
@@ -113,11 +113,10 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
         setRemaining(limit.remaining);
         setNextAt(limit.nextAt);
         setStatus(IDLE);
-      } else if (isApiError(error) && error.status === 409) {
-        setStatus({ tone: "bad", message: TAKEN });
-        await refreshSuggestions();
       } else {
-        setStatus({ tone: "error", message: isApiError(error) && error.status === 422 ? error.detail : "Could not save. Try again." });
+        const known = isApiError(error) ? error : null;
+        setStatus(saveFailure(known?.status ?? null, known?.detail));
+        if (known?.status === 409) await refreshSuggestions();
       }
     } finally {
       setSaving(false);
@@ -175,7 +174,7 @@ export function GamerIdDialog({ mode, profile, apiBase, token, onSaved, onClose,
         style={[styles.input, status.tone === "ok" && styles.inputOk, status.tone === "bad" && styles.inputBad, locked && styles.disabled]}
       />
       <Text nativeID="arena-gamer-id-status" accessibilityLiveRegion="polite"
-        style={[styles.status, status.tone === "ok" && styles.statusOk, (status.tone === "bad" || status.tone === "error") && styles.statusBad]}>
+        style={[styles.status, status.tone === "ok" && styles.statusOk, (status.tone === "bad" || status.tone === "error" || status.tone === "retry") && styles.statusBad]}>
         {exhausted ? "Saving is paused until your next change unlocks." : status.message}
       </Text>
       <Pressable

@@ -215,6 +215,19 @@ browser and MCP actions. Supplying a shell, a pipe or a credential path is
 rejected. `pwd` reports a virtual root. Source reads are limited to visible
 regular files up to 256,000 bytes. No arbitrary program runs on the host.
 
+### Automatic read batching
+
+Each agent asks its provider to group independent reads in one response.
+The gateway dispatches up to three eligible calls at a time per turn and
+returns their results in request order. Calls arriving in different model
+responses cannot overlap. Browser actions, Docker jobs, writes, unknown
+tools and approvals run one at a time after preceding reads finish.
+
+Local `terminal_run` calls qualify only when the installed sandbox parses
+the full command as a supported workspace inspection. Without that sandbox,
+terminal calls remain sequential. Existing selection and permission checks
+still apply. Parallel execution never grants a tool or an approval.
+
 ### localhost/mcp
 
 Open **Tools → localhost/mcp**, turn on **Enable**, check individual
