@@ -501,10 +501,11 @@ async function exercise(browser, mobile) {
           { state: "closed", feedback_status: "closed", feedback_id: 425, pr_number: 433,
             message: "Superseded work", duration_seconds: null, updated_at: time(-120) },
         ];
-        rows.push({ state: "review_requested", feedback_id: 998, pr_number: 998, message: "Pending checks",
+        rows.push({ state: "review_requested", feedback_status: "deployed", feedback_id: 998, pr_number: 998, message: "Pending checks",
           updated_at: time(-10), reason: "prerequisites", blocker: "Missing current-head PR owner labels check.",
           next_check_at: time(150) });
-        rows.push({ state: "unlinked", feedback_id: 999, pr_number: null, message: "Needs a PR link", updated_at: time(-10) });
+        rows.push({ state: "unlinked", feedback_status: "deployed", feedback_id: 999, pr_number: null,
+          message: "Needs a PR link", updated_at: time(-10) });
         const filtered = rows.filter(row => {
           if (selected === "pending") return ["in_progress", "fixed"].includes(row.feedback_status);
           if (["feedback_open", "feedback_closed"].includes(selected)) return selected === "feedback_" + row.feedback_status;
