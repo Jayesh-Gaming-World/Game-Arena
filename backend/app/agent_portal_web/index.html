@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Game Arena · Model Router Chat</title>
-  <link rel="stylesheet" href="/assets/gateway.css">
-  <script src="/assets/gateway.js" defer></script>
+  <title>Game Arena · Agent Portal</title>
+  <link rel="stylesheet" href="/assets/agent-portal.css">
+  <script src="/assets/agent-portal.js" defer></script>
 </head>
 <body>
   <header class="masthead row">
     <button id="sidebar-toggle" class="quiet" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg>
     </button>
-    <strong>Game Arena</strong><span class="muted">/</span><h1>Model Router</h1>
+    <strong>Game Arena</strong><span class="muted">/</span><h1>Agent Portal</h1>
     <small class="push" id="gateway-address"></small>
   </header>
   <p id="settings-error" role="alert"></p>
@@ -146,7 +146,7 @@
       <section id="activity" aria-label="Agent activity" hidden></section>
       <div id="transcript" class="transcript" role="log" aria-label="Conversation">
         <div id="empty-chat">
-          <strong>Model Router Chat</strong>
+          <strong>Agent Portal Chat</strong>
           <p class="muted" id="empty-hint">Checking configured models…</p>
           <button type="button" id="setup" class="quiet" hidden>Configure a provider</button>
         </div>

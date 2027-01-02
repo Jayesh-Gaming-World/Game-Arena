@@ -50,7 +50,15 @@ def test_local_browser_and_openclaw_prompt_routing(monkeypatch, tmp_path):
         assert client.get("/", headers={"Host": "game-arena.example:8765"}).status_code == 421
         page = client.get("/")
         assert page.status_code == 200 and "frame-ancestors 'none'" in page.headers["content-security-policy"]
-        assert client.get("/assets/gateway.js").status_code == 200
+        assert "<h1>Agent Portal</h1>" in page.text
+        for ext in ("js", "css"):
+            path = f"/assets/agent-portal.{ext}"
+            assert path in page.text
+            asset = client.get(path)
+            assert asset.status_code == 200 and asset.content
+            assert client.get(f"/assets/gateway.{ext}").content == asset.content
+        assert client.get("/assets/index.html").status_code == 404
+        assert client.get("/assets/agent_portal.py").status_code == 404
         state = client.get("/local/session").json()
         assert {"id": "review"} in state["models"]
         csrf = {"Origin": ORIGIN, "X-Gateway-CSRF": state["csrf"]}

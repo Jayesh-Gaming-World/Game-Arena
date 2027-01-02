@@ -1,10 +1,10 @@
-// Offline browser regression for the standalone local router. No account or key is needed.
+// Offline browser regression for the local Agent Portal. No account or key is needed.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import { resolve } from "node:path";
 
-const assets = resolve(import.meta.dirname, "../backend/app/gateway_web");
+const assets = resolve(import.meta.dirname, "../backend/app/agent_portal_web");
 const origin = "http://127.0.0.1:9001";
 const browser = await chromium.launch({headless:true});
 try {
@@ -29,7 +29,7 @@ try {
       const url = new URL(req.url());
       assert.equal(url.origin,origin);
       if (url.pathname === "/") return route.fulfill({path:resolve(assets,"index.html")});
-      if (["/assets/gateway.js","/assets/gateway.css"].includes(url.pathname))
+      if (["/assets/agent-portal.js","/assets/agent-portal.css"].includes(url.pathname))
         return route.fulfill({path:resolve(assets,url.pathname.slice(8))});
       if (url.pathname === "/local/session") return route.fulfill({json:{
         account:"Developer",connected:true,models:[{id:"Luna"}],csrf:"local",base_url:origin+"/v1"}});
@@ -111,6 +111,8 @@ try {
       };
     });
     await page.goto(origin);
+    assert.equal(await page.title(), "Game Arena · Agent Portal");
+    assert.equal(await page.locator("h1").innerText(), "Agent Portal");
     const get = selector => page.locator(selector);
     await get("#meter b").first().waitFor();
     if (width < 768) await get("#sidebar-toggle").tap();
@@ -181,7 +183,7 @@ try {
     await get("#at").selectOption("8");
     await get("#prompt").fill("Summarize new feedback.");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    if (process.argv.includes("--screenshots")) await page.screenshot({path:"router-"+width+".png",fullPage:true});
+    if (process.argv.includes("--screenshots")) await page.screenshot({path:"agent-portal-"+width+".png",fullPage:true});
     await get("#send").click();
     await get("#schedule-list article").waitFor();
     assert.equal(state.schedules[0].at,8);
@@ -268,7 +270,7 @@ try {
     assert.equal(await get("#unattended").isChecked(),false);
     assert.equal(probes,1);
     assert.deepEqual(errors,[]);
-    console.log("Router chat, tools, schedule and usage passed at",width);
+    console.log("Agent Portal chat, tools, schedule and usage passed at",width);
     await page.close();
   }
 } finally {
