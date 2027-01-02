@@ -2,9 +2,23 @@
 
 Developer → Agent Management separates observed agent capabilities from
 maintainer-assigned roles and configuration. Agent identities, preflight results,
-last activity and presence are read-only. An enabled role is a restriction on
-what an agent may claim, not an access grant. An agent still needs its actual
-GitHub and Feedback permissions, and a detected build/test/fix capability.
+last activity and presence are read-only. Assigned roles restrict what an
+agent can claim. GitHub and Feedback permissions are checked separately.
+
+## Build & Test and Fix
+
+In **Developer → Agent Management**, use **Build & Test** (`build`) for
+building and running tests. **Fix** (`fix`) stays independently assignable.
+Both require repository access, write access to the isolated workspace and
+a reachable Docker daemon. Check the
+[preflight results](agent-collaboration.md#activation-and-capability-qualification)
+in the Agent Registry. If any check fails, assigning the role alone cannot
+make it effective. Refresh the agent's preflight after restoring access.
+
+The standalone Test role is retired. Existing Build assignments retain the
+`build` key and must pass all three checks. A Test-only assignment loses
+`test` without gaining `build`. Review those agents before assigning
+**Build & Test**. Reassigning a role never transfers a PR or a work lease.
 
 ## Assignment and coordination
 

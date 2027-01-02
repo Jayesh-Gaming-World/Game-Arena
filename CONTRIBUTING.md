@@ -157,6 +157,9 @@ CI, and only CI, posts the `ci-review-request:<sha>` comment when a ready PR's c
 #### Claims
 
 - Claim `draft_build` in stage 1 (Build) as soon as the draft opens.
+  Both acquisition and renewal require active registration with the
+  [Build & Test role](docs/pr-lifecycle-claims.md#draft-claim-requirements)
+  (`build`), including repository, workspace write and Docker access.
 - `address_ci_failures`: Build claims this in stage 4 (Fix).
 - Review: App-only/shadow mode uses `pr_review` per round in stage 5. Enforced
   mode uses `claim_distributed_review` and CI merge reservation, never a

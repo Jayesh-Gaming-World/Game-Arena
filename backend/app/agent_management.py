@@ -16,6 +16,7 @@ from app.db import get_connection
 from app.mcp_oauth import Identity
 
 ROLES = (*agent_work.CAPABILITIES, "ci", "review", "merge")
+ROLE_LABELS = {**agent_work.CAPABILITY_LABELS, "ci": "CI", "review": "Review", "merge": "Merge"}
 REVIEW_POLICIES = ("shadow_only", "distributed_enforced")
 DEFAULT_REVIEW_POLICY = "shadow_only"
 MAINTAINER_ROLES = ("ci", "review", "merge")
@@ -28,6 +29,16 @@ AUDIT_LIMIT = 100
 
 class AgentManagementError(Exception):
     """Invalid, unauthorized, or unavailable management policy."""
+
+
+class InactiveAgent(AgentManagementError):
+    def __init__(self, last_active_at):
+        super().__init__("Refresh agent presence before claiming new work.")
+        self.last_active_at = last_active_at
+
+
+class RoleUnavailable(AgentManagementError):
+    """The registered agent lacks the effective role."""
 
 
 class AgentManagementConflict(AgentManagementError):
@@ -49,7 +60,7 @@ def init_agent_management() -> None:
                 login_lower TEXT NOT NULL,
                 actor TEXT NOT NULL,
                 environment TEXT NOT NULL CHECK (environment IN ('local','cloud')),
-                roles TEXT[] NOT NULL CHECK (roles <@ ARRAY['build','test','fix','ci','review','merge']::TEXT[]),
+                roles TEXT[] NOT NULL,
                 enabled BOOLEAN NOT NULL,
                 concurrency_limit INTEGER NOT NULL CHECK (concurrency_limit BETWEEN 1 AND 10),
                 revision BIGINT NOT NULL CHECK (revision > 0),
@@ -57,6 +68,23 @@ def init_agent_management() -> None:
                 PRIMARY KEY (github_user_id, actor, environment)
             )
         """)
+        # Retain even empty explicit policies. Deleting a test-only row would
+        # implicitly give a Docker-capable agent both build and fix permissions.
+        if not connection.execute("""
+            SELECT 1 FROM pg_constraint WHERE conrelid='agent_management_config'::regclass
+              AND conname='agent_management_config_roles_v2_check'
+        """).fetchone():
+            connection.execute("""
+                UPDATE agent_management_config
+                SET roles=array_remove(roles, 'test'), revision=revision+1, updated_at=clock_timestamp()
+                WHERE 'test'=ANY(roles)
+            """)
+            connection.execute("""
+                ALTER TABLE agent_management_config
+                    DROP CONSTRAINT IF EXISTS agent_management_config_roles_check,
+                    ADD CONSTRAINT agent_management_config_roles_v2_check
+                        CHECK (roles <@ ARRAY['build','fix','ci','review','merge']::TEXT[])
+            """)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS agent_management_ci (
                 singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
@@ -102,7 +130,7 @@ def _live_contributor(connection, row: dict, *, lock: bool = True) -> dict | Non
 def config_for_agent(connection, row: dict, *, lock: bool = True) -> dict:
     """Read assigned and effective roles for a server-read registry row.
 
-    Missing configuration keeps legacy build/test/fix capabilities available.
+    Missing configuration keeps preflight-qualified build/fix available.
     Elevated roles are always explicit. A client cannot promote itself by
     editing preflight or by supplying an arbitrary actor name.
     """
@@ -143,9 +171,9 @@ def require_role(connection, identity: Identity, actor: str, environment: str, r
         raise AgentManagementError(str(error)) from error
     config = config_for_agent(connection, row)
     if role not in config["effective_roles"]:
-        raise AgentManagementError(f"Agent does not have an enabled, qualified {role} role.")
+        raise RoleUnavailable(f"Agent does not have an enabled, qualified {role} role.")
     if require_active and not agent_work._is_active(row, agent_work._now(connection)):
-        raise AgentManagementError("Refresh agent presence before claiming new work.")
+        raise InactiveAgent(row["last_active_at"])
     return {**row, **config}
 
 
@@ -172,17 +200,15 @@ def _snapshot(connection) -> dict:
     """, (now, now-agent_work.PRESENCE_TTL, agent_work.MAX_LIST)).fetchall()
     agents = []
     for row in rows:
-        item = agent_work._serialize_agent(row, now, row["busy"])
         config = config_for_agent(connection, row, lock=False)
-        if not config["approved"]:
-            item["availability"] = "inactive"
+        item = agent_work._serialize_agent(row, now, row["busy"], agent_work._capability_policy(row, config))
         agents.append({**item, **config})
     audit = connection.execute("""
         SELECT event_id,actor_user_id,event,agent_id,subject,old,new,created_at
         FROM agent_management_audit ORDER BY event_id DESC LIMIT %s
     """, (AUDIT_LIMIT,)).fetchall()
     return {"agents": agents, "ci": ci_policy(connection,lock=False), "roles": list(ROLES),
-            "audit": audit, "server_time": now.isoformat(), "can_edit": True}
+            "role_labels": ROLE_LABELS, "audit": audit, "server_time": now.isoformat(), "can_edit": True}
 
 
 def developer_snapshot() -> dict:
@@ -323,6 +349,8 @@ def dispatch(name: str, arguments: dict, identity: Identity) -> dict:
         except agent_work.AgentWorkError as error:
             raise AgentManagementError(str(error)) from error
         now = agent_work._now(connection)
-        presence = agent_work._serialize_agent(row,now,bool(agent_work._live_claim(connection,row["agent_id"],now)))
-        return {"agent":{**presence,**config_for_agent(connection,row)}, "ci":ci_policy(connection),
-                "server_time":now.isoformat()}
+        config = config_for_agent(connection, row)
+        busy = bool(agent_work._live_claim(connection, row["agent_id"], now))
+        presence = agent_work._serialize_agent(row, now, busy, agent_work._capability_policy(row, config))
+        return {"agent": {**presence, **config}, "ci": ci_policy(connection),
+                "role_labels": ROLE_LABELS, "server_time": now.isoformat()}

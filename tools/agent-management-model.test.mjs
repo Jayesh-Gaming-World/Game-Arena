@@ -4,9 +4,11 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-const importCode = code => import("data:text/javascript;base64," + Buffer.from(stripTypeScriptTypes(code, { mode: "transform" })).toString("base64"));
-const model = await importCode(read("client/src/dev/agentManagementModel.ts"));
-const agent = { agent_id: 3, approved: true, maintainer: true, capabilities: ["build"], repo_access: true, roles: ["build"], enabled: true, concurrency_limit: 1, config_revision: 5 };
+const moduleUrl = code => "data:text/javascript;base64," + Buffer.from(stripTypeScriptTypes(code, { mode: "transform" })).toString("base64");
+const importCode = code => import(moduleUrl(code));
+const collaboration = moduleUrl(read("client/src/dev/agentCollaborationModel.ts"));
+const model = await importCode(read("client/src/dev/agentManagementModel.ts").replace("./agentCollaborationModel", collaboration));
+const agent = { agent_id: 3, approved: true, maintainer: true, capabilities: ["build"], repo_access: true, workspace_write: true, docker_access: true, roles: ["build"], enabled: true, concurrency_limit: 1, config_revision: 5 };
 
 test("agent settings retain exact revision and update only the policy fields", () => {
   const initial = model.agentDraft(agent);
@@ -30,6 +32,32 @@ test("new roles require current qualification; lost qualifications can be remove
   assert.ok(model.buildAgentSettings(retained, demoted));
   const removed = model.toggleRole(retained, demoted, "review", false);
   assert.deepEqual(model.buildAgentSettings(removed, demoted).roles, ["build"]);
+});
+
+test("Build & Test requires all three checks and remains distinct from Fix", () => {
+  assert.deepEqual(model.ROLE_NAMES, ["build", "fix", "ci", "review", "merge"]);
+  assert.equal(model.ROLE_LABELS.build, "Build & Test");
+  const ready = { ...agent, roles: [], capabilities: ["build", "fix"] };
+  const initial = model.agentDraft(ready);
+  const build = model.toggleRole(initial, ready, "build", true);
+  assert.deepEqual(model.buildAgentSettings(build, ready).roles, ["build"]);
+  for (const missing of ["repo_access", "workspace_write", "docker_access"]) {
+    const blocked = { ...ready, [missing]: false };
+    assert.equal(model.roleAssignable(blocked, "build"), false);
+    assert.equal(model.roleAssignable(blocked, "fix"), false);
+    assert.equal(model.buildAgentSettings(build, blocked), null);
+  }
+  assert.equal(model.roleAssignable({ ...ready, docker_access: false }, "review"), true);
+});
+
+test("retired test grants are never upgraded or sent on a settings save", () => {
+  const legacy = { ...agent, capabilities: ["build", "test", "fix"], roles: ["test"] };
+  const draft = model.agentDraft(legacy);
+  assert.deepEqual(draft.roles, []);
+  assert.equal(model.agentChanged(draft, legacy), false);
+  assert.equal(model.toggleRole(draft, legacy, "test", true), draft);
+  assert.deepEqual(model.buildAgentSettings({ ...draft, concurrency: "2" }, legacy).roles, []);
+  assert.deepEqual(model.agentDraft({ ...legacy, roles: ["build", "test", "fix"] }).roles, ["build", "fix"]);
 });
 
 test("CI pause and concurrency reject invalid input and stale writes", () => {

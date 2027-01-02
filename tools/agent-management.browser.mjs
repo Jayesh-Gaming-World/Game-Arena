@@ -17,11 +17,11 @@ const now = "2026-12-30T10:45:00Z";
 const sha = "49b8a76a102aac6ecf9f4d74eb1e04759debdadc";
 const fixture = {
   server_time: now,
-  roles: ["build", "test", "fix", "ci", "review", "merge"], can_edit: true,
+  roles: ["build", "fix", "ci", "review", "merge"], can_edit: true,
   ci: { paused: false, max_running: 3, revision: 4, review_policy: "shadow_only", review_policy_activated_at: null }, audit: [],
   agents: [
-    { agent_id: 1, login: "vsundramurthy", actor: "chatgpt", environment: "local", repo_access: true, workspace_write: true, docker_access: false, capabilities: ["build"], roles: ["build", "ci"], effective_roles: ["build", "ci"], enabled: true, maintainer: true, approved: true, concurrency_limit: 1, config_revision: 5, availability: "available", last_active_at: "2026-12-30T10:44:48Z" },
-    { agent_id: 2, login: "vsundramurthy", actor: "grok-bot", environment: "local", repo_access: true, workspace_write: true, docker_access: true, capabilities: ["build", "test", "fix"], roles: ["build", "test", "fix"], effective_roles: ["build", "test", "fix"], enabled: true, maintainer: false, approved: true, concurrency_limit: 2, config_revision: 1, availability: "busy", last_active_at: "2026-12-30T10:44:54Z" },
+    { agent_id: 1, login: "vsundramurthy", actor: "chatgpt", environment: "local", repo_access: true, workspace_write: true, docker_access: true, capabilities: ["build", "fix"], roles: ["ci"], effective_roles: ["ci"], enabled: true, maintainer: true, approved: true, concurrency_limit: 1, config_revision: 5, availability: "available", last_active_at: "2026-12-30T10:44:48Z" },
+    { agent_id: 2, login: "vsundramurthy", actor: "grok-bot", environment: "local", repo_access: true, workspace_write: true, docker_access: false, capabilities: [], roles: [], effective_roles: [], enabled: true, maintainer: false, approved: true, concurrency_limit: 2, config_revision: 1, availability: "busy", last_active_at: "2026-12-30T10:44:54Z" },
     { agent_id: 3, login: "example-long-contributor-name", actor: "example-long-actor-name", environment: "cloud", repo_access: false, workspace_write: false, docker_access: false, capabilities: [], roles: ["build"], effective_roles: [], enabled: false, maintainer: false, approved: false, concurrency_limit: 1, config_revision: 3, availability: "inactive", last_active_at: "2026-12-30T10:10:00Z" },
   ],
   review_history: { mode: "shadow_only", review_currency: "historical_only", notice: "Historical only", reviews: [
@@ -138,8 +138,14 @@ async function exercise(browser, viewport, mobile, label) {
     const ci = dialog.getByRole("form", { name: "CI coordinator policy" });
     assert.equal(await dialog.locator(".devam-agent").count(), 3);
     assert.match(await dialog.innerText(), /Official GitHub App review and protected-file approvals remain required/);
-    assert.match(await card.innerText(), /Detected capabilities\s*Build\s*Effective roles\s*Build\s*CI/);
-    assert.equal(await card.getByRole("checkbox", { name: "Test Unavailable" }).isDisabled(), true);
+    assert.match(await card.innerText(), /Detected capabilities\s*Build & Test\s*Fix\s*Effective roles\s*CI/);
+    const buildRole = card.getByRole("checkbox", { name: "Build & Test", exact: true });
+    assert.equal(await buildRole.isChecked(), false);
+    assert.equal(await card.getByRole("checkbox", { name: "Fix", exact: true }).isEnabled(), true);
+    assert.equal(await dialog.getByRole("checkbox", { name: /^Test\b/ }).count(), 0);
+    const withoutDocker = dialog.locator('[data-agent-id="2"]');
+    assert.equal(await withoutDocker.getByRole("checkbox", { name: "Build & Test Unavailable" }).isDisabled(), true);
+    assert.equal(await withoutDocker.getByRole("checkbox", { name: "Fix Unavailable" }).isDisabled(), true);
     assert.equal(await dialog.locator('[data-agent-id="2"]').getByRole("checkbox", { name: "Review Unavailable" }).isDisabled(), true);
     assert.equal(await dialog.locator('[data-agent-id="3"]').getByLabel("Enabled", { exact: true }).isDisabled(), true);
     await assertLayout(dialog, label);
@@ -157,6 +163,7 @@ async function exercise(browser, viewport, mobile, label) {
       assert.fail(label + ": reset did not restore visual state");
     }
     assert.equal(writes.length, 0);
+    await buildRole.check();
     await review.check();
     await card.getByLabel("Concurrency limit").fill("11");
     assert.equal(await card.getByRole("button", { name: "Save agent" }).isDisabled(), true);
@@ -164,7 +171,7 @@ async function exercise(browser, viewport, mobile, label) {
     await card.getByRole("button", { name: "Save agent" }).click();
     await dialog.getByText("Saved vsundramurthy (chatgpt).").waitFor();
     assert.deepEqual(writes[0], { path: `${BASE}/agents/1`, body: { roles: ["build", "ci", "review"], enabled: true, concurrency_limit: 2, revision: 5 } });
-    assert.match(await card.innerText(), /Effective roles\s*Build\s*CI\s*Review/);
+    assert.match(await card.innerText(), /Effective roles\s*Build & Test\s*CI\s*Review/);
     const pause = ci.getByLabel("Request pause of normal CI admissions");
     await pause.check(); await ci.getByLabel("Max running PRs").fill("2");
     await ci.getByRole("button", { name: "Save CI settings" }).click();

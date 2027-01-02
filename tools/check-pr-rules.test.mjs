@@ -566,6 +566,29 @@ test("verified direct maintainers are exempt on every protected path", async () 
   }
 });
 
+test("related feedback and dependencies leave only the primary feedback ID", () => {
+  for (const note of [
+    "Related to #475", "Depends on #475", "Related feedback: #475",
+    "Related to feedback #475", "- **Depends on:** Feedback item `#475`",
+    "This is the server portion of the agent health panel follow-up to feedback #475.",
+    "Related: feedback #475. Depends on feedback #474.",
+  ]) {
+    const r = evaluatePrRules(base({body: base().body + "\n" + note}));
+    assert.equal(r.ok, true, note + " " + r.errors.join(" "));
+    assert.deepEqual(r.feedbackIds, [93]);
+  }
+});
+
+test("context cannot replace the primary header or conceal another implementation", () => {
+  for (const body of [
+    "Related to feedback #93\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+    base().body + "\nRelated to feedback #475. Implements feedback #477.",
+    base().body + "\nDepends on feedback #475\nFeedback: `#477`",
+    base().body + "\nFeedback: `#93`",
+    base().body + "\nRelated to\nFeedback: #475",
+  ]) assert.equal(evaluatePrRules(base({body})).ok, false, body);
+});
+
 test("paired review and CI backend edits still require a verified direct maintainer", () => {
   const input = protectedPr({
     author: "maintainer-one",
@@ -592,4 +615,12 @@ test("explicit feedback suffix matches one header even after PR mentions", () =>
   for (const title of ["Fix (Feedback #219)", "Fix (Feedback #218) extra", "Fix (PR #218)", "Fix (Feedback #abc)"]) {
     assert.equal(evaluatePrRules(base({ title, body })).ok, false, title);
   }
+});
+
+test("a labeled title matches only the primary ticket when the body cites dependencies", () => {
+  const body = base().body + "\nDepends on feedback #475";
+  const result = evaluatePrRules(base({ title: "Fix lobby layout (Feedback #93)", body }));
+  assert.equal(result.ok, true, result.errors.join("\n"));
+  assert.deepEqual(result.feedbackIds, [93]);
+  assert.equal(evaluatePrRules(base({ title: "Fix lobby layout (Feedback #475)", body })).ok, false);
 });

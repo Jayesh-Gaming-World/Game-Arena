@@ -206,6 +206,9 @@ function isCodeFile(path) {
   return CODE_DIRS.some((d) => path.startsWith(d)) && !isTestFile(path) && !/\.test\.[^/]+$|\.spec\.[^/]+$/.test(path);
 }
 
+// Ignore only a relationship's own label, never another reference on the same line.
+const RELATED_LABEL = /\b(?:related(?:[ \t]+to)?|depends[ \t]+on|dependency|follow[- ]up[ \t]+to)\b[*_: \t]+feedback\b/gi;
+const FEEDBACK_HEADER = /^[ \t>*_`-]*feedback(?:[ \t]+item)?[*_`]*[ \t]*:[ \t*_`]*#\s*\d+/gim;
 // Optional markdown emphasis around the label, colon and number.
 const EXPLICIT_FEEDBACK = /\bfeedback(?:\s+item)?\b[*_`]*\s*:?[*_`]*\s*[*_`]*#\s*(\d+)\b/gi;
 
@@ -331,7 +334,7 @@ function withoutLessonReferences(body = "") {
 
 /** Explicit feedback labels in the PR body, such as "Feedback: #N". */
 export function bodyFeedbackIds(body = "") {
-  return explicitFeedbackIds(withoutLessonReferences(body));
+  return explicitFeedbackIds(String(withoutLessonReferences(body)).replace(RELATED_LABEL, ""));
 }
 
 /**
@@ -341,7 +344,7 @@ export function bodyFeedbackIds(body = "") {
  * "pull/N", "pull request #N") are never feedback references.
  */
 export function findFeedbackIds({ title = "", body = "" } = {}) {
-  const ids = new Set(explicitFeedbackIds(`${title ?? ""}\n${withoutLessonReferences(body)}`));
+  const ids = new Set([...explicitFeedbackIds(title), ...bodyFeedbackIds(body)]);
   const trailing = trailingTitleFeedbackId(title);
   if (trailing !== null) ids.add(trailing);
   return [...ids].sort((a, b) => a - b);
@@ -449,6 +452,9 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   const titleId = trailingTitleFeedbackId(title);
   const titleSuffixHint =
     'PR title must end with "(Feedback #<id>)" matching the linked feedback item, for example "Fix lobby layout (Feedback #<id>)".';
+  if ((String(withoutLessonReferences(body)).match(FEEDBACK_HEADER) ?? []).length > 1) {
+    errors.push("Keep one Feedback header. Use Related to or Depends on for context.");
+  }
   if (feedbackIds.length === 0) {
     errors.push(
       "No feedback item referenced. Every PR must reference exactly one Game Arena feedback item " +
@@ -458,7 +464,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   } else if (feedbackIds.length > 1) {
     errors.push(
       `More than one feedback item referenced (${feedbackIds.map((n) => "#" + n).join(", ")}). ` +
-        "Each feedback item ships in its own separate PR; split this PR or reference only the one item it implements. See AGENTS.md.",
+        "Keep one primary item per PR. Use Related to or Depends on for contextual references. See AGENTS.md.",
     );
   }
   if (bodyIds.length === 0 && feedbackIds.length > 0) {

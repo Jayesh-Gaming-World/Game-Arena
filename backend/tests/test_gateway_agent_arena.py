@@ -46,7 +46,7 @@ class Arena:
         self.pr = dict(number=12, owner="dev", head_sha="a"*40, repository="dev/Game-Arena",
                        branch="feat/work", draft=False, base="main", state="open")
         self.generation = 0
-        self.roles = ["build", "test", "fix"]
+        self.roles = ["build", "fix"]
 
     def agent(self, **overrides):
         workspace = dict(login="dev", docker_access=True, repo_access=True, workspace_write=True)
@@ -169,4 +169,64 @@ def test_agent_cleanup_never_releases_expired_or_uncertain_work():
             await agent.close()
             assert ("release_pr_claim" in server.calls) == (case == "active")
             assert "complete_pr_job" not in server.calls
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("case", ["propagated", "stale", "hung", "other_head", "branch", "ready", "expired"])
+def test_after_push_retries_only_stale_reads(monkeypatch, case):
+    from app import gateway_agent_arena as arena
+
+    monkeypatch.setattr(arena, "HEAD_POLL_SECONDS", 0.001)
+    if case in {"hung", "stale"}:
+        monkeypatch.setattr(arena, "HEAD_VERIFY_SECONDS", 0.03)
+
+    async def run():
+        server = Arena()
+        server.pr["draft"] = True
+        agent = server.agent()
+        await agent.connect(True)
+        await agent.call("arena__claim_pr_job", {"pr_number": 12})
+        original = server.job.copy()
+        expected = "b"*40
+        reads = []
+
+        async def observe(number):
+            assert number == 12
+            reads.append(number)
+            # Never replace the claim while GitHub still shows the old head.
+            assert server.generation == 1
+            if case == "hung":
+                await asyncio.Event().wait()
+            if case == "stale" or len(reads) == 1:
+                return dict(server.pr)
+            if case == "expired":
+                agent._expiry = 0
+            changes = {"other_head": {"head_sha": "c"*40}, "branch": {"branch": "feat/other"},
+                       "ready": {"draft": False}}
+            return {**server.pr, "head_sha": expected, **changes.get(case, {})}
+
+        agent.live_pr = observe
+        try:
+            verification = asyncio.wait_for(agent.after_push(12, expected), timeout=1)
+            if case == "propagated":
+                result = await verification
+                assert len(reads) == 2 and result["head_sha"] == expected
+                assert server.generation == 2
+                assert server.job["invocation_id"] == original["invocation_id"]
+            else:
+                with pytest.raises(HTTPException) as error:
+                    await verification
+                if case in {"stale", "hung"}:
+                    assert error.value.status_code == 504
+                    assert "Do not push again" in error.value.detail
+                if case == "stale":
+                    assert len(reads) >= 2
+                else:
+                    assert len(reads) == (1 if case == "hung" else 2)
+                assert server.job == original
+            assert server.calls.count("claim_pr_job") == (2 if case == "propagated" else 1)
+            assert "begin_pr_action" not in server.calls
+        finally:
+            await agent.close()
+
     asyncio.run(run())
