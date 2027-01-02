@@ -60,8 +60,10 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # the unselected backend child can legitimately skip for an empty scope.
 POST_MERGE_JOBS = frozenset(("post-merge-owner-labels", "post-merge-test-catalog",
                              "post-merge-test-catalog / regenerate-test-catalog"))
-OPTIONAL_SKIPPED = POST_MERGE_JOBS | frozenset(("production-alias", "notify-green", "check-pr-conflicts",
-                                               "contributor-approval-label", "security-backend"))
+# A matrix job skipped as a whole keeps its unexpanded name on GitHub.
+EMPTY_BACKEND = frozenset(("security-backend", "security-backend (${{ matrix.shard }})"))
+OPTIONAL_SKIPPED = POST_MERGE_JOBS | EMPTY_BACKEND | frozenset((
+    "production-alias", "notify-green", "check-pr-conflicts", "contributor-approval-label"))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}
 PR = {"pr_number": agent_work._field("integer", minimum=1, maximum=agent_work.MAX_ID)}
