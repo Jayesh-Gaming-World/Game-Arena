@@ -11,6 +11,8 @@ from app import bot_collaboration, ci_queue, db, review_knowledge
 from test_feedback_mcp import client, github, call, rpc, sign_in  # noqa: F401 - shared OAuth fixtures
 
 
+pytestmark = pytest.mark.reuse_schema
+
 HEAD = "1" * 40
 NEXT_HEAD = "2" * 40
 UPSTREAM = "Jayesh-Gaming-World/Game-Arena"
@@ -647,6 +649,40 @@ def test_concurrent_different_replies_only_one_response_persists(client, mailbox
     assert record["response"] == response
 
 
+def _review_evidence(monkeypatch, feedback_id):
+    """Supply upstream evidence separately from the mailbox and MCP caller."""
+    from app import distributed_review, maintainer_ci, workflow_evidence
+
+    reviews = {8891: [], 8892: [], 8893: []}
+
+    def fetch_pr(number):
+        assert number in reviews
+        raw = github_pr(number)
+        raw.update(draft=False, merged=False, mergeable=True, changed_files=1, labels=[],
+                   updated_at="2026-12-30T10:00:00Z",
+                   body=f"Feedback: `#{feedback_id}`\nLifecycle-Owner: {REQUESTER} (chatgpt)\n")
+        raw["user"]["type"] = "User"
+        raw["base"]["sha"] = NEXT_HEAD
+        raw["head"]["ref"] = f"feature/{number}"
+        raw["head"]["repo"]["id"] = 123
+        return raw
+
+    def green_ci(binding, *, protected):
+        assert binding["head_sha"] == HEAD and not protected
+        return 10001
+
+    def permission(path):
+        assert path == f"repos/{UPSTREAM}/collaborators/{OTHER}/permission"
+        return {"user": {"login": OTHER, "id": OTHER_ID}, "permission": "maintain"}
+
+    monkeypatch.setattr(distributed_review, "_fetch_pr", fetch_pr)
+    monkeypatch.setattr(distributed_review, "_fetch_pr_files", lambda number: [{"filename": "client/src/app.ts"}])
+    monkeypatch.setattr(distributed_review, "_fetch_pr_reviews", lambda number: reviews[number])
+    monkeypatch.setattr(maintainer_ci, "verify", green_ci)
+    monkeypatch.setattr(workflow_evidence, "_metadata", permission)
+    return reviews
+
+
 def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, github, monkeypatch):
     """Promote an existing writer in the disposable DB, never through production."""
     from app import contributors
@@ -667,6 +703,7 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
     feedback_id = item["id"]
     ok(client, contributor, "triage_feedback", id=feedback_id, status="in_progress",
        fixer_actor="chatgpt")
+    reviews = _review_evidence(monkeypatch, feedback_id)
     review = dict(actor="review-agent", pr_number=8891, job_type="pr_review",
                   feedback_id=feedback_id, head_sha=HEAD, worker_id="local-primary",
                   invocation_id="shared-review-proof",
@@ -708,6 +745,13 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
         assert ok(client, first_owner, "claim_pr_job", **review)["reason"] == "busy"
         proof = {k: review[k] for k in ("actor","pr_number","job_type","head_sha","worker_id","invocation_id")}
         proof["generation"] = claim_result["job"]["generation"]
+        # A valid lease alone cannot substitute for a verdict on the current head.
+        verdict = {"id": 1, "state": "CHANGES_REQUESTED", "submitted_at": "2026-12-30T10:01:00Z",
+                   "user": {"login": OTHER, "id": OTHER_ID, "type": "User"}, "commit_id": NEXT_HEAD}
+        reviews[8891].append(verdict)
+        stale = rejected(client, candidate, "complete_pr_job", **proof, outcome="changes_requested")
+        assert "independent GitHub verdict" in stale["content"][0]["text"]
+        reviews[8891].append({**verdict, "id": 2, "commit_id": HEAD})
         rejected(client, first_owner, "complete_pr_job", **proof, outcome="changes_requested")
         rejected(client, candidate, "complete_pr_job", **{**proof,"actor":"wrong-agent"}, outcome="changes_requested")
         assert ok(client, candidate, "complete_pr_job", **proof, outcome="changes_requested")["job"]["owner_login"] == OTHER
@@ -742,6 +786,8 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
         assert pending["acquired"]
         pending_proof = {**proof, "pr_number":8893, "invocation_id":"second-review",
                          "generation":pending["job"]["generation"]}
+        # Supply a valid verdict so only the lost role blocks completion.
+        reviews[8893].append({**verdict, "id": 3, "commit_id": HEAD})
         # All privileged tools disappear immediately after role removal; no new OAuth token.
         with db.get_connection() as connection:
             connection.execute("UPDATE approved_contributors SET role='contributor' WHERE github_login_lower=%s", (OTHER,))

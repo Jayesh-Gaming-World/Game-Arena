@@ -30,6 +30,8 @@ export const PROTECTED_PATHS = [
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  "tools/app-merge-gate.mjs",
+  "tools/app-review-gate.mjs",
   "tools/pr-owner-labels.mjs",
   "tools/maintainer-approval-label.mjs",
   "backend/app/distributed_review.py",
@@ -54,6 +56,8 @@ const ALWAYS_APPROVE = new Set([
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  "tools/app-merge-gate.mjs",
+  "tools/app-review-gate.mjs",
   "tools/pr-owner-labels.mjs",
   "tools/maintainer-approval-label.mjs",
   "backend/app/distributed_review.py",
@@ -114,10 +118,14 @@ export function safeInstructionEdit(file) {
   return changed;
 }
 
+// Keep this policy in sync with the server's distributed_review.py.
+const REQUIRE_EXTRA_MAINTAINER_APPROVAL = false;
+
 export function requiresHumanApproval(files, { author = "", owner = "", trustedApprovers = [] } = {}) {
   const trusted = new Set(trustedApprovers.map(v => String(v).toLowerCase()));
   const directMaintainer = author && !/\[bot\]$/i.test(author) &&
     author.toLowerCase() === owner.toLowerCase() && trusted.has(owner.toLowerCase());
+  if (directMaintainer && !REQUIRE_EXTRA_MAINTAINER_APPROVAL) return false;
   return changedPaths(files).some(path => {
     if (!(PROTECTED_PATHS.includes(path) || PROTECTED_PREFIXES.some(p => path.startsWith(p)) || ALWAYS_APPROVE.has(path))) return false;
     if (!directMaintainer || ALWAYS_APPROVE.has(path)) return true;

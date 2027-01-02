@@ -152,7 +152,7 @@ def init_pr_lifecycle() -> None:
                 END IF;
             END $$;
         """)
-        # Only repair execution is delegable; original owner fields remain unchanged.
+        # Repair and validation executors retain the original owner fields.
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS executor_login TEXT")
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS executor_actor TEXT")
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS executor_github_user_id TEXT")
@@ -345,6 +345,7 @@ TOOL_DEFINITIONS = [
           "draft_build requires an active Build & Test worker with repo, workspace and Docker access. "
           "address_ci_failures covers CI failures, merge conflicts and review send-backs; ready_for_review is its deprecated alias. "
           "pr_review is claimed by the reviewer when a review round starts; actor is the reviewer actor. "
+          "Maintainers can claim due unclaimed post_merge_verification across fixers under their own actor. "
           "Dropped claims cool down for three minutes. After lease expiry and action grace, an "
           "unresolved action can be inherited only for reconciliation; do not blindly retry.",
           {**IDENTITY, "feedback_id": PR_NUMBER,
@@ -976,7 +977,22 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
     ).fetchall()
     owner_login, owner_actor = login, actor
     executor = (None, None, None)
-    if job_type not in (REVIEW, MERGE):
+    if coordinated and job_type == POST_MERGE:
+        # The workflow has already checked the live merge and original PR binding.
+        # Keep every job tied to the fixer. Only the lease executor can change.
+        workflow = connection.execute(
+            "SELECT fixer_login, fixer_actor FROM pr_workflow WHERE pr_number=%s AND feedback_id=%s",
+            (pr_number, feedback_id),
+        ).fetchone()
+        if not workflow:
+            raise LifecycleError("Validation requires a verified workflow.")
+        owner_login, owner_actor = workflow["fixer_login"], workflow["fixer_actor"]
+        status = _feedback(connection, feedback_id, owner_login, owner_actor)
+        if (owner_login, owner_actor) != (login, actor):
+            if not is_mcp_owner(identity, connection=connection):
+                raise LifecycleError("Cross-fixer validation requires an active maintainer.")
+            executor = (login, actor, identity.user_id)
+    elif job_type not in (REVIEW, MERGE):
         try:
             status = _feedback(connection, feedback_id, login, actor)
         except LifecycleError:
@@ -1176,7 +1192,7 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
     if job_type in (REVIEW, MERGE):
         _owned(row, login, actor)
         status = _review_feedback(connection, row["feedback_id"], identity)
-    elif job_type == READY and row is not None and row["executor_login"] is not None:
+    elif job_type in (READY, POST_MERGE) and row is not None and row["executor_login"] is not None:
         if not _is_delegate(connection, row, login, actor, identity):
             raise LifecycleError("Only the current authenticated active maintainer executor may mutate this claim.")
     else:
@@ -1233,8 +1249,9 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
             """, (candidate, pr_number, job_type))
         if action == "sync_fork":
             existing = connection.execute(
-                "SELECT 1 FROM pr_lifecycle_jobs WHERE owner_login = %s AND active_action = 'sync_fork'",
-                (login,),
+                """SELECT 1 FROM pr_lifecycle_jobs WHERE active_action = 'sync_fork'
+                   AND (owner_login = %s OR COALESCE(executor_login, owner_login) = %s)""",
+                (row["owner_login"], login),
             ).fetchone()
             if existing:
                 raise LifecycleError("Fork sync is already locked for this contributor.")
@@ -1432,73 +1449,96 @@ def _stored_report(connection, feedback_id: int):
     return None
 
 
-def require_post_merge_claim_to_close(feedback_id: int, login: str, pr_details: object,
-                                     claim_id: object = None) -> None:
-    """Reject closing a PR-backed report unless its post-merge claim is valid.
-
-    A report is PR-backed when its stored or newly supplied pr_details references a
-    pull request, or when a post_merge_verification job is recorded for it. Such a
-    report may be closed only when that job is completed, or is held by this GitHub
-    login with an unexpired lease. When claim_id is supplied it must equal the job's
-    current generation, so a superseded (fenced) claim is rejected. Reports without
-    any linked PR are not gated. A missing report is left to the normal not-found path.
-    """
+def guard_resolution(connection, identity, feedback_id, changes, claim_id, validator_actor):
+    """Fence MCP feedback writes in the transaction that updates the report."""
     claim_id = validate_close_claim_id(claim_id)
-    login = (login or "").strip().casefold()
-    with get_connection() as connection:
-        now = _lock(connection)
-        report = _stored_report(connection, feedback_id)
-        if report is None:
+    login = identity.login.casefold()
+    now = _lock(connection)
+    report = _stored_report(connection, feedback_id)
+    if report is None:
+        return
+    pr_details = changes.get("pr_details")
+    prs = linked_pr_numbers(report["pr_details"], pr_details)
+    delegated = connection.execute("""
+        SELECT j.*, w.pr_number AS verified_pr FROM pr_lifecycle_jobs j
+        LEFT JOIN pr_workflow w ON w.pr_number=j.pr_number AND w.feedback_id=j.feedback_id
+          AND w.state='validation_in_progress' AND w.source='lifecycle'
+          AND w.generation=j.generation AND w.head_sha=j.head_sha
+          AND w.github_login=j.executor_login AND w.actor=j.executor_actor
+          AND w.lease_expires_at>%s
+        WHERE j.feedback_id=%s AND j.job_type='post_merge_verification'
+          AND j.executor_login IS NOT NULL AND j.completed_at IS NULL
+    """, (now, feedback_id)).fetchall()
+    if delegated or validator_actor is not None:
+        operation = "mark_fixed" if changes["status"] == "fixed" else "close_feedback"
+        if len(delegated) != 1:
+            raise LifecycleError("A unique active maintainer validation claim is required.")
+        job = delegated[0]
+        if (job["verified_pr"] not in linked_pr_numbers(None, pr_details)
+                or claim_id not in (job["action_started_generation"], job["action_retry_generation"])
+                or job["generation"] != claim_id or not _active(job, now)
+                or job["active_action"] != operation
+                or not _is_delegate(connection, job, login, validator_actor, identity)):
+            raise LifecycleError("Use the current validator_actor, claim_id and reserved validation action.")
+        status = _feedback(connection, feedback_id, job["owner_login"], job["actor"])
+        if not _action_eligible(operation, status):
+            raise LifecycleError("Reconcile the existing feedback status before retrying.")
+        if "fixer" in changes or "fixer_actor" in changes:
+            raise LifecycleError("Omit fixer and fixer_actor when validating another worker's feedback.")
+        return
+    if changes["status"] == "closed":
+        _require_close(connection, feedback_id, login, claim_id, report, prs, now)
+
+
+def _require_close(connection, feedback_id, login, claim_id, report, prs, now):
+    tracked = connection.execute("""
+        SELECT pr_number,state,generation,github_login,lease_expires_at FROM pr_workflow
+        WHERE feedback_id=%s AND state NOT IN ('closed','cancelled')
+    """, (feedback_id,)).fetchall()
+    if tracked and not any(
+        entry["pr_number"] in prs and entry["state"] == "validation_in_progress"
+        and entry["github_login"] == login and entry["lease_expires_at"] > now
+        and entry["generation"] == claim_id
+        for entry in tracked
+    ):
+        raise _claim_required("a verified active workflow validation generation is required")
+    jobs = connection.execute(
+        """
+        SELECT * FROM pr_lifecycle_jobs
+        WHERE job_type = 'post_merge_verification'
+          AND (feedback_id = %s OR pr_number = ANY(%s))
+        ORDER BY pr_number
+        """,
+        (feedback_id, sorted(prs)),
+    ).fetchall()
+    own = [job for job in jobs if job["feedback_id"] == feedback_id]
+    if not prs and not own:
+        return
+    if not own:
+        if jobs:
+            raise _claim_required("the linked PR's post_merge_verification job belongs to a different feedback item")
+        listed = ", ".join(f"#{number}" for number in sorted(prs))
+        raise _claim_required(f"no post_merge_verification job exists for PR {listed}")
+    problems = []
+    for job in own:
+        label = f"PR #{job['pr_number']}"
+        if job["owner_login"] != login:
+            problems.append(f"the {label} post_merge_verification job is owned by another contributor")
+            continue
+        fixer_actor = (report["fixer_actor"] or "").strip().casefold()
+        if fixer_actor and job["actor"] != fixer_actor:
+            problems.append(f"the {label} post_merge_verification job belongs to a different fixer actor")
+            continue
+        if claim_id is not None and job["generation"] != claim_id:
+            problems.append(f"claim_id is stale or does not match the current {label} claim generation")
+            continue
+        if job["completed_at"] is not None or _active(job, now):
             return
-        prs = linked_pr_numbers(report["pr_details"], pr_details)
-        tracked = connection.execute("""
-            SELECT pr_number,state,generation,github_login,lease_expires_at FROM pr_workflow
-            WHERE feedback_id=%s AND state NOT IN ('closed','cancelled')
-        """, (feedback_id,)).fetchall()
-        if tracked and not any(
-            entry["pr_number"] in prs and entry["state"] == "validation_in_progress"
-            and entry["github_login"] == login and entry["lease_expires_at"] > now
-            and entry["generation"] == claim_id
-            for entry in tracked
-        ):
-            raise _claim_required("a verified active workflow validation generation is required")
-        jobs = connection.execute(
-            """
-            SELECT * FROM pr_lifecycle_jobs
-            WHERE job_type = 'post_merge_verification'
-              AND (feedback_id = %s OR pr_number = ANY(%s))
-            ORDER BY pr_number
-            """,
-            (feedback_id, sorted(prs)),
-        ).fetchall()
-        own = [job for job in jobs if job["feedback_id"] == feedback_id]
-        if not prs and not own:
-            return
-        if not own:
-            if jobs:
-                raise _claim_required("the linked PR's post_merge_verification job belongs to a different feedback item")
-            listed = ", ".join(f"#{number}" for number in sorted(prs))
-            raise _claim_required(f"no post_merge_verification job exists for PR {listed}")
-        problems = []
-        for job in own:
-            label = f"PR #{job['pr_number']}"
-            if job["owner_login"] != login:
-                problems.append(f"the {label} post_merge_verification job is owned by another contributor")
-                continue
-            fixer_actor = (report["fixer_actor"] or "").strip().casefold()
-            if fixer_actor and job["actor"] != fixer_actor:
-                problems.append(f"the {label} post_merge_verification job belongs to a different fixer actor")
-                continue
-            if claim_id is not None and job["generation"] != claim_id:
-                problems.append(f"claim_id is stale or does not match the current {label} claim generation")
-                continue
-            if job["completed_at"] is not None or _active(job, now):
-                return
-            if job["worker_id"] is None:
-                problems.append(f"the {label} post_merge_verification job is not currently claimed")
-            else:
-                problems.append(f"the {label} post_merge_verification lease has expired")
-        raise _claim_required("; ".join(problems))
+        if job["worker_id"] is None:
+            problems.append(f"the {label} post_merge_verification job is not currently claimed")
+        else:
+            problems.append(f"the {label} post_merge_verification lease has expired")
+    raise _claim_required("; ".join(problems))
 
 
 def _review_visible_to_owner(connection, review, login, actor):
@@ -1545,10 +1585,13 @@ def dispatch(name: str, args: dict, login: str, *, identity=None, transaction=No
             return {"delegations": [_serialize(row) for row in rows]}
         if name == "list_pr_jobs":
             limit = _positive_int(args.get("limit", 50), "limit", 200)
+            validator_id = identity.user_id if is_mcp_owner(identity, connection=connection) else None
             rows = connection.execute("""
-                SELECT * FROM pr_lifecycle_jobs WHERE owner_login = %s AND actor = %s
+                SELECT * FROM pr_lifecycle_jobs WHERE (owner_login = %s AND actor = %s)
+                   OR (job_type = 'post_merge_verification' AND executor_login = %s
+                       AND executor_actor = %s AND executor_github_user_id = %s)
                 ORDER BY updated_at DESC, pr_number, job_type LIMIT %s
-            """, (login, actor, limit)).fetchall()
+            """, (login, actor, login, actor, validator_id, limit)).fetchall()
             return {"jobs": [_serialize(row) for row in rows]}
         pr_number = _positive_int(args["pr_number"], "pr_number")
         job_type = _choice(args["job_type"], "job_type", INPUT_JOB_TYPES)
@@ -1559,6 +1602,8 @@ def dispatch(name: str, args: dict, login: str, *, identity=None, transaction=No
                 if row["owner_login"] != login and not _review_visible_to_owner(connection, row, login, actor):
                     row = None
             elif row is not None and (row["owner_login"] != login or row["actor"] != actor):
+                if job_type == POST_MERGE and _is_delegate(connection, row, login, actor, identity):
+                    return {"job": _serialize(row)}
                 setting = _delegation(connection, pr_number) if job_type == READY else None
                 if not (job_type == READY and is_mcp_owner(identity, connection=connection)
                         and (_executor(row, login, actor, identity) or (setting and setting["enabled"]))):

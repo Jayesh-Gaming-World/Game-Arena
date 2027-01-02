@@ -28,6 +28,7 @@ async function check(browser, game, slug, selector) {
     const stage = page.locator("#game-frame-" + game).locator(selector);
     await stage.waitFor({ timeout: 90000 });
     await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 90000 });
+    if (game === "basketball") await page.getByRole("button", { name: "Start game", exact: true }).click();
     const widths = [];
     for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080], [1280, 800]]) {
       await page.setViewportSize({ width, height });
@@ -53,7 +54,7 @@ async function check(browser, game, slug, selector) {
 }
 
 async function main() {
-  const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-swiftshader"] });
+  const browser = await chromium.launch({ channel: process.env.ARENA_BROWSER_CHANNEL || "chrome", headless: true, args: ["--enable-unsafe-swiftshader"] });
   try {
     for (const [game, [slug, selector]] of Object.entries(games)) {
       try { await check(browser, game, slug, selector); }

@@ -6,6 +6,8 @@ from test_feedback_mcp import (  # noqa: F401
 )
 
 
+pytestmark = pytest.mark.reuse_schema
+
 def writer(client, github):
     return sign_in(client, github, "jayeshvenkat")[1]["access_token"]
 

@@ -316,10 +316,20 @@ TOOL_DEFINITIONS = [agent_work._tool(
     "get_agent_management_policy", "Read assigned agent roles and CI policy",
     "Read this registered agent's policy, effective eligibility, and global CI pause/limit. "
     "Assignment is not GitHub permission and cannot override current main-red or protected review gates.",
+    agent_work._ACTOR, agent_work._ACTOR_KEYS, True), agent_work._tool(
+    "list_eligible_pr_jobs", "Preview PR job eligibility",
+    "Read this registered agent's visible PR stages, blockers and retry times. "
+    "Advisory only. No claim, reconciliation, queue updates or reservations.",
     agent_work._ACTOR, agent_work._ACTOR_KEYS, True)]
 
 
 def dispatch(name: str, arguments: dict, identity: Identity) -> dict:
+    if name == "list_eligible_pr_jobs" and set(arguments) == set(agent_work._ACTOR_KEYS):
+        from app.pr_eligibility import preview
+        try:
+            return preview(identity, arguments)
+        except agent_work.AgentWorkError as error:
+            raise AgentManagementError(str(error)) from error
     if name != "get_agent_management_policy" or set(arguments) != set(agent_work._ACTOR_KEYS):
         raise AgentManagementError("Unexpected management tool or arguments.")
     with get_connection() as connection:

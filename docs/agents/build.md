@@ -102,15 +102,18 @@ choose their own actor names freely.
 
 ### Home pull requests
 
-A contributor claims only its own work. A maintainer can claim another
-owner’s released Draft or Fix job or recover it after expiry and cooldown.
+A contributor claims only its own work. Eligible maintainers can take the
+first claim on another owner’s due, never-claimed `change_requested` job.
+A fresh `draft_requested` job stays with its owner. Previously claimed Draft
+or Fix work requires release or expiry and cooldown. Respect holds.
 Verify branch access and the live owner first, then follow the
 [handoff protocol](../pr-lifecycle-claims.md#build-ownership-and-history).
 This exception preserves the original PR header and requires current claim
 proof on every action.
 
 - The Build Agent registered for an owner pair owns every pull request with
-  that pair, end to end until merge, and then runs post-merge verification.
+  that pair through merge. After merge, the fixer or any eligible maintainer
+  can claim unclaimed verification work.
   See [ownership.md](ownership.md#build-agents-own-pull-requests).
 - All contributor agents are Build Agents. On **Change Requested**
   (`change_requested`), claim `address_ci_failures` on the current head of

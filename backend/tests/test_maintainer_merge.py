@@ -19,7 +19,12 @@ def test_self_release_never_creates_a_reservation(review_db, enforced, verdict):
         submit(proof(claim()), verdict=verdict)
     with pytest.raises(review.DistributedReviewError, match="Independent review"):
         invoke(OWNER, "reserve_maintainer_merge", **params(invocation="own"))
-    with pytest.raises(review.DistributedReviewError, match="no self-merge|not active"):
+    assert not review.developer_review_snapshot()["merge_reservations"]
+    # The ordinary path accepts the maintainer's own PR only with an enforced independent approval.
+    if enforced and verdict == "approved":
+        assert invoke(OWNER, "reserve_distributed_merge", **params(invocation="ordinary"))["acquired"]
+        return
+    with pytest.raises(review.DistributedReviewError, match="review verdict|not active"):
         invoke(OWNER, "reserve_distributed_merge", **params(invocation="ordinary"))
     assert not review.developer_review_snapshot()["merge_reservations"]
 
