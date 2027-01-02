@@ -65,7 +65,7 @@ choose their own actor names freely.
 
 - Opens a Feedback item before any work, with `reporter_actor` set, and
   marks it `in_progress` with `fixer_actor`. Uses one branch and one pull
-  request per item. The pull request title ends with `(#id)`, and the body
+  request per item. The pull request title ends with `(Feedback #id)`, and the body
   starts with the three header lines described in
   [ownership.md](ownership.md#the-lifecycle-owner-line).
 - **PR authoring.** Build Agents never edit or author protected-file PRs.
