@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from app.gateway_agent_arena import ArenaAgent
 from app.gateway_review import REVIEW_TOOLS, Review, review_result
+from app.gateway_merge import AppMerge, CHECK, MERGE
 from app.gateway.sandbox import install_sandbox
 from app.gateway_batching import BATCH_POLICY, ReadBatches
 from app.gateway_auth import GatewayAuthError
@@ -21,7 +22,7 @@ from app.gateway_store import AgentConfig
 from app.gateway_workspace import Workspace
 
 # Publishing and PR state transitions always need a person present.
-PUBLISH = {"github_claim_review", "github_submit_review", "git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft"}
+PUBLISH = {*REVIEW_TOOLS, MERGE, "git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft"}
 LOCAL_CHANGES = {"files_write", "git_commit", "git_push", "github_open_draft"}
 
 
@@ -210,6 +211,10 @@ class AgentTurn(ReadBatches):
                 if self.review.eligible and not self.scheduled:
                     self.add(*entry, self.review.call)
                 continue
+            if entry[2].function.name in (CHECK, MERGE):
+                if not self.scheduled and self.agent and arena.get("registered") and arena.get("maintainer"):
+                    self.add(*entry, AppMerge(self).call)
+                continue
             if entry[0] in GROUPS and entry[2].function.name not in allowed:
                 continue
             self.add(*entry, self.workspace.call)
@@ -241,6 +246,8 @@ class AgentTurn(ReadBatches):
             "use github_submit_review only after full review. Otherwise give advisory findings and explain the blocker. "
             "In shadow_only use the review workflow queue for formal work. Distributed candidates are hints only. "
             "App review eligibility: " + review_status + ". "
+            "For merge questions use github_check_merge_pr with the full current SHA. Only with explicit user "
+            "authorization use github_merge_pr. Never bypass a denial or use the browser or shell to merge. "
             "Report actual results and blockers. No silent retries of writes.")
         if identity.get("ready") and permissions.keys() - {"arena"}:
             policy += "\nCurrent upstream instructions:\n" + await self.workspace.rules()
