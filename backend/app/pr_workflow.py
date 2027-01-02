@@ -51,6 +51,8 @@ def initialize(conn):
             pr_number INTEGER PRIMARY KEY, due_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
         )
     """)
+    from app.workflow_backfill import seed_v2
+    seed_v2(conn)
 
 
 def _get(conn, number):
@@ -149,7 +151,7 @@ def _waiting(row, now):
 
 
 def _start(conn, row, stage, now, proof, performer, source, *, takeover=False):
-    if _waiting(row, now):
+    if row["reason"] == "on_hold" or _waiting(row, now):
         raise LifecycleError("Workflow cooldown or prerequisite retry is pending.")
     if row["lease_expires_at"] and (row["source"] != source or row["state"] != stage+"_in_progress"):
         raise LifecycleError("A different workflow claim is active.")
@@ -215,6 +217,11 @@ def _sync(conn, live, row, now, performer):
     if row and (row["state"] in TERMINAL or _waiting(row, now)):
         return row
     number = live["pr_number"]
+    if row and row["reason"] == "on_hold" and live["state"] == "draft" and row["head_sha"] == live["head_sha"]:
+        return conn.execute("""
+            UPDATE pr_workflow SET last_checked_at=%s,next_check_at=%s
+            WHERE pr_number=%s RETURNING *
+        """, (now, now + RETRY, number)).fetchone()
     if row and (_pending_action(conn, number) or conn.execute("""
         SELECT 1 FROM pr_lifecycle_jobs WHERE pr_number=%s AND completed_at IS NULL
         AND last_verified_action IN ('mark_ready','merge','close_feedback')
@@ -362,17 +369,28 @@ def _refresh(number, performer):
             if performer[2] != "system" and not _authorized(previous, performer):
                 raise LifecycleError("Contributor access is limited to your own work.")
             return previous
-    if not previous and performer[2] in ("system", "maintainer"):
-        from app.workflow_backfill import V1, backfill
-        if number in V1:
+    from app.workflow_backfill import V2, HISTORY_ONLY, backfill_v2
+    if number in HISTORY_ONLY and performer[2] not in ("system", "maintainer"):
+        raise LifecycleError("Historical ownership needs maintainer reconciliation.")
+    if number in V2 and performer[2] in ("system", "maintainer"):
+        with get_connection() as conn:
+            imported = conn.execute("""SELECT blocked_reason FROM pr_history_imports
+                WHERE pr_number=%s AND imported_at IS NOT NULL""", (number,)).fetchone()
+        if not imported:
             from app.workflow_evidence import import_binding
             candidate = import_binding(number)
             if candidate:
                 with get_connection() as conn:
                     now = jobs._lock(conn)
-                    inserted = backfill(conn, candidate, now)
+                    inserted = backfill_v2(conn, candidate, now)
                     if inserted:
                         return inserted
+                    imported = conn.execute("""SELECT blocked_reason FROM pr_history_imports
+                        WHERE pr_number=%s AND imported_at IS NOT NULL""", (number,)).fetchone()
+        if number in HISTORY_ONLY:
+            if not imported or not imported["blocked_reason"]:
+                raise LifecycleError("Historical ownership needs maintainer reconciliation.")
+            return {"pr_number": number, "state": "validation_blocked", "reason": imported["blocked_reason"]}
     live = _observe(number, None, None)
     with get_connection() as conn:
         now = jobs._lock(conn)
@@ -397,6 +415,7 @@ def _discover(stage, performer, limit):
             SELECT * FROM pr_workflow WHERE state=%s AND next_check_at<=%s
             AND COALESCE(reason,'') NOT IN ('feedback_unassigned','feedback_fixed','prerequisites','merge_prerequisites')
             AND (%s OR (fixer_login=%s AND fixer_actor=%s))
+            AND reason IS DISTINCT FROM 'on_hold'
             ORDER BY next_check_at,pr_number LIMIT %s
         """, (stage+"_requested", now, maintainer, *performer[:2], limit)).fetchall()
         return {"jobs": [jobs._serialize(row) for row in rows]}
@@ -553,9 +572,14 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
         return jobs._denied("pr_busy")
     recovery = prior and not prior["completed_at"] and prior["head_sha"] == args["head_sha"] and (
         prior["active_action"] or prior["last_verified_action"] in ("mark_ready", "merge", "close_feedback"))
-    if not row and not recovery:
-        from app.workflow_backfill import backfill
-        row = backfill(conn, live, now)
+    if not recovery:
+        from app.workflow_backfill import V2, HISTORY_ONLY, backfill
+        if number == 441 and live["state"] == "draft" and live["head_sha"] == V2[441].head_sha:
+            return jobs._denied("on_hold")
+        if number in HISTORY_ONLY and live.get("merge_sha") == V2[number].merge_sha:
+            return jobs._denied("validation_blocked")
+        if not row:
+            row = backfill(conn, live, now)
     if not row:
         target, head, _ = _classify(live, None)
         # A different actor cannot turn an untracked, healthy Draft into a
@@ -681,7 +705,11 @@ def dispatch(name, args, identity):
         before = jobs._positive_int(args.get("before_id", jobs.CLAIM_ID_MAX), "before_id", jobs.CLAIM_ID_MAX)
         with get_connection() as conn:
             row = _get(conn, number)
-            if not row or not (_authorized(row, performer) or (row["owner_login"], row["owner_actor"]) == performer[:2]):
+            history_only = not row and performer[2] == "maintainer" and conn.execute("""
+                SELECT 1 FROM pr_history_imports WHERE pr_number=%s AND blocked_reason IS NOT NULL
+            """, (number,)).fetchone()
+            if not history_only and (not row or not (_authorized(row, performer) or
+                                      (row["owner_login"], row["owner_actor"]) == performer[:2])):
                 raise LifecycleError("No matching PR workflow.")
             events = conn.execute("""
                 SELECT * FROM dev_lifecycle_log WHERE pr_number=%s AND id<%s ORDER BY id DESC LIMIT 100
@@ -696,7 +724,7 @@ def dispatch(name, args, identity):
         row = _expire(conn, _get(conn, number), now)
         if row and performer[2] != "maintainer" and not _authorized(row, performer):
             raise LifecycleError("Contributor access is limited to your own work.")
-        if row and name == "claim_pr_job" and _waiting(row, now):
+        if row and name == "claim_pr_job" and (row["reason"] == "on_hold" or _waiting(row, now)):
             return _deferred_claim(row, stage)
         revision = row["updated_at"] if row else None
         prior = jobs._get(conn, number, kind)

@@ -465,6 +465,14 @@ async function exercise(browser, mobile) {
           at:time(-1000+n*60),action:"backfill_github_opened_draft",duration:null,
         }))}});
       }
+      if (path === "/api/dev/git-workflow/dashboard/440/history") {
+        const events = ["merged", "review_approved", "review_commented", "review_requested"].map((action, n) => ({
+          cursor: String(4 - n), stage: n ? "review" : "merge", round_no: 1, rounds: 1,
+          action: "backfill_github_" + action, at: time(-60 - n), state: n ? "ready" : "merged",
+          login: n ? "reviewer" : null, role: "system", duration: null,
+        }));
+        return route.fulfill({ json: { older: null, events } });
+      }
       if (path === "/api/dev/git-workflow/dashboard") {
         const headers = await request.allHeaders();
         assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
@@ -481,6 +489,10 @@ async function exercise(browser, mobile) {
             github_login: "builder", actor: "chatgpt", performer_role: "maintainer", dropped_count: 1,
             reason: "convert_to_draft", updated_at: time(-5), duration_seconds: 81,
             timeline: [{ state: "draft", action: "backfill_github_opened_draft", at: time(-500), role: "system", duration: null }] },
+          ...["feedback_mismatch", "fixer_mismatch", "on_hold"].map((reason, n) => ({
+            state: "validation_requested", feedback_id: 442 + n, pr_number: 440 + n,
+            message: "Imported PR", reason, updated_at: time(-20), duration_seconds: null,
+          })),
           { state: "draft_in_progress", feedback_status: "in_progress", feedback_id: 419, pr_number: 427, message: "Confirm the feedback actor",
             github_login: "dev", actor: "astra", performer_role: "contributor", started_at: time(-60),
             lease_expires_at: time(240), duration_seconds: 60, updated_at: time(-10), timeline: [] },
@@ -507,7 +519,7 @@ async function exercise(browser, mobile) {
           return !selected || row.state === selected;
         });
         return route.fulfill({json:{server_time: time(0),
-          counts: {feedback_in_progress:2,change_requested:1,draft_in_progress:1,validation_in_progress:1,open:1,cancelled:2,closed:1},
+          counts: {validation_requested:3,feedback_in_progress:2,change_requested:1,draft_in_progress:1,validation_in_progress:1,open:1,cancelled:2,closed:1},
           feedback_counts: {open:1,pending:obsoleteClosed ? 6 : 7,closed:obsoleteClosed ? 2 : 1,in_progress:obsoleteClosed ? 5 : 6,fixed:1},
           total: filtered.length, rows: filtered}});
       }
@@ -779,6 +791,23 @@ async function exercise(browser, mobile) {
       await assertLayout(page,dash,"landscape dashboard");
       await page.setViewportSize(size);
     }
+    await press(dash.locator('button[data-state="validation_requested"]'));
+    const imported = dash.locator("article").filter({ hasText: "PR #440" });
+    await imported.getByText("Validation blocked", { exact: true }).waitFor();
+    assert.match(await imported.innerText(), /Verify which feedback item/);
+    const fixer = dash.locator("article").filter({ hasText: "PR #441" });
+    assert.match(await fixer.innerText(), /Validation blocked/);
+    assert.match(await fixer.innerText(), /Verify the assigned fixer/);
+    await dash.getByText("On hold", { exact: true }).waitFor();
+    assert.equal(await dash.getByText("No active claim", { exact: true }).count(), 3);
+    await press(imported.locator("button"));
+    await imported.locator("li").filter({ hasText: "PR merged" }).waitFor();
+    await press(imported.locator("summary").filter({ hasText: "Review" }));
+    for (const action of ["Review requested", "Review comment added", "Review approved"]) {
+      await imported.locator("li").filter({ hasText: action }).waitFor();
+    }
+    assert.equal(await imported.getByText("GitHub", { exact: true }).count(), 1);
+    assert.equal(await imported.getByText("GitHub · @reviewer", { exact: true }).count(), 3);
     assert.deepEqual(await dash.locator("section button").evaluateAll(all => all.slice(0, 4).map(b => b.dataset.state)),
       ["open", "pending", "closed", "feedback_in_progress"]);
     await dashboardFilter("pending").getByText("6 in progress + 1 fixed", {exact:true}).waitFor();
@@ -807,7 +836,7 @@ async function exercise(browser, mobile) {
     await press(dash.locator('[data-state="validation_requested"]'));
     await dash.getByText("No items in this state.").waitFor();
     await press(dash.getByRole("button",{name:"Show all"}));
-    await dash.getByText("All work · 9").waitFor();
+    await dash.getByText("All work · 12").waitFor();
     await press(dashboardFilter("pending"));
     await dash.getByText("Pending · 7").waitFor();
     await press(dash.locator(".prdash-item").filter({hasText:"PR #432"}));

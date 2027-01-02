@@ -29,13 +29,16 @@ const stages = ["draft", "review", "change", "merge", "validation"];
 const queues = ["requested", "in_progress"];
 const words = (key: string) => key.replace(/^validation_/, "post-validation_").replaceAll("_", " ");
 const labels: Record<string, string> = {
-  change_requested: "Change Requested", convert_to_draft: "Ready on GitHub · Move to Draft before editing",
+  change_requested: "Change Requested",
   backfill_v1: "Imported into workflow", backfill_github_opened_draft: "Opened as Draft",
   backfill_github_opened_ready: "Opened as Ready", backfill_github_ready_for_review: "Marked ready for review",
-  backfill_github_convert_to_draft: "Moved to Draft", feedback_unassigned: "Feedback needs a fixer",
+  backfill_github_convert_to_draft: "Moved to Draft", backfill_github_review_requested: "Review requested",
+  backfill_github_review_approved: "Review approved", backfill_github_review_commented: "Review comment added",
+  backfill_github_merged: "PR merged",
+  feedback_unassigned: "Feedback needs a fixer",
   feedback_fixed: "Feedback already marked fixed", closed_obsolete: "Closed as obsolete",
 };
-const label = (key: string) => labels[key] ?? words(key).replace(/^./, c => c.toUpperCase());
+const label = (key: string) => labels[key] ?? words(key.replace(/^backfill_github_/, "")).replace(/^./, c => c.toUpperCase());
 const time = (value: string) => new Date(value).toLocaleString(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
 });
@@ -49,6 +52,13 @@ const actions: Record<string, string> = {
   merge_requested: "Verify merge gates", merge_in_progress: "Confirm merge",
   validation_requested: "Verify merged build", validation_in_progress: "Report validation",
   closed: "None", cancelled: "None", follow_up_required: "Start follow-up work",
+};
+const blockedActions: Record<string, string> = {
+  convert_to_draft: "Ready on GitHub · Move to Draft before editing",
+  feedback_unassigned: "Feedback needs a fixer", feedback_fixed: "Feedback already marked fixed",
+  feedback_mismatch: "Verify which feedback item the PR resolves",
+  fixer_mismatch: "Verify the assigned fixer against the PR owner",
+  on_hold: "Wait for the hold to be lifted",
 };
 type HistoryPage = { events: Event[]; older: string | null };
 type Access = Pick<GitWorkflowToolProps, "apiBase" | "token">;
@@ -105,7 +115,9 @@ function History({ apiBase, token, number, updated }: Access & { number: number;
             <time dateTime={event.at}>{time(event.at)}</time>
             <span>{label(event.action)}{event.detail && " · " + (event.action === "closed_obsolete" ? event.detail : words(event.detail))}
               <small>{label(event.state)}{event.outcome && " · " + words(event.outcome)}</small></span>
-            <span>{event.action.startsWith("backfill_github_") ? "GitHub · @" + event.login : identity(event.login, event.actor, event.role)}</span>
+            <span>{event.action.startsWith("backfill_github_")
+              ? event.login ? "GitHub · @" + event.login : "GitHub"
+              : identity(event.login, event.actor, event.role)}</span>
             <span>{event.duration !== null ? durationLabel(event.duration) : "—"}
               {event.started_at && event.duration !== null && <small>Started {time(event.started_at)}</small>}
               {event.expired_at && <small>Expired {time(event.expired_at)}</small>}
@@ -172,8 +184,11 @@ function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now:
   const finished = ["closed", "cancelled"].includes(row.state);
   // Not a lifecycle stage: a claim has no lease, so it does not show an agent is working.
   const claim = row.state === "feedback_in_progress" ? feedbackClaimSummary(row, Date.parse(now)) : null;
-  const agent = claim ? "Claimed" : finished ? "All Finished" : row.state.endsWith("_in_progress") ? "Agent Working" : "Awaiting Agent";
-  const blocked = row.reason && ["feedback_unassigned", "feedback_fixed", "convert_to_draft"].includes(row.reason);
+  const mismatch = row.reason === "feedback_mismatch" || row.reason === "fixer_mismatch";
+  const status = mismatch ? "Validation blocked" : row.reason === "on_hold" ? "On hold" : label(row.state);
+  const agent = claim ? "Claimed" : finished ? "All Finished" : row.state.endsWith("_in_progress") ? "Agent Working" :
+    mismatch || row.reason === "on_hold" ? "No active claim" : "Awaiting Agent";
+  const nextAction = row.reason && blockedActions[row.reason];
   return <article>
     <button className="prdash-item" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <span>
@@ -181,7 +196,7 @@ function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now:
         <strong className="prdash-title">{row.message}</strong>
       </span>
       <span>
-        <strong data-state={row.state}>{label(row.state)}</strong>
+        <strong data-state={row.state}>{status}</strong>
         {row.state === "cancelled" && row.feedback_status && <small>Feedback · {label(row.feedback_status)}</small>}
         {claim ? <>
           <small className={claim.old ? "prdash-drop" : undefined}>{claim.age}{claim.old && " · Old claim"}</small>
@@ -189,7 +204,7 @@ function Item({ row, now, apiBase, token, onClosed }: Access & { row: Work; now:
         </> : <small>{time(row.updated_at)}</small>}
       </span>
       <span>
-        <strong>{canClose ? "Review for closure" : blocked && row.reason ? label(row.reason) : actions[row.state]}</strong>
+        <strong>{canClose ? "Review for closure" : nextAction || actions[row.state]}</strong>
         {row.lease_expires_at ? <small>Lease ends {time(row.lease_expires_at)}</small> :
           waiting && row.next_check_at ? <small>Next check {time(row.next_check_at)}</small> : null}
       </span>
