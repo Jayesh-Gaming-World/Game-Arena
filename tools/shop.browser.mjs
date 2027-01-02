@@ -319,6 +319,19 @@ async function check(browser, { name, viewport, touch, account }) {
       await shot("garage-shared-inventory");
       await press(garage.getByRole("button", { name: "Close garage", exact: true }));
 
+      // The shop opens over the game too, and the game picks up the car chosen there.
+      for (const [id, car, label] of [["midnight_rs", "Midnight RS", "Midnight RS"], ["dune_gt", "Dune GT", "Dune GT x1.1"]]) {
+        await openShop(20, true);
+        await press(inventory);
+        await press(button(car + ": Drive"));
+        await button(car + ": Driving").waitFor();
+        if (id === "midnight_rs") await shot("over-game");
+        await press(close);
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(wallet.equipped, id);
+        await garageOpen.getByText(label).waitFor();
+      }
+
       // Equipment chosen in the lobby must not change a parked race's bonus.
       const gameButton = name => page.getByRole("button", { name, exact: true });
       await press(gameButton("START RACE"));

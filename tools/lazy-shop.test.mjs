@@ -29,3 +29,9 @@ test("Shop & Inventory is accessible from Arena Currency across the app and game
   assert.match(app, /nativeID="arena-ac-dialog"[\s\S]*nativeID="arena-shop-open"/);
   assert.doesNotMatch(app, /arenaShopButton/);
 });
+
+test("a shop opened over a game closes for a new screen or match and refreshes the garage", () => {
+  assert.match(read("client/App.tsx"),
+    /useEffect\(\(\) => \{ setShopOpen\(false\); \}, \[[^\]]*\bscreen, currentMatch\?\.room\]\);/);
+  assert.match(read("client/src/TurboRush.tsx"), /useGarage\(useGameSessionVisible\(\) && !blocked\)/);
+});

@@ -845,8 +845,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
   const shopOwner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
   const shopVisible = shopOpen && authReady && walletReady && !!shopOwner && !shopBlocked;
-  // Session or owner changes must never leave a stale purchase panel on screen.
-  useEffect(() => { setShopOpen(false); }, [apiBase, shopOwner, sessionToken, guestId]);
+  // Session or owner changes must never leave a stale purchase panel on screen,
+  // and an incoming game or match must never start behind it.
+  useEffect(() => { setShopOpen(false); }, [apiBase, shopOwner, sessionToken, guestId, screen, currentMatch?.room]);
   useEffect(() => {
     if (shopBlocked || !walletReady) setShopOpen(false);
   }, [shopBlocked, walletReady]);
