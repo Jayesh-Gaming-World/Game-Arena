@@ -30,7 +30,7 @@ def seeded_collaboration(client):
         )
         agent_work.dispatch(
             "create_agent_request",
-            {**actor, "capability": "test", "title": "Verify isolated build", "instructions": "Synthetic request.",
+            {**actor, "capability": "build", "title": "Verify isolated build", "instructions": "Synthetic request.",
              "idempotency_key": "dev-test", "head_sha": "b" * 40},
             identity,
         )
@@ -54,10 +54,10 @@ def test_developer_web_session_can_read_agent_collaboration(client, monkeypatch,
     assert len(snapshot["agents"]) == 1
     registered = snapshot["agents"][0]
     assert registered["label"] == "collaboration-dev-test(test-agent)"
-    assert registered["capabilities"] == ["build"]
-    assert registered["detected_capabilities"] == ["build"]
-    assert registered["allowed_capabilities"] == ["build"]
-    assert registered["effective_capabilities"] == ["build"]
+    assert registered["capabilities"] == []
+    assert registered["detected_capabilities"] == []
+    assert registered["allowed_capabilities"] == []
+    assert registered["effective_capabilities"] == []
     assert registered["enabled"] is True
     assert registered["approved"] is True
     assert snapshot["can_manage_agents"] is True
@@ -65,7 +65,7 @@ def test_developer_web_session_can_read_agent_collaboration(client, monkeypatch,
     assert len(snapshot["requests"]) == 1
     work = snapshot["requests"][0]
     assert work["title"] == "Verify isolated build"
-    assert work["capability"] == "test" and work["status"] == "pending"
+    assert work["capability"] == "build" and work["status"] == "pending"
     assert work["head_sha"] == "b" * 40 and work["pr_number"] is None
     assert work["requester_agent_id"] == registered["agent_id"]
     assert snapshot["server_time"]
@@ -112,7 +112,7 @@ def test_agent_collaboration_reflects_persisted_management_policy_across_heartbe
         target = agent_work.dispatch("register_agent", {**actor, "repo_access": True, "workspace_write": True, "docker_access": True}, tgt_id)["agent"]
         work_req = agent_work.dispatch(
             "create_agent_request",
-            {**actor, "capability": "test", "title": "Run suite", "instructions": "Verify build",
+            {**actor, "capability": "build", "title": "Run suite", "instructions": "Verify build",
              "target_agent_id": target["agent_id"], "idempotency_key": "api-persist-1"},
             req_id,
         )["request"]
@@ -127,11 +127,11 @@ def test_agent_collaboration_reflects_persisted_management_policy_across_heartbe
         assert denied_put.status_code == 403
         assert client.get(BASE).status_code == 403
 
-        # Authorized developer denies Test via Agent Management single persisted API.
+        # Authorized developer denies Build & Test via Agent Management single persisted API.
         _web_sign_in(client, monkeypatch)
         updated = client.put(
             f"/api/dev/agent-management/agents/{target['agent_id']}",
-            json={"roles": ["build", "fix"], "enabled": True, "concurrency_limit": 1, "revision": 0},
+            json={"roles": ["fix"], "enabled": True, "concurrency_limit": 1, "revision": 0},
             headers={"Origin": "https://testserver"},
         )
         assert updated.status_code == 200, updated.text
@@ -139,7 +139,7 @@ def test_agent_collaboration_reflects_persisted_management_policy_across_heartbe
         # Stale revision edit is rejected (409) and leaves persisted policy intact.
         stale = client.put(
             f"/api/dev/agent-management/agents/{target['agent_id']}",
-            json={"roles": ["build", "test", "fix"], "enabled": True, "concurrency_limit": 1, "revision": 0},
+            json={"roles": ["build", "fix"], "enabled": True, "concurrency_limit": 1, "revision": 0},
             headers={"Origin": "https://testserver"},
         )
         assert stale.status_code == 409
@@ -152,10 +152,10 @@ def test_agent_collaboration_reflects_persisted_management_policy_across_heartbe
         assert snap["can_manage_agents"] is True
         by_id = {a["agent_id"]: a for a in snap["agents"]}
         t_view = by_id[target["agent_id"]]
-        assert t_view["detected_capabilities"] == ["build", "test", "fix"]
-        assert t_view["allowed_capabilities"] == ["build", "fix"]
-        assert t_view["effective_capabilities"] == ["build", "fix"]
-        assert t_view["capabilities"] == ["build", "fix"]
+        assert t_view["detected_capabilities"] == ["build", "fix"]
+        assert t_view["allowed_capabilities"] == ["fix"]
+        assert t_view["effective_capabilities"] == ["fix"]
+        assert t_view["capabilities"] == ["fix"]
         assert t_view["enabled"] is True and t_view["config_revision"] == 1
         req_view = next(r for r in snap["requests"] if r["request_id"] == work_req["request_id"])
         assert req_view["status"] == "pending"

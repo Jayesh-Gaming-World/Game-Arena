@@ -446,7 +446,12 @@ Each run:
    each due PR with sync_pr_workflow. Cross-check owned work with:
    is:pr is:open author:<github_login> label:actor:<actor>
    is:pr is:merged author:<github_login> label:actor:<actor>
-7. Follow the repository workflow: feedback in_progress, separate branch,
+7. Before claiming or renewing draft_build, register_agent for this actor
+   and environment (local-primary uses local, cloud-standby uses cloud).
+   Verify repo_access, workspace_write and docker_access and confirm the
+   effective build role via get_agent_management_policy. Refresh presence
+   with agent_heartbeat every minute while active.
+   Follow the repository workflow: feedback in_progress, separate branch,
    draft PR with "Feedback: `#<id>`" and "Lifecycle-Owner: <github_login> (<actor>)",
    claim draft_build using claim_pr_job and renew every two minutes. After
    local testing and pushing, reserve mark_ready with begin_pr_action,
@@ -528,7 +533,12 @@ Each run:
    each due PR with sync_pr_workflow. Cross-check owned work with:
    is:pr is:open author:<github_login> label:actor:<actor>
    is:pr is:merged author:<github_login> label:actor:<actor>
-7. Follow the repository workflow: feedback in_progress, separate branch,
+7. Before claiming or renewing draft_build, register_agent for this actor
+   and environment (local-primary uses local, cloud-standby uses cloud).
+   Verify repo_access, workspace_write and docker_access and confirm the
+   effective build role via get_agent_management_policy. Refresh presence
+   with agent_heartbeat every minute while active.
+   Follow the repository workflow: feedback in_progress, separate branch,
    draft PR with "Feedback: `#<id>`" and "Lifecycle-Owner: <github_login> (<actor>)",
    claim draft_build using claim_pr_job and renew every two minutes. After
    local testing and pushing, reserve mark_ready with begin_pr_action,

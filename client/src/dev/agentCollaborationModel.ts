@@ -1,5 +1,5 @@
 /** Read-only Developer projection of MCP work claims, presence and effective permissions. */
-export const CAPABILITIES = ["build", "test", "fix"] as const;
+export const CAPABILITIES = ["build", "fix"] as const;
 export type AgentCapability = typeof CAPABILITIES[number];
 export type AgentAvailability = "available" | "busy" | "inactive";
 export type AgentRequestStatus = "pending" | "in_progress" | "result_submitted" | "closed";
@@ -26,7 +26,7 @@ export interface RegisteredAgent {
 
 export interface AgentWorkRequest {
   request_id: number;
-  capability: AgentCapability;
+  capability: AgentCapability | "test"; // Historical requests can still have the retired capability.
   title: string;
   instructions: string;
   requester_agent_id: number;
@@ -64,7 +64,8 @@ export interface CapabilityPermissionRow {
   allowedLabel: "Allowed" | "Denied" | "Disabled" | "Revoked";
 }
 
-export const CAPABILITY_LABELS: Record<AgentCapability, string> = { build: "Build", test: "Test", fix: "Fix" };
+export const CAPABILITY_LABELS: Record<AgentCapability, string> = { build: "Build & Test", fix: "Fix" };
+export const REQUEST_CAPABILITY_LABELS = { ...CAPABILITY_LABELS, test: "Test (retired)" };
 export const AVAILABILITY_LABELS: Record<AgentAvailability, string> = { available: "Available", busy: "Busy", inactive: "Inactive" };
 export const REQUEST_STATUS_LABELS: Record<AgentRequestStatus, string> = {
   pending: "Pending", in_progress: "In progress", result_submitted: "Result submitted", closed: "Closed",
@@ -82,12 +83,22 @@ export const REQUEST_FILTERS = [
   ["pending", "Pending"], ["in_progress", "In progress"], ["results", "Results"],
 ] as const;
 
+export function agentDetectedCapabilities(agent: RegisteredAgent): AgentCapability[] {
+  // A cached pre-merge snapshot may report Build without a working Docker daemon.
+  if (!PREFLIGHT_CHECKS.every(([key]) => agent[key] === true)) return [];
+  const detected = agent.detected_capabilities ?? agent.capabilities;
+  return CAPABILITIES.filter(capability => detected.includes(capability));
+}
+
 export function agentEffectiveCapabilities(agent: RegisteredAgent): AgentCapability[] {
-  return agent.effective_capabilities ?? agent.capabilities;
+  if (agent.approved === false || agent.enabled === false) return [];
+  const allowed = agent.allowed_capabilities ?? agent.capabilities;
+  const effective = agent.effective_capabilities ?? agent.capabilities;
+  return agentDetectedCapabilities(agent).filter(capability => allowed.includes(capability) && effective.includes(capability));
 }
 
 export function agentCapabilityMatrix(agent: RegisteredAgent): CapabilityPermissionRow[] {
-  const detectedSet = new Set(agent.detected_capabilities ?? agent.capabilities);
+  const detectedSet = new Set(agentDetectedCapabilities(agent));
   const allowedSet = new Set(agent.allowed_capabilities ?? agent.capabilities);
   const effectiveSet = new Set(agentEffectiveCapabilities(agent));
   const approved = agent.approved !== false;
@@ -95,7 +106,7 @@ export function agentCapabilityMatrix(agent: RegisteredAgent): CapabilityPermiss
   return CAPABILITIES.map(capability => {
     const detected = detectedSet.has(capability);
     const allowed = allowedSet.has(capability);
-    const effective = approved && enabled && effectiveSet.has(capability);
+    const effective = effectiveSet.has(capability);
     const allowedLabel = !approved ? "Revoked" : !enabled ? "Disabled" : allowed ? "Allowed" : "Denied";
     return { capability, label: CAPABILITY_LABELS[capability], detected, allowed: approved && enabled && allowed, effective, allowedLabel };
   });

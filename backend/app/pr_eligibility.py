@@ -2,7 +2,7 @@
 from app import agent_management as management, agent_work, github_verification, pr_workflow as flow
 from app.db import get_connection
 
-REQUIRED = {"draft": {"build", "test"}, "change": {"build", "test", "fix"},
+REQUIRED = {"draft": {"build"}, "change": {"build", "fix"},
             "review": {"review"}, "merge": {"merge"}, "validation": {"ci"}}
 MAX_ROWS = 100
 MAX_LIVE = 3
