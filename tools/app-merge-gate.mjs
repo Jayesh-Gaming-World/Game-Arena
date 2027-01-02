@@ -25,9 +25,18 @@ import {
   requiresHumanApproval,
   maintainerApprovedCurrentHead,
   parseLifecycleOwner,
+  trailingTitleFeedbackId,
 } from "./check_pr_rules.mjs";
 import { resolveTrustedApprovers } from "./maintainer_approvers.mjs";
 import { shadowReviewVerdict, MERGE_APP_LOGIN } from "./review_verdict.mjs";
+
+// The push workflow has the commit message but no pull_request context.
+export function mergeSubject(pr) {
+  const feedback = trailingTitleFeedbackId(pr.title);
+  const label = `PR #${pr.number}`;
+  return Number.isSafeInteger(feedback) && feedback > 0
+    ? `${label} · Feedback #${feedback}` : label;
+}
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];
 export const REQUIRED_CHECKS = [...MANDATORY_CHECKS, "plan", "ci-admission"];
@@ -239,7 +248,7 @@ async function main() {
   }
   const merged = await gh(`/repos/${repo}/pulls/${prNumber}/merge`, token, {
     method: "PUT",
-    body: { sha: headSha, merge_method: "merge" },
+    body: { sha: headSha, merge_method: "merge", commit_title: mergeSubject(pr) },
   });
   console.log(JSON.stringify({ merged: merged?.merged, sha: merged?.sha, message: merged?.message }));
 }
