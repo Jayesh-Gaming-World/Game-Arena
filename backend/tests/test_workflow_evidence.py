@@ -145,7 +145,8 @@ def test_live_author_must_match_verified_owner(ready):
 
 def test_unknown_ci_is_pending_and_conflict_is_distinct(ready):
     maintainer_ci.verify.side_effect = review.DistributedReviewError("GitHub unavailable")
-    assert evidence.observe(PR)["ci"] == "pending"
+    observed = evidence.observe(PR)
+    assert observed["ci"] == "pending" and observed["ci_blocker"] == "GitHub unavailable"
     maintainer_ci.verify.side_effect = maintainer_ci.SelectedJobFailed("Tests failed")
     assert evidence.observe(PR)["ci"] == "failed"
     ready["mergeable"] = False

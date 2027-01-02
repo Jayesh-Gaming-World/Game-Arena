@@ -46,7 +46,7 @@ def test_dashboard_is_developer_only(client, dev, monkeypatch):
     assert empty["total"] == 0 and empty["rows"] == [] and not any(empty["counts"].values())
     assert empty["feedback_counts"] == {"open": 0, "in_progress": 0, "fixed": 0, "pending": 0, "closed": 0}
     assert set(empty["counts"]) == {
-        "open", "feedback_in_progress", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
+        "open", "feedback_in_progress", "unlinked", "draft_requested", "draft_in_progress", "change_requested", "change_in_progress",
         "review_requested", "review_in_progress", "merge_requested", "merge_in_progress",
         "validation_requested", "validation_in_progress", "closed", "cancelled", "follow_up_required",
     }
@@ -82,7 +82,8 @@ def test_global_counts_filtered_pagination_and_feedback_fallback(client, dev):
     assert result["total"] == 2 and sum(result["counts"].values()) == 7
     assert result["counts"]["open"] == 1
     assert result["counts"]["closed"] == result["counts"]["review_requested"] == 1
-    assert result["counts"]["validation_requested"] == 2
+    assert result["counts"]["validation_requested"] == 0
+    assert len(page(client, dev, state="unlinked")["rows"]) == 2
     assert result["feedback_counts"] == {"open": 1, "in_progress": 3, "fixed": 1, "pending": 4, "closed": 1}
     assert [r["feedback_id"] for r in page(client, dev, state="feedback_open")["rows"]] == [prequeue]
     assert [r["feedback_id"] for r in page(client, dev, state="feedback_closed")["rows"]] == [906]

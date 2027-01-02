@@ -926,7 +926,7 @@ _DASHBOARD_CTE = _FEEDBACK_CTE + """
     SELECT r.id AS feedback_id, r.message, w.pr_number, w.head_sha, r.status AS feedback_status,
            CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
                 WHEN w.state IS NOT NULL THEN w.state
-                WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
+                WHEN r.status IN ('fixed','deployed') THEN 'unlinked'
                 WHEN r.status = 'in_progress' THEN 'feedback_in_progress'
                 WHEN r.status = 'closed' THEN 'closed' ELSE 'open' END AS state,
            r.fixer, r.in_progress_at, r.author_phase, r.author_branch,
@@ -945,7 +945,7 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
     """Return global state counts and one page of developer-visible work, with no external reads."""
     from app.pr_workflow import RETRY, STAGES, TERMINAL
 
-    counts = dict.fromkeys(("open", "feedback_in_progress", *(f"{stage}_{suffix}" for stage in STAGES.values()
+    counts = dict.fromkeys(("open", "feedback_in_progress", "unlinked", *(f"{stage}_{suffix}" for stage in STAGES.values()
                                       for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
     feedback_filters = {"feedback_open": ["open"], "pending": ["in_progress", "fixed"], "feedback_closed": ["closed"]}
     statuses = feedback_filters.get(state)
@@ -991,6 +991,12 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                    CASE WHEN p.lease_expires_at <= now() THEN p.lease_expires_at + %s
                         ELSE p.next_check_at END AS next_check_at,
                    CASE WHEN p.lease_expires_at <= now() THEN 'cooldown' ELSE p.reason END AS reason,
+                   CASE WHEN p.reason IN ('prerequisites','merge_prerequisites') THEN (
+                       SELECT details FROM dev_lifecycle_log
+                       WHERE pr_number=p.pr_number AND feedback_id=p.feedback_id
+                         AND head_sha=p.head_sha AND action='deferred' AND to_state=p.state
+                       ORDER BY id DESC LIMIT 1
+                   ) END AS blocker,
                    p.updated_at,
                    CASE WHEN p.state = 'feedback_in_progress' THEN p.fixer END AS fixer,
                    CASE WHEN p.state = 'feedback_in_progress' THEN p.in_progress_at END AS claimed_at,

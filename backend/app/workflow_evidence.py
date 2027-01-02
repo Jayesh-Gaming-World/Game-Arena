@@ -179,9 +179,8 @@ def _ready(raw, binding, result, *, check_main):
     except maintainer_ci.SelectedJobFailed:
         result["ci"] = "failed"
         return
-    except review.DistributedReviewError:
-        # Incomplete evidence and missing approvals are not confirmed test failures.
-        pass
+    except review.DistributedReviewError as error:
+        result["ci_blocker"] = str(error)
     reviews = review._fetch_pr_reviews(number)
     with get_connection() as conn:
         owner = review._verify_pr_ownership(conn, binding)
@@ -192,15 +191,17 @@ def _ready(raw, binding, result, *, check_main):
         try:
             review._verified_protected_files(conn, binding, files=files, reviews=eligible)
             result["approvals"] = True
-        except review.DistributedReviewError:
-            pass
-    if check_main and not policy["paused"]:
+        except review.DistributedReviewError as error:
+            result["approval_blocker"] = str(error)
+    if check_main and policy["paused"]:
+        result["main_blocker"] = "Maintainers paused merges."
+    elif check_main:
         try:
             result["main_run_id"] = review._verified_main_green()
             # A PR may be behind main. GitHub mergeability covers conflicts; main itself must be green.
             result["main_green"] = True
-        except review.DistributedReviewError:
-            pass
+        except review.DistributedReviewError as error:
+            result["main_blocker"] = str(error)
 
 
 def observe(pr_number, *, stage=None, login=None):

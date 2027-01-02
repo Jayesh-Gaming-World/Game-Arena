@@ -463,6 +463,7 @@ def test_main_push_wakes_merge_without_waiting_for_retry(live, clock):
     finish(claim(live, jobs.REVIEW, OWNER), OWNER, outcome="approved")
     live.update(main_green=False)
     assert sync()["reason"] == "merge_prerequisites"
+    assert log()[0]["details"] == "Main CI has not been verified."
     live.update(main_green=True)
     clock[0] += timedelta(seconds=1)
     assert not discover("merge")
@@ -486,6 +487,7 @@ def test_failed_read_preserves_hint_until_retry(live, clock, monkeypatch):
     assert not discover("review")
     assert not discover("review")
     assert len(reads) == 1
+    assert log()[0]["details"] == "unavailable"
     clock[0] += timedelta(minutes=3)
     assert [row["pr_number"] for row in discover("review")] == [PR]
     assert len(reads) == 2
@@ -694,6 +696,78 @@ def test_first_repair_claim_cannot_take_untracked_fresh_draft(live):
     with pytest.raises(jobs.LifecycleError, match="abandoned work"):
         claim(live, jobs.DRAFT, OWNER, actor="claude")
     assert claim(live, jobs.DRAFT)["generation"] == 1
+
+
+@pytest.mark.parametrize("kind", [jobs.DRAFT, jobs.READY])
+def test_merged_ready_recovery_only_after_expiry_and_same_head(live, clock, kind):
+    if kind == jobs.READY:
+        live.update(mergeable=False)
+        sync()
+    current = claim(live, kind)
+    action(current, "mark_ready")
+    live.update(state="merged", merge_sha=OTHER_HEAD)
+    assert sync()["state"] == flow.STAGES[kind] + "_in_progress"
+    clock[0] += timedelta(minutes=6)
+    assert sync()["reason"] == "cooldown"
+    clock[0] += timedelta(minutes=3)
+    live["head_sha"] = "c" * 40
+    assert sync()["state"] == flow.STAGES[kind] + "_requested"
+    live["head_sha"] = HEAD
+    assert sync()["state"] == "validation_requested"
+    assert state()["head_sha"] == OTHER_HEAD
+    with db.get_connection() as conn:
+        job = jobs._get(conn, PR, kind)
+        assert job["completed_at"] and not job["active_action"] and not job["last_verified_action"]
+    assert [e["action"] for e in log()].count("ready_superseded_by_merge") == 1
+    with pytest.raises(jobs.LifecycleError):
+        finish(current)
+
+
+def test_missed_push_rechecks_convert_to_draft_after_retry(live, clock):
+    live.update(state="ready", mergeable=False)
+    assert sync()["reason"] == "convert_to_draft"
+    live.update(head_sha=OTHER_HEAD, mergeable=True)
+    assert not discover("review")
+    clock[0] += flow.RETRY
+    assert [job["head_sha"] for job in discover("review")] == [OTHER_HEAD]
+
+
+def test_dashboard_reports_current_blocker_and_clears_after_success(live, clock):
+    from app.dev_git_workflow import dashboard
+
+    live.update(state="ready", ci="pending", ci_blocker="Missing current-head PR owner labels check.")
+    assert sync()["reason"] == "prerequisites"
+    def blocker():
+        return next(r for r in dashboard("review_requested", 50, 0)["rows"] if r["pr_number"] == PR)["blocker"]
+    assert blocker() == live["ci_blocker"] == log()[0]["details"]
+    clock[0] += flow.RETRY
+    live["mergeable"] = None
+    sync()
+    assert "mergeability" in blocker()
+    clock[0] += flow.RETRY
+    live.update(mergeable=True, ci="green")
+    sync()
+    assert blocker() is None
+
+
+def test_reconcile_after_verified_feedback_closure(live, clock):
+    live.update(state="merged", merge_sha=OTHER_HEAD)
+    current = claim(live, jobs.POST_MERGE)
+    for operation, status in [("mark_fixed", "fixed"), ("close_feedback", "closed")]:
+        action(current, operation)
+        apply_close(live["feedback_id"], FeedbackClose(status=status, pr_details=f"PR #{PR}"),
+                    f"{AUTHOR.login} (GitHub)")
+        action(current, operation, done=True)
+    assert sync()["state"] == "validation_in_progress"
+    clock[0] += timedelta(minutes=9)
+    live["merge_sha"] = "c" * 40
+    assert sync()["state"] == "validation_requested"
+    live["merge_sha"] = OTHER_HEAD
+    assert sync()["state"] == "closed"
+    assert sync()["state"] == "closed"
+    assert [e["action"] for e in log()].count("closure_reconciled") == 1
+    with db.get_connection() as conn:
+        assert jobs._get(conn, PR, jobs.POST_MERGE)["completed_at"]
 
 
 def test_same_account_review_through_the_app_needs_role_and_independence(live, clock, monkeypatch):

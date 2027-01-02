@@ -49,10 +49,11 @@ def _runs(binding, workflow, event="pull_request"):
     return sorted(matches.values(), key=lambda run: run["id"], reverse=True)
 
 
-def _jobs(run):
-    if (run.get("status") != "completed" or type(run.get("run_attempt")) is not int
-            or run["run_attempt"] != 1):
-        raise review.DistributedReviewError("CI must be complete on its first attempt.")
+def _jobs(run, check):
+    if type(run.get("run_attempt")) is not int or run["run_attempt"] != 1:
+        raise review.DistributedReviewError(f"{check} requires first-attempt evidence.")
+    if run.get("status") != "completed":
+        raise review.DistributedReviewError(f"{check} has not finished.")
     jobs = {}
     for job in _page(f"/actions/runs/{run['id']}/jobs", "jobs", filter="latest"):
         name = job.get("name")
@@ -70,12 +71,12 @@ def _lobby(binding, protected):
     # Body/title edits recheck rules only. Never piece together a full run
     # from multiple attempts or look past a failed or in-progress full run.
     for run in _runs(binding, "lobby-smoke")[:3]:
-        jobs = _jobs(run)
+        jobs = _jobs(run, "Lobby startup")
         if any(result in ("failure", "timed_out") for name, result in jobs.items()
                if not (protected and name == "enforce-rules")):
             raise SelectedJobFailed("A selected current-head Lobby startup job failed.")
         if not _FULL <= jobs.keys():
-            raise review.DistributedReviewError("A mandatory Lobby startup job is missing.")
+            raise review.DistributedReviewError("Missing required jobs: " + ", ".join(sorted(_FULL - jobs.keys())))
         if (protected and run.get("conclusion") == "failure" and jobs["enforce-rules"] == "failure"):
             # A later review-event checker must revalidate the same rules.
             # Other rule failures remain red on that check.
@@ -100,7 +101,7 @@ def _lobby(binding, protected):
 
 
 def _single_job(run, name, *, approval_may_be_pending=False):
-    jobs = _jobs(run)
+    jobs = _jobs(run, name)
     if jobs.get(name) in ("failure", "timed_out") and not approval_may_be_pending:
         raise SelectedJobFailed(f"Current-head {name} failed.")
     if run.get("conclusion") != "success" or jobs != {name: "success"}:
