@@ -7,13 +7,15 @@
 // label when it does not exist yet), and
 // keeps one owner-tagged note per head for pull requests that are drafts,
 // conflict with main, or whose current head has a ci-needs-main or ci-stopped
-// note. It fails when the line is missing or malformed. It pushes nothing and dispatches no workflow, so it starts no CI run.
+// note. It also removes a stale conflict:main label once GitHub reports the pull
+// request mergeable (feedback #484). It fails when the line is missing or malformed. It pushes nothing and dispatches no workflow, so it starts no CI run.
 //
 // Only Node built-ins are used.
 
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
+import { LABEL as CONFLICT_LABEL } from "./check-pr-conflicts.mjs";
 import { bodyFeedbackIds, changedPaths, PROTECTED_PATHS, PROTECTED_PREFIXES, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
 import { remoteRulesSha, RULE_FILES } from "./rules-sha.mjs";
 
@@ -600,6 +602,22 @@ async function mergeableState(client, pr, { delays = [2000, 4000, 8000], wait = 
   return state;
 }
 
+const labelNames = (pr) => (pr?.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
+
+/**
+ * Remove a stale conflict:main label. Only the main-push conflict check adds it,
+ * so without this a resolved pull request stays on merge hold until main moves.
+ * Decide from a fresh read of GitHub's mergeable boolean: mergeable_state values
+ * such as blocked, behind or unstable do not mean conflicting, and null means
+ * GitHub has not decided yet, so the label stays.
+ */
+async function clearStaleConflictLabel(client, pr) {
+  const fresh = await client.getPullRequest(pr.number);
+  if (fresh?.state !== "open" || fresh.base?.ref !== "main" || fresh.mergeable !== true ||
+      !fresh.head?.sha || fresh.head.sha !== pr.head.sha || !labelNames(fresh).includes(CONFLICT_LABEL)) return false;
+  return client.removeLabel(pr.number, CONFLICT_LABEL);
+}
+
 /**
  * options: { client, registry, prNumber?: number|null, canWrite: boolean, log }
  * prNumber set: handle only that pull request (pull_request events).
@@ -679,6 +697,15 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
 
       const comments = await client.listComments(n);
       const state = await mergeableState(client, detail, wait ? { wait } : {});
+      if (canWrite && state !== "dirty" && detail.base?.ref === "main" && labelNames(detail).includes(CONFLICT_LABEL)) {
+        try {
+          if (await clearStaleConflictLabel(client, detail)) log(`#${n}: removed stale ${CONFLICT_LABEL}`);
+        } catch (err) {
+          // Report it, but still write this pull request's note and check the rest.
+          result.writeErrors.push(`#${n}: ${CONFLICT_LABEL} removal failed: ${err?.message ?? err}`);
+          log(`#${n}: ${CONFLICT_LABEL} removal failed: ${err?.message ?? err}`);
+        }
+      }
       const reasons = attentionReasons({
         isDraft: Boolean(detail.draft ?? pr.draft),
         mergeable: state === "dirty" ? "CONFLICTING" : state,
