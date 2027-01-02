@@ -60,6 +60,24 @@ class MaintainerCiTests(TestCase):
         shard.update(name="security-backend", conclusion="skipped")
         self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
 
+    def test_unexpanded_backend_matrix_name_counts_only_when_skipped(self):
+        # GitHub shows this literal name when the whole matrix job is skipped.
+        literal = "security-backend (${{ matrix.shard }})"
+        rules_only = tuple(name for name in FULL if name != "enforce-rules") + (literal,)
+        self.add_run(12, LOBBY, ("enforce-rules",), rules_only)
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        # A full run whose change needs no backend tests.
+        self.add_run(13, LOBBY, FULL, (literal, "production-alias"))
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 13)
+        job = next(j for j in self.jobs[13] if j["name"] == literal)
+        for changed in (dict(conclusion="success"), dict(conclusion="failure"), dict(conclusion="cancelled"),
+                        dict(name=SHARDS[0]), dict(name="security-backend (${{ matrix.other }})")):
+            with self.subTest(changed=changed), patch.dict(job, changed):
+                self.blocked()
+        # It cannot sit beside real shards.
+        self.jobs[13].append(dict(job, name=SHARDS[0], conclusion="success"))
+        self.blocked()
+
     def test_post_merge_jobs_are_skipped_on_pull_requests(self):
         post_merge_jobs = ("post-merge-owner-labels", "post-merge-test-catalog",
                            "post-merge-test-catalog / regenerate-test-catalog")

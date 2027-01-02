@@ -2,7 +2,10 @@ name: Lobby startup
 # Only main pushes get a custom title. The merge subject supplies both IDs.
 run-name: >-
   ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      ((startsWith(github.event.head_commit.message, 'PR #') ||
+      (startsWith(github.event.head_commit.message, '(PR #') &&
+       format('GameArena Workflow {0}', github.event.head_commit.message) ||
+       (startsWith(github.event.head_commit.message, 'PR #') ||
+        contains(github.event.head_commit.message, '(Feedback #') ||
         contains(github.event.head_commit.message, '(#')) &&
        format('GameArena Workflow · {0}', github.event.head_commit.message) ||
        format('GameArena Workflow · Push {0}', github.run_number)) || '' }}

@@ -10,7 +10,7 @@
 
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./check_pr_rules.mjs";
-import { HOLD_LABELS, REQUIRED_CHECKS } from "./app-merge-gate.mjs";
+import { ciProblems, HOLD_LABELS, readAll } from "./app-merge-gate.mjs";
 import { isMergeAppDrivingAgentIndependent, MERGE_APP_LOGIN, MERGE_APP_OWNER_LOGIN } from "./review_verdict.mjs";
 
 // Keep in step with "Dedicated review and merge GitHub App" in AGENTS.md.
@@ -22,39 +22,7 @@ export const EVENTS = { approved: "APPROVE", changes_requested: "REQUEST_CHANGES
 const STATES = { approved: "APPROVED", changes_requested: "CHANGES_REQUESTED" };
 export const MAX_BODY = 20000;
 const FULL_SHA = /^[0-9a-f]{40}$/;
-const MAX_PAGES = 10;
 const lower = (v) => String(v ?? "").trim().toLowerCase();
-
-/**
- * Problems with exact-head CI. Draft and description-only runs add "skipped"
- * entries beside the real result, so a skip never hides or replaces a result.
- * A required check that only ever skipped is still missing.
- */
-export function ciProblems(checkRuns) {
-  const problems = [];
-  const latest = new Map();
-  for (const run of checkRuns) {
-    const name = String(run?.name ?? "").trim();
-    if (run?.status !== "completed") {
-      problems.push(`Check ${name} is still ${run?.status || "pending"}.`);
-      continue;
-    }
-    if (run.conclusion === "skipped") continue;
-    const time = Date.parse(run.completed_at ?? "") || 0;
-    const previous = latest.get(name);
-    // On a tie, keep the worse result.
-    if (!previous || time > previous.time || (time === previous.time && run.conclusion !== "success")) {
-      latest.set(name, { time, conclusion: run.conclusion });
-    }
-  }
-  for (const name of REQUIRED_CHECKS) {
-    if (!latest.has(name)) problems.push(`Missing required check: ${name}.`);
-  }
-  for (const [name, { conclusion }] of latest) {
-    if (conclusion !== "success") problems.push(`Check ${name} did not succeed (${conclusion || "none"}).`);
-  }
-  return problems;
-}
 
 export function evaluateAppReviewGate({
   pr, headSha, verdict, body, checkRuns = [], reviews = [],
@@ -128,18 +96,6 @@ async function request(url, token, options = {}) {
   });
   if (!res.ok) throw new Error(`GitHub ${options.method ?? "GET"} failed (${res.status}).`);
   return res.json();
-}
-
-/** Read every page, and fail rather than judge a partial list. */
-export async function readAll(get, path, pick = (page) => page) {
-  const rows = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const batch = pick(await get(`${path}?per_page=100&page=${page}`));
-    if (!Array.isArray(batch)) throw new Error("GitHub returned incomplete evidence.");
-    rows.push(...batch);
-    if (batch.length < 100) return rows;
-  }
-  throw new Error("Too much evidence to verify safely.");
 }
 
 export async function run(env, { execute = false, fetchJson = request } = {}) {

@@ -70,7 +70,7 @@ The maintainer role documents are
 All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 - Opens a Feedback item before any work. Uses one branch and one PR per item.
-  The PR title ends with `(#id)`, and the body starts with
+  The PR title ends with `(Feedback #id)`, and the body starts with
   `` Feedback: `#<id>` ``, `Lifecycle-Owner: <github_login> (<actor>)` and
   `Rules: <sha>`, in that order.
 - Opens every PR as a draft and keeps it a draft while the work is
@@ -540,8 +540,9 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     contains any link, including a markdown link, a URL or an id without
     backticks (GitHub turns that into a link to a pull request or issue).
     See [Pull request ownership](docs/agents/ownership.md).
-  - Every pull request title must end with `(#<id>)` matching that same
-    feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
+  - Every new pull request title must end with `(Feedback #<id>)` matching that same
+    feedback ID, for example `Fix lobby layout (Feedback #220)`. Existing titles
+    ending in `(#<id>)` remain valid. `enforce-rules`
     fails when the trailing title ID is missing, when it is a pull-request
     mention such as `PR (#<id>)`, or when it does not match
     `` Feedback: `#<id>` `` in the body. The body line is still required.
@@ -723,7 +724,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   (`outcome: "approved"` or `"changes_requested"`). On approval, CI must
   claim `pr_merge` and reserve the `merge` action on that same head.
 
-  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs` implements this in `shadowReviewVerdict`.
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs`, `tools/app-merge-gate.mjs` implements this in `shadowReviewVerdict`.
   In `distributed_enforced`, use the independent fenced
   `claim_distributed_review` and `submit_distributed_review_verdict` instead;
   do not start a second authoritative legacy review or count a shadow verdict.
@@ -857,7 +858,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   through a human maintainer's account or token. App and distributed
   verdicts cannot satisfy a required human approval.
 
-  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+  In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
   An App approval never counts where the protected-file policy requires
   human maintainer approval. Maintainers must not give agents tokens
   that can submit reviews as them. Maintainers are the accounts with the
@@ -888,7 +889,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   with the maintainer's push token, never as the App.
   Apply the protected-file approval policy to the current head.
   Every PR requires independent review, including maintainer PRs.
-  After approval, only CI may merge and it cannot merge its own PR.
+  After approval, only maintainers may merge, including their own PR; contributors cannot.
   All required checks and GitHub branch protections still apply.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
@@ -994,7 +995,7 @@ per AGENTS.md.
    and include the summary and test results in the body, with exactly one
    feedback reference, `` Feedback: `#<id>` ``, and the owner line
    `Lifecycle-Owner: <github_login> (<actor>)`. End the pull request title
-   with `(#<id>)` matching that feedback ID. `enforce-rules` requires all three.
+   with `(Feedback #<id>)` matching that feedback ID. `enforce-rules` requires all three.
 4. Verify the source fork, branch, head SHA, target branch and changed
    files on GitHub. Save the PR URL and feedback ID in your work log.
 

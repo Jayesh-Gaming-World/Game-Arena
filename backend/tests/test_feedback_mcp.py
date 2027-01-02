@@ -904,6 +904,17 @@ def test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle():
         assert expected in INSTRUCTIONS
 
 
+def test_feedback_tools_call_items_feedback_tickets_and_keep_review_for_code():
+    from app.feedback_mcp import INSTRUCTIONS, TOOLS_BY_NAME
+
+    # Some clients cut long instructions off, so the wording rule stays near the start.
+    assert '"feedback ticket" and use "review" only for a code review' in INSTRUCTIONS[:300]
+    for name in ("list_feedback", "create_feedback", "triage_feedback", "close_feedback", "close_obsolete_feedback"):
+        description = TOOLS_BY_NAME[name]["description"]
+        assert "feedback ticket" in description, name
+        assert "feedback report" not in description and "feedback item" not in description, name
+
+
 def test_agent_work_tools_require_active_writer(client, github):
     """MCP discovery and direct calls are denied to readers, including read tools."""
     _, owner = sign_in(client, github)

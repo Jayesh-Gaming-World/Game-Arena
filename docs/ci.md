@@ -187,7 +187,7 @@ GitHub branch protections remain in force. The checker uses trusted
 configuration from `main`. The separate `.github/workflows/enforce-rules-review.yml` workflow starts
 `enforce-rules` on review submissions and dismissals without replacing other checks.
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 An App approval never counts where the protected-file policy requires
 human maintainer approval. Maintainers must not give agents tokens that can
 submit reviews as them.
@@ -526,11 +526,12 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
 
 - **Post-merge job.** On pushes to `main`, the Actions list shows **GameArena Workflow**
   for `.github/workflows/lobby-smoke.yml` followed by the merge subject.
-  App merges use `PR #470 · Feedback #279` (PR number alone if the title lacks a feedback ID).
-  For manual merges keep GitHub’s **Pull request title** default, e.g.
-  `Fix input (#279) (#470)` with feedback first and PR last. If overriding it,
-  use the App format. GitHub evaluates the run name before jobs start, so
-  retain both numbers on the first line. Unrecognized pushes show the run number.
+  App merges display `GameArena Workflow (PR #488) (Feedback #480)`. If the PR title
+  lacks a feedback ID, the App supplies only the PR number.
+  For the same format on manual merges, set the merge commit subject to
+  `(PR #488) (Feedback #480)` using the actual numbers. GitHub evaluates the run
+  name before jobs start, so its **Pull request title** default still displays
+  the original subject, e.g. `Fix input (Feedback #480) (#488)`. Unrecognized pushes show the run number.
   PR events keep GitHub’s default title. That run on main includes separate owner-label and
   test-catalog jobs. After the required main checks and production alias pass,
   the upstream run calls `.github/workflows/test-catalog-post-merge.yml`.

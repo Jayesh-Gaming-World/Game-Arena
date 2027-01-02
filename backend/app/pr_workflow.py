@@ -507,7 +507,7 @@ def _independent(conn, live, performer, *, via_app=None):
                 or (login, actor) == (fixer_login, fixer_actor)
                 or was_actor_builder(conn, live["pr_number"], login, actor, head_sha=live.get("head_sha"))
                 or was_builder(conn, live["pr_number"], MERGE_APP_LOGIN)):
-            raise LifecycleError("Driving agent cannot review or merge its own fix through game-arena-vs-merge-bot[bot].")
+            raise LifecycleError("Driving agent cannot review its own fix through game-arena-vs-merge-bot[bot].")
         return
     if (login in (live["owner_login"], live["author_login"])
             or was_builder(conn, live["pr_number"], login)
@@ -527,16 +527,27 @@ def _review_app(live, performer, stage):
     return None
 
 
-def _check_independent(conn, live, performer, stage, identity, args):
-    app = _review_app(live, performer, stage)
-    if app:
+def _check_performer(conn, live, performer, stage):
+    """Reviews stay independent. Any maintainer may merge, including their own PR (feedback #485).
+
+    The merge itself still needs the independent verdict, green CI and green main
+    that _require_live checks.
+    """
+    if stage == "review":
+        _independent(conn, live, performer, via_app=_review_app(live, performer, stage))
+    elif stage == "merge" and performer[2] != "maintainer":
+        raise LifecycleError("Only maintainers may merge. Contributors cannot merge their own PRs.")
+
+
+def _check_claimant(conn, live, performer, stage, identity, args):
+    if _review_app(live, performer, stage):
         from app import agent_management
         environment = {"local-primary": "local", "cloud-standby": "cloud"}.get(args.get("worker_id"))
         try:
             agent_management.require_role(conn, identity, performer[1], environment, "review")
         except agent_management.AgentManagementError as error:
             raise LifecycleError("An active maintainer agent with the Review role is required.") from error
-    _independent(conn, live, performer, via_app=app)
+    _check_performer(conn, live, performer, stage)
 
 
 def _require_live(live, stage, name, args, recovering):
@@ -576,7 +587,7 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if args["feedback_id"] != live["feedback_id"]:
         raise LifecycleError("PR feedback mismatch.")
     if stage in ("review", "merge"):
-        _check_independent(conn, live, performer, stage, identity, args)
+        _check_claimant(conn, live, performer, stage, identity, args)
     elif performer[2] != "maintainer" and (live["owner_login"], live["owner_actor"]) != performer[:2]:
         raise LifecycleError("Contributors may work only on their own PRs.")
     if row and row["state"] in TERMINAL:
@@ -661,7 +672,7 @@ def _mutate(conn, name, row, live, stage, args, identity, performer, now):
     number, kind = row["pr_number"], args["job_type"]
     prior = jobs._get(conn, number, kind)
     if stage in ("review", "merge"):
-        _check_independent(conn, live, performer, stage, identity, args)
+        _check_claimant(conn, live, performer, stage, identity, args)
     if stage in BUILD and (live["owner_login"], live["owner_actor"]) != performer[:2]:
         if performer[2] != "maintainer" or (live["state"] == "draft" and not live["can_push"]):
             raise LifecycleError("Maintainer branch access required.")
