@@ -564,3 +564,19 @@ test("verified direct maintainers are exempt on every protected path", async () 
     assert.equal(safeInstructionEdit({ ...file, previous_filename: "old.md" }), false, c.name);
   }
 });
+
+test("paired review and CI backend edits still require a verified direct maintainer", () => {
+  const input = protectedPr({
+    author: "maintainer-one",
+    body: "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)",
+    files: ["backend/app/distributed_review.py", "backend/app/maintainer_ci.py",
+            "backend/tests/test_distributed_review.py"],
+  });
+  const direct = evaluatePrRules(input);
+  assert.equal(direct.ok, true, direct.errors.join("\n"));
+  assert.equal(direct.protectedChanges.length, 2);
+  assert.equal(direct.approvalPending, false);
+  assert.equal(evaluatePrRules({ ...input, trustedApprovers: [] }).ok, false);
+  assert.equal(evaluatePrRules({ ...input, author: "maintainer-two" }).ok, false);
+  assert.equal(evaluatePrRules({ ...input, author: "game-arena-grok-bot[bot]" }).approvalPending, true);
+});
