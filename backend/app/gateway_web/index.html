@@ -122,8 +122,9 @@
               </div>
             </details>
             <details id="docker-health">
-              <summary>Docker <span id="docker-state" role="status">Checking…</span></summary>
+              <summary>Docker <span id="docker-summary" role="status">Checking…</span></summary>
               <div class="docker-metrics">
+                <div id="docker-state" role="status">Checking…</div>
                 <div><label for="docker-cpu">CPU</label><meter id="docker-cpu" min="0" max="100" hidden></meter><span id="docker-cpu-value">—</span></div>
                 <div><label for="docker-memory">Memory</label><meter id="docker-memory" min="0" max="100" hidden></meter><span id="docker-memory-value">—</span></div>
                 <div>Containers <span id="docker-counts">—</span></div>

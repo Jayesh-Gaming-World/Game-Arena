@@ -212,3 +212,6 @@ details[open] > summary:after { transform: rotate(90deg); }
 #quota-state { margin-left: auto; font-weight: 550; font-size: .72rem; color: var(--sub); }
 #github-quota .docker-metrics label { width: auto; }
 #quota-checked { font-size: .72rem; color: var(--sub); }
+
+#docker-summary { margin-left: auto; font-size: .72rem; font-weight: 550; color: var(--sub); }
+#docker-state { margin-left: 0; }

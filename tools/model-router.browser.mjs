@@ -138,6 +138,8 @@ try {
     await get("#github-quota > summary").click();
     await get("#docker-health > summary").click();
     await get('#docker-state[data-state="'+docker+'"]').waitFor();
+    assert.equal(await get("#docker-summary").innerText(), docker === "unavailable" ?
+      "CPU — · Memory — · Containers —" : "CPU " + (docker === "warning" ? "92%" : "10%") + " · Memory 38% · Containers 7 running");
     assert.equal(await get("#docker-cpu").isVisible(), docker !== "unavailable");
     assert.equal(await get("#docker-counts").innerText(), docker === "unavailable" ? "—" : "7 running · 0 unhealthy");
     if (docker !== "unavailable") {

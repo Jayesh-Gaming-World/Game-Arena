@@ -1222,6 +1222,10 @@ function watchDockerHealth(reposition = () => {}) {
     const state = byId("docker-state");
     state.dataset.state = sample.status;
     state.textContent = labels[sample.status] || labels.error;
+    const percent = value => Number.isFinite(value) ? Math.round(value) + "%" : "—";
+    const count = Number.isInteger(sample.running) ? sample.running + " running" : "—";
+    byId("docker-summary").textContent = sample.status === "checking" ? "Checking…" :
+      "CPU " + percent(sample.cpu_percent) + " · Memory " + percent(sample.memory_percent) + " · Containers " + count;
     for (const metric of ["cpu","memory"]) {
       const value = sample[metric + "_percent"];
       const bar = byId("docker-" + metric);
