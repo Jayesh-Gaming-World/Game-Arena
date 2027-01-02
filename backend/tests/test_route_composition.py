@@ -61,6 +61,7 @@ def test_dev_control_router_registration_preserves_order_and_metadata():
         dev_control_routes.mcp_oauth_router,
         dev_control_routes.feedback_mcp_router,
         dev_control_routes.dev_feedback_router,
+        dev_control_routes.dev_secrets_router,
         dev_control_routes.dev_agent_communication_router,
         dev_control_routes.dev_agent_work_router,
         dev_control_routes.dev_agent_management_router,

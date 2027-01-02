@@ -3,7 +3,6 @@ cached and explicitly timestamped; this endpoint does not authorize merging.
 """
 from datetime import datetime, timedelta, timezone
 import logging
-import os
 import re
 
 import httpx
@@ -14,6 +13,7 @@ from app import dev_git_workflow as workflow
 from app.auth import require_developer
 from app.db import get_connection
 from app.pr_lifecycle import REPOSITORY
+from app.runtime_config import getenv
 
 router = APIRouter(prefix="/api/dev", tags=["code-review"])
 API = f"https://api.github.com/repos/{REPOSITORY}"
@@ -171,9 +171,12 @@ def _due(pull, cached, now):
     return cached["head_sha"] != pull.head_sha or now - cached["attempted_at"] >= ENTRY_TTL
 
 
+def _review_token():
+    return getenv("CODE_REVIEW_GITHUB_TOKEN", "").strip() or getenv("GITHUB_TOKEN", "").strip()
+
+
 def _refresh(pulls):
-    token = (os.environ.get("CODE_REVIEW_GITHUB_TOKEN", "").strip()
-             or os.environ.get("GITHUB_TOKEN", "").strip())
+    token = _review_token()
     with get_connection() as conn:
         guard = conn.execute("SELECT *, clock_timestamp() AS now FROM code_review_cache_guard WHERE singleton FOR UPDATE").fetchone()
         now = guard["now"]

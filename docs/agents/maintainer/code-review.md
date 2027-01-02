@@ -1,11 +1,9 @@
 # Code Review Agent (maintainers only)
 
-**[Maintainer-owned releases](../../pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the protected-file approval policy still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](../../pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 Only maintainers can run the Code Review Agent.
 
@@ -53,27 +51,18 @@ and before recording a verdict; do not create another schedule.
 
 ### App-only / shadow (`shadow_only`)
 
-- The official code review is the existing App-only path. Reviews only
-  when the CI Agent sends a `ci-review-request` for a ready PR whose current
-  head is all green. A review request the CI Agent sends by direct message
-  counts the same as a `ci-review-request:<sha>` comment.
-- Claims `pr_review` per round with `claim_pr_job`. Posts every official
-  review as a review on the GitHub pull request, not as a chat summary.
-- **Verdict:** APPROVE, or REQUEST_CHANGES with a clear fix list. COMMENT
-  (with the `review-approved:<full head sha>` or
-  `review-changes:<full head sha>` marker) is used only when the App itself
-  authored the pull request, because GitHub blocks self-review. Complete
-  the claim in coordination with the CI Agent under the current lifecycle
-  protocol, and send the verdict only to the CI Agent.
-- **Verdict identity:** Posts official GitHub reviews as the registered
-  GitHub App game-arena-grok-bot, never through a maintainer's account.
-  On a pull request the App itself authored, its `COMMENT` review carries
-  `<!-- review-approved:<full head sha> -->` or
-  `<!-- review-changes:<full head sha> -->`, and CI Agent treats that
-  comment as the verdict. An App approval never counts as the human
-  maintainer approval required by the protected-file policy. Maintainers must not
-  give agents tokens that can submit reviews as them.
-- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+- Discover due `review_requested` work in the queue. A CI request or
+  comment can prompt a check. Verify a ready, mergeable PR with green CI
+  on the same head and claim `pr_review` with `claim_pr_job` before review.
+- Record the official GitHub decision as an independent registered App.
+  Never review work authored by the same App or principal. A comment
+  marker cannot supply independent approval. Agents must never submit
+  a decision using a human account. An App decision does not fulfill a
+  separate human approval requirement.
+- Finish with `complete_pr_job` and `approved` or `changes_requested`.
+  An approval queues `merge_requested` for CI. Send a clear list of
+  required fixes with a change request. Release the review claim when idle.
+- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 - Independent MCP shadow reviews may be run as validation without
   replacing, duplicating the active claim of, or delaying the official
   App reviewer. They record evidence only. Neither approval nor changes
@@ -115,7 +104,7 @@ and before recording a verdict; do not create another schedule.
   and reconcile or release the live claim. In `shadow_only`, an MCP
   verdict is evidence only; there is no alternate merge path. The
   policy switch never relaxes human protected-file approvals, branch
-  protection or the no-self-merge requirement.
+  protection or the independent review requirement.
 
 ## Maintainer account actor
 
@@ -150,13 +139,9 @@ Request changes, and list the fix, when a PR:
 ## Rule-file changes
 
 - Apply the [protected-file approval policy](../../ci.md) to the exact
-  current head. Verified maintainer authors can change ordinary code and
-  workflows without separate human approval. Only recognized safe edits
-  to agent instructions qualify for the routine documentation exemption.
-- Unclassified agent-instruction edits, CODEOWNERS and trusted-approver
-  changes require an independent eligible human maintainer's GitHub
-  approval. Contributor protections remain in force. An App or distributed
-  verdict cannot satisfy a required human approval.
+  current head. Verified direct maintainer authors are exempt from additional human approval
+  on all paths when the author matches the Lifecycle-Owner. App-authored protected
+  changes still require independent human approval. Contributor protections remain.
 - Authorized CI or Code Review Agents may author rule-file PRs under
   their verified identity. Agents must never submit reviews through a human
   maintainer's account or token.
@@ -169,6 +154,27 @@ Request changes, and list the fix, when a PR:
 
 The Code Review Agent never merges, touches labels or draft state, pushes code,
 or reviews a head that isn't green.
+
+## Reviewing via `game-arena-vs-merge-bot`
+
+- GitHub App `game-arena-vs-merge-bot` (`game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only) is recognized as a separate review principal for PRs authored under `vsundramurthy`.
+- Any eligible maintainer agent (`vsundramurthy(grok-bot)`, `vsundramurthy(chatgpt)`, `vsundramurthy(claude)`, `jayeshVenkat(grok-bot)`) may drive `game-arena-vs-merge-bot[bot]` to review a `vsundramurthy` PR **only if** the driving agent is not the PR's fixer, `Lifecycle-Owner` actor, or builder for that head (e.g., `grok-bot` reviews `chatgpt`'s PRs and vice versa; nobody reviews their own fix).
+- Record the verdict in Feedback MCP bound to the exact `head_sha` with `review_app: "game-arena-vs-merge-bot[bot]"` and the driving agent's `actor` for audit.
+- **Post the verdict without the private key:**
+  1. Keep the agent's presence current and claim `pr_review` with your own
+     `actor`. The server accepts a `vsundramurthy` agent with the Review role on
+     another `vsundramurthy` actor's PR, and refuses the PR's owner actor, fixer
+     and builders.
+  2. Review the full diff. Dispatch `.github/workflows/app-review.yml` from
+     `main` with `pr_number`, `head_sha`, `verdict`, `driving_actor`,
+     `fixer_actor` (from the linked Feedback) and `review_body`. Leave `dry_run`
+     on to check every gate without minting an App token.
+  3. Renew the claim, then dispatch once with `dry_run=false`. Read the review
+     back on GitHub. If the result is unclear, check the PR before acting again.
+  4. Finish with `complete_pr_job`, the same verdict and the `review_url`.
+- `driving_actor` and `fixer_actor` are declared by the dispatching maintainer
+  account. Give them truthfully; the run and the review record both.
+- `game-arena-vs-merge-bot[bot]` is a Bot principal and **never** satisfies human maintainer approval for protected/sensitive files.
 
 ## Related
 

@@ -1,11 +1,9 @@
 # Lobby and dialog checks
 
-**[Maintainer-owned releases](pr-lifecycle-claims.md#maintainer-owned-releases).**
-A verified maintainer with CI and Merge roles may handle their own PR through
-production verification. In either review mode, `reserve_maintainer_merge`
-replaces the separate CI Agent and Code Review Agent handoffs for that PR.
-Tests and the protected-file approval policy still apply.
-The standard handoffs below remain mandatory for all contributor PRs.
+Every PR, including a maintainer's own PR, requires independent review.
+Use the [PR workflow queue](pr-lifecycle-claims.md#pr-workflow-queue)
+for claims, handoffs, recovery and validation. Existing CI and protected-file
+approval checks still apply.
 
 The two checks below run in the separate Browser tests workflow
 (`browser-tests.yml`), not in pull request or push CI (feedback #371). See
@@ -38,7 +36,7 @@ which the script already installs.
 
 Feedback #399 retains the required check name `security` as a fail-closed
 aggregate. `security-prepare` selects tests, runs the database guard, and
-publishes the exact-run web artifact once. `security-backend` uses at most two
+publishes the exact-run web artifact once. `security-backend` uses at most three
 independent runners, each with its own disposable PostgreSQL service and its
 own xdist workers. The planner partitions selected test files without overlap,
 using measured per-file testcase duration estimates. An unknown selection
@@ -51,8 +49,8 @@ reports fail the gate. Empty backend scope is allowed only when no web tests
 are required. Main and manual runs retain the entire suite.
 
 The measured baseline was 8m48s on main (run 52719860137; 404s pytest,
-38s Node, ~37s web build). The initial timing snapshot comes from the isolated
-1,518-test run on commit d18740e8. Re-measure main and a scoped PR after the
+38s Node, ~37s web build). The current weights sum JUnit testcase durations per file across
+1,802 tests in [PR #464](https://github.com/Jayesh-Gaming-World/Game-Arena/actions/runs/53099935196). Re-measure main and a scoped PR after the
 change, including queue wait, slowest shard, aggregation, and total runner
 minutes. A faster critical path is the goal; the estimate is not a benchmark.
 If the extra runners hurt overall throughput, revert the sharding change
@@ -169,19 +167,17 @@ administrator must separately align the GitHub ruleset with this policy before
 such PRs can merge without a human review. Keep contributor and safeguard
 protections enforced. This change does not configure a direct-main bypass.
 
-The protected-file approval policy distinguishes verified maintainer authors
-from contributors. Verified maintainers may change ordinary protected code
-and workflows without a separate human approval. The checker permits only
-recognized safe edits to agent instructions without human approval. Currently
-these are exact allowlisted spelling corrections in plain prose, such as
-`teh` to `the`, with unchanged file structure. Other edits need approval.
-Unclassified agent-instruction changes and changes to CODEOWNERS, trusted
-approvers, or approval and merge enforcement code and workflows require an
-independent eligible human maintainer's `APPROVED`
-review on the current head. Contributor protected-file changes retain the
-existing approval requirement. Contributor protections remain in force.
-Missing or ambiguous identity or diff evidence
-cannot establish an exemption.
+Under the protected-file approval policy, verified direct maintainer authors
+are exempt from additional human approval on all paths. This includes agent
+instructions, workflows, CODEOWNERS, trusted approvers and enforcement code.
+The verified GitHub author must match the Lifecycle-Owner. Contributor protections
+remain in force. App-authored protected changes require independent human approval
+on the current head. Every PR still requires independent review and green CI.
+
+To restore the earlier path-specific checks, set
+`REQUIRE_EXTRA_MAINTAINER_APPROVAL` to true in both `tools/check_pr_rules.mjs`
+and `backend/app/distributed_review.py` in a reviewed change. Update the
+policy tests and instructions in that change.
 
 The human approver must be a different principal from the verified author
 and Lifecycle-Owner. An older head, bot approval or another identity for the
@@ -191,7 +187,7 @@ GitHub branch protections remain in force. The checker uses trusted
 configuration from `main`. The separate `.github/workflows/enforce-rules-review.yml` workflow starts
 `enforce-rules` on review submissions and dismissals without replacing other checks.
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The reviewer must be independent of the verified author, the Lifecycle-Owner and all Build or repair executors. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, required protected-file approvals still apply, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 An App approval never counts where the protected-file policy requires
 human maintainer approval. Maintainers must not give agents tokens that can
 submit reviews as them.
@@ -240,12 +236,12 @@ Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most two backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 4 |
-| **Total** | | **5** | **4** |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most three backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 5 |
+| **Total** | | **5** | **5** |
 
 During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
 `game-performance` and `watchdog` start together. The shard phase waits for
-prepare, `ci-admission`, game-performance and watchdog to finish; two backend jobs
+prepare, `ci-admission`, game-performance and watchdog to finish. Three backend jobs
 and one Node job can then coexist with at most one enforce-rules or production
 alias job. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
@@ -470,7 +466,7 @@ powers.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
-  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent may claim **Change Requested** on a Ready or Draft PR. It must verify Draft before editing code.
 
 Maintainer-only CI and Code review work stays with those roles, as described
 in the agent type docs.
@@ -528,14 +524,23 @@ Maintainer Agent and human contributors.
 almost every merge to `main` changed it and made the other open pull
 requests conflict (feedback #379). Now only the post-merge job owns it.
 
-- **Post-merge job.** `.github/workflows/test-catalog-post-merge.yml` runs on
-  every push to `main` and on manual dispatch. Runs share the concurrency
-  group `test-catalog-main` and never cancel each other. The job checks out
-  the latest `main`, runs the generator and commits
-  `chore: regenerate test catalog [catalog-bot]` only when the file changed.
-  If `main` moves during the push, it fetches `main` again and regenerates
-  from scratch; it never merges. It skips a push whose head is its own
-  catalog commit, or that changed only the catalog, so it never loops.
+- **Post-merge job.** On pushes to `main`, the Actions list shows **GameArena Workflow**
+  for `.github/workflows/lobby-smoke.yml` followed by the merge subject.
+  App merges display `GameArena Workflow (PR #488) (Feedback #480)`. If the PR title
+  lacks a feedback ID, the App supplies only the PR number.
+  For the same format on manual merges, set the merge commit subject to
+  `(PR #488) (Feedback #480)` using the actual numbers. GitHub evaluates the run
+  name before jobs start, so its **Pull request title** default still displays
+  the original subject, e.g. `Fix input (Feedback #480) (#488)`. Unrecognized pushes show the run number.
+  PR events keep GitHub’s default title. That run on main includes separate owner-label and
+  test-catalog jobs. After the required main checks and production alias pass,
+  the upstream run calls `.github/workflows/test-catalog-post-merge.yml`.
+  It has no separate push or manual trigger. The job checks out the tested SHA,
+  generates and validates the catalog, and saves it as a seven-day artifact.
+  Publication is serialized by `test-catalog-main`. With publishing credentials,
+  the job commits only the verified snapshot when it changed and the tested
+  SHA is still current. If main advances, its own run handles the new revision.
+  Catalog-only pushes do not create another catalog commit.
 - **Pull requests.** Never commit `backend/app/test_suites_catalog.json`.
   `enforce-rules` fails a pull request whose diff changes it, including a
   rename. The `security` check still runs
@@ -555,7 +560,7 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
   secrets `CATALOG_APP_ID` (the App ID) and `CATALOG_APP_PRIVATE_KEY` (an App
   private key), and adds the App as a bypass actor with mode **Always** on
   the ruleset "Rule files need code-owner review". Until the secrets exist,
-  the job ends with a warning and commits nothing, so `main` does not go red.
+  the job saves the artifact and warns that the repository snapshot was not updated.
   If the secrets exist but the App cannot bypass the ruleset, the push is
   rejected and the job fails.
 - **Production.** Vercel deploys only `main`, and the backend reads the
@@ -583,11 +588,12 @@ approve the run. A Vercel preview authorization notice does not block review.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
 3. When the work is finished, tested locally and pushed, mark the draft
-   ready for the first time directly, with no claim and no CI wait. The four
+   ready under `draft_build` without waiting for CI. The four
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
-   CI converts the pull request to draft. Follow the CI rerun policy: acquire
+   Build picks up **Change Requested**. Follow the CI rerun policy and acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   verify Draft under the [repair protocol](pr-lifecycle-claims.md#change-requested),
    inspect the log, fix the pull request or merge current `main` into the branch after an
    unrelated fix lands there, push a new commit, and mark it ready again
    under that `address_ci_failures` claim.
@@ -634,19 +640,18 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Mark a finished, locally tested pull request ready for the first time with no
-claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
-fixing a pull request that was converted back to draft, and leave reviewing
+Mark a finished, locally tested pull request ready under `draft_build`
+without waiting for CI. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing an open PR in **Change Requested**. Verify Draft first. Leave reviewing
 (the policy-specific review claim) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [agent hooks guide](agent-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).
-For the narrower ready-for-review and post-merge jobs, use the
-[PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) once deployed and
-validated. It provides per-PR claims and durable action locks, not GitHub
-write authorization; both cooperating workers must use it before writing.
+Use the [PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) for all
+five jobs. The claim coordinates workers. Each worker also needs GitHub
+access before writing.
 
 ## Verify contributor webhook and lifecycle discovery
 

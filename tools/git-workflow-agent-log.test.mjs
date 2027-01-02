@@ -46,6 +46,26 @@ test("waiting for agent: review, merge, post-merge check, expired claim, open fe
   assert.equal(state(pr({ feedback_status: "fixed", stage: "merged", pr_state: "merged", labels: [] })), "waiting_for_agent");
 });
 
+test("a draft whose claim lapsed waits for an agent unless another claim is live", () => {
+  const draft = (claims, overrides = {}) => pr({ stage: "pr_draft", pr_state: "draft", labels: [], claims, ...overrides });
+  const lapsed = claim({ job_type: "draft_build", worker_id: "local-primary", claimed_at: stamp(-900),
+    lease_expires_at: stamp(-10), status: "expired" });
+  const live = claim({ job_type: "address_ci_failures", worker_id: "local-primary", claimed_at: stamp(-100),
+    lease_expires_at: stamp(200), status: "active" });
+  const finished = claim({ job_type: "draft_build", completed_at: stamp(-30), status: "completed" });
+  assert.equal(state(draft([lapsed])), "waiting_for_agent");
+  assert.match(deriveAgentAction(draft([lapsed]), now).reason, /claim expired/);
+  // The lease ran out after the server sent this snapshot.
+  assert.equal(state(draft([{ ...lapsed, status: "active" }])), "waiting_for_agent");
+  assert.equal(state(draft([{ ...lapsed, status: "recovery_needed", active_action: "mark_ready" }])), "waiting_for_agent");
+  for (const claims of [[live], [lapsed, live], [live, lapsed], [finished], []]) {
+    assert.equal(state(draft(claims)), "agent_working");
+  }
+  // Blocked and CI states still come first.
+  assert.equal(state(draft([lapsed], { failed_checks: 1 })), "blocked");
+  assert.equal(state(draft([lapsed], { running_checks: 1 })), "waiting_for_ci");
+});
+
 test("waiting for CI: checks queued or running, or a ready PR not yet admitted", () => {
   assert.equal(state(pr({ running_checks: 2 })), "waiting_for_ci");
   assert.equal(state(pr({ queued_checks: 1 })), "waiting_for_ci");

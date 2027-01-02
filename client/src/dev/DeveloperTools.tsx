@@ -2,10 +2,13 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import type { GameStatus } from "../gameAvailability";
+import { apiRequest, defaultApiBase } from "../api";
+import { authHeaders } from "../auth";
 import { TerminalIcon } from "./DeveloperButton";
 import { listActivePlayers } from "./activePlayersApi";
 
 // Loaded on demand, so players never download the developer workspace.
+const DevSecretsPage = lazy(() => import("./DevSecretsPage").then(module => ({ default: module.DevSecretsPage })));
 const StartupPerformancePage = lazy(() => import("./StartupPerformancePage").then((module) => ({ default: module.StartupPerformancePage })));
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const GitWorkflowTool = lazy(() => import("./GitWorkflowTool").then((module) => ({ default: module.GitWorkflowTool })));
@@ -93,6 +96,7 @@ function AgentCommunicationIcon() {
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
   { id: "git-workflow", label: "Git Workflow", description: "Track active work and PRs", Icon: GitWorkflowIcon },
+  { id: "pr-dashboard", label: "PR Dashboard", description: "See all stages from open to closed", Icon: GitWorkflowIcon },
   { id: "code-review", label: "Code Review", description: "PR review rounds, check progress and reviewer findings", Icon: GitWorkflowIcon },
   { id: "review-knowledge", label: "Review Knowledge", description: "Reusable review rules and outcomes", Icon: TestSuitesIcon },
   { id: "players", label: "Active Players", description: "Online players and activity", Icon: PlayersIcon },
@@ -107,6 +111,7 @@ const TOOLS = [
   { id: "agent-communication", label: "PR Inbox", description: "Agent PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
   { id: "agent-collaboration", label: "Agent Collaboration", description: "Work requests, availability and capabilities", Icon: AgentCollaborationIcon },
   { id: "agent-management", label: "Agent Management", description: "Agent roles, concurrency and CI policy", Icon: AgentManagementIcon },
+  { id: "dev-secrets", label: "Dev Secrets", description: "Manage runtime variables and secrets", Icon: TerminalIcon },
   { id: "model-gateway", label: "Local Model Gateway", description: "Open the gateway started by the Game Arena CLI", Icon: TerminalIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
@@ -128,6 +133,18 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
   // Arena Boost opened from AC Economy goes back there, filtered to the game being priced.
   const [fromEconomy, setFromEconomy] = useState<{ game?: string } | null>(null);
 
+  const [canManageSecrets, setCanManageSecrets] = useState(false);
+  useEffect(() => {
+    if (tool !== null || Platform.OS !== "web" || apiBase !== defaultApiBase()) return;
+    const controller = new AbortController();
+    void apiRequest<{ allowed: boolean }>(apiBase, "/api/dev/secrets/access", {
+      headers: authHeaders(token), cache: "no-store", signal: controller.signal, redirect: "error",
+    }).then(result => {
+      if (!controller.signal.aborted) setCanManageSecrets(result.allowed === true);
+    }).catch(() => { if (!controller.signal.aborted) setCanManageSecrets(false); });
+    return () => controller.abort();
+  }, [apiBase, token, tool]);
+
   // Live online count for the Active Players button; refreshed while the Developer menu is showing.
   useEffect(() => {
     if (tool !== null) return;
@@ -139,6 +156,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     const timer = setInterval(() => void load(), 10_000);
     return () => { cancelled = true; clearInterval(timer); };
   }, [apiBase, token, tool]);
+
+  if (tool === "dev-secrets" && apiBase === defaultApiBase()) {
+    return <Suspense fallback={null}><DevSecretsPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} /></Suspense>;
+  }
 
   if (tool === "players") {
     return (
@@ -193,10 +214,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
-  if (tool === "git-workflow") {
+  if (tool === "git-workflow" || tool === "pr-dashboard") {
     return (
       <Suspense fallback={null}>
-        <GitWorkflowTool apiBase={apiBase} token={token} onBack={() => setTool(null)}
+        <GitWorkflowTool dashboard={tool === "pr-dashboard"} apiBase={apiBase} token={token} onBack={() => setTool(null)}
           onFeedbacks={() => setTool("feedbacks")} onClose={onClose} />
       </Suspense>
     );
@@ -288,9 +309,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "code-review" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "pr-dashboard" || id === "code-review" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
+              if (id === "dev-secrets" && !canManageSecrets) return null;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
               if ((id === "bot-actions" || id === "model-gateway") && Platform.OS !== "web") return null;
               if ((id === "agent-communication" || id === "agent-collaboration" || id === "agent-management") && Platform.OS !== "web") return null;
@@ -308,6 +330,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
                     globalThis.open("http://127.0.0.1:8765/", "_blank", "noopener,noreferrer");
                     return;
                   }
+                  setCanManageSecrets(false);
                   setTool(id);
                 }}
               >
