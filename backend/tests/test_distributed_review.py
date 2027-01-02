@@ -257,6 +257,52 @@ def ci_fixture(binding, *, conclusion="success", selected=None, selected_status=
     return run, jobs
 
 
+LITERAL_BACKEND = "security-backend (${{ matrix.shard }})"
+
+
+@pytest.mark.parametrize("rules_only", [False, True])
+@pytest.mark.parametrize("backend,accepted", [
+    ({LITERAL_BACKEND: "skipped"}, True),
+    ({"security-backend": "skipped"}, True),
+    ({LITERAL_BACKEND: "success"}, False),
+    ({LITERAL_BACKEND: "failure"}, False),
+    ({LITERAL_BACKEND: "cancelled"}, False),
+    ({"security-backend": "success"}, False),
+    ({LITERAL_BACKEND: "skipped", "security-backend": "skipped"}, False),
+    ({LITERAL_BACKEND: "skipped", "security-backend (1)": "success"}, False),
+    ({LITERAL_BACKEND: "skipped", "security-backend (1)": "skipped"}, False),
+    ({"security-backend (1)": "skipped"}, False),
+    ({"security-backend (1)": "success", "security-backend (2)": "skipped"}, False),
+])
+def test_backend_placeholder_is_skip_only_and_stands_alone(monkeypatch, backend, accepted, rules_only):
+    binding = review._pr_binding(make_pr(PR, 1), PR)
+    full, full_jobs = ci_fixture(binding, selected="security-backend (1)")
+    run, jobs = ci_fixture(binding)
+    run["id"] = 102
+    if rules_only:
+        for job in jobs:
+            job["conclusion"] = "success" if job["name"] == "enforce-rules" else "skipped"
+    jobs += [{**jobs[0], "id": 900 + i, "name": name, "conclusion": result}
+             for i, (name, result) in enumerate(backend.items())]
+    listing = {101: full_jobs, 102: jobs}
+
+    def get(path, params):
+        if "lobby-smoke.yml" in path:
+            return {"total_count": 2, "workflow_runs": [run, full]}
+        if "enforce-rules-review.yml" in path:
+            return {"total_count": 0, "workflow_runs": []}
+        rows = listing[int(path.split("/")[3])]
+        return {"total_count": len(rows), "jobs": rows}
+
+    monkeypatch.setattr(review, "_github_get", get)
+    if accepted:
+        # A rules-only run never replaces the full run before it.
+        assert review._verified_ci(binding) == (101 if rules_only else 102)
+    else:
+        with pytest.raises(review.DistributedReviewError, match="Backend CI jobs"):
+            review._verified_ci(binding)
+
+
 @pytest.mark.parametrize("scenario", ["success", "backend_unselected", "backend_unexpanded", "conflict_label_skipped", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
                                       "truncated", "rerun", "wrong_repository", "review_now_failed", "pending", "post_merge_skips", "post_merge_ran"])
 def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scenario):
