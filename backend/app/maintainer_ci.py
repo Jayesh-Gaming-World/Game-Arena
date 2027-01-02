@@ -3,7 +3,12 @@
 from app import distributed_review as review
 
 _FULL = review.REQUIRED | {"security-prepare", "security-node"}
-_SHARDS = ({"security-backend"}, {"security-backend (1)"}, {"security-backend (1)", "security-backend (2)"})
+_SHARDS = (
+    *({name} for name in review.EMPTY_BACKEND),
+    {"security-backend (1)"},
+    {"security-backend (1)", "security-backend (2)"},
+    {"security-backend (1)", "security-backend (2)", "security-backend (3)"},
+)
 _SKIP_ONLY = review.OPTIONAL_SKIPPED - {"notify-green"}
 
 

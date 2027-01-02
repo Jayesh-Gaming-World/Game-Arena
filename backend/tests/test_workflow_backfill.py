@@ -8,13 +8,6 @@ import pytest
 from app import db, pr_lifecycle, pr_workflow, workflow_backfill as migration
 
 
-def _reset(conn):
-    conn.execute("""
-        TRUNCATE pr_workflow, dev_lifecycle_log, pr_lifecycle_jobs, pr_history_imports,
-                 pr_workflow_hints, private_feedback, feedback CASCADE
-    """)
-
-
 def binding(number):
     snapshot = migration.V1[number]
     return dict(pr_number=number, feedback_id=snapshot.feedback_id, head_sha=snapshot.head_sha,
@@ -23,11 +16,19 @@ def binding(number):
                 state="ready" if number in (423, 424, 427) else "draft")
 
 
+def _clear_snapshot(conn):
+    # Hints can predate a workflow row and have no cascading foreign key.
+    conn.execute(
+        "TRUNCATE pr_workflow, pr_workflow_hints, dev_lifecycle_log, "
+        "pr_lifecycle_jobs, pr_history_imports, private_feedback, feedback CASCADE"
+    )
+
+
 @pytest.fixture(autouse=True)
 def snapshot_db(disposable_database):
     db.init_db()
     with db.get_connection() as conn:
-        _reset(conn)
+        _clear_snapshot(conn)
         for number, snapshot in migration.V1.items():
             status = "open" if number in (422, 423) else "fixed" if number == 437 else "in_progress"
             conn.execute("""
@@ -38,7 +39,14 @@ def snapshot_db(disposable_database):
                   None if status == "open" else snapshot.owner_actor))
     yield
     with db.get_connection() as conn:
-        _reset(conn)
+        _clear_snapshot(conn)
+
+
+def test_snapshot_reset_clears_due_hints_without_workflow_rows():
+    with db.get_connection() as conn:
+        conn.execute("INSERT INTO pr_workflow_hints(pr_number) VALUES (43202)")
+        _clear_snapshot(conn)
+        assert not conn.execute("SELECT 1 FROM pr_workflow_hints").fetchone()
 
 
 def test_all_eight_preserve_observations_without_inventing_worker_time():

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSyn
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { localRulesSha, remoteRulesSha } from "./rules-sha.mjs";
 import {
   checkHeaderLines,
@@ -27,6 +28,7 @@ import {
 } from "./pr-owner-labels.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
+const loadYaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml").load;
 const registryText = read("docs/agents/owners.yml");
 const registry = loadRegistry(new URL("../docs/agents/owners.yml", import.meta.url).pathname);
 
@@ -233,8 +235,9 @@ test("workflow is cheap, safe and never dispatches or uses pull_request_target",
   const wf = read(".github/workflows/pr-owner-labels.yml");
   assert.doesNotMatch(wf, /^\s*pull_request_target\s*:/m);
   assert.match(wf, /types: \[opened, edited, synchronize, reopened\]/);
-  assert.match(wf, /branches: \[main\]/);
+  assert.doesNotMatch(wf, /^  push:/m);
   assert.match(wf, /cron: "\*\/30 \* \* \* \*"/);
+  assert.match(wf, /^  workflow_dispatch:/m);
   assert.match(wf, /group: pr-owner-labels/);
   assert.match(wf, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(wf, /runs-on: ubuntu-latest/);
@@ -243,6 +246,19 @@ test("workflow is cheap, safe and never dispatches or uses pull_request_target",
   for (const name of readdirSync(new URL("../.github/workflows/", import.meta.url))) {
     assert.doesNotMatch(read(".github/workflows/" + name), /^\s*pull_request_target\s*:/m, name);
   }
+});
+
+test("main reconciles owner labels through the combined workflow using a trusted checkout", () => {
+  const workflow = loadYaml(read(".github/workflows/lobby-smoke.yml"));
+  const job = workflow.jobs["post-merge-owner-labels"];
+  assert.deepEqual(job.permissions, { contents: "read", "pull-requests": "write", issues: "write" });
+  assert.equal(job["continue-on-error"], true);
+  const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+  assert.match(checkout.with.ref, /github\.event\.repository\.default_branch/);
+  assert.equal(checkout.with["persist-credentials"], false);
+  const reconcile = job.steps.find((step) => /node tools\/pr-owner-labels\.mjs/.test(step.run ?? ""));
+  assert.ok(reconcile);
+  assert.equal(reconcile.env?.EVENT_NAME, "${{ github.event_name }}");
 });
 
 test("ownership contract is published and linked from CONTRIBUTING.md", () => {

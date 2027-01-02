@@ -240,6 +240,8 @@ async function exercise(browser, mobile) {
   const press = target => mobile ? target.tap() : target.click();
   const errors = [];
   const writes = [];
+  const obsoleteWrites = [];
+  let obsoleteClosed = false;
   const queueOverrides = [];
   const roleWrites = [];
   const repairWrites = [];
@@ -289,6 +291,27 @@ async function exercise(browser, mobile) {
       feedback_id:null,priority:null,review_state:"merged",pr_state:"merged",latest_review:approved,converted_to_draft:null,
       checks:{expected:null,completed:3,active:null,observed_at:null},rounds:[approved],rules_applied:[],ready_events:[],merged_at:time(-100)}]});
 
+  let secretAccess = true;
+  let secretConflict = true;
+  const secretWrites = [];
+  let rotationRequests = 0;
+  const external = ["DEV_SECRETS_MASTER_KEY", "CRON_SECRET"];
+  const inventory = { environment: "local", writable: true, master: false, entries: [
+    ...external.map(name => ({ name, configured: true, sensitive: true, editable: false,
+      removable: false, source: "environment", value: null, version: 0 })),
+    ...["DEV_AC_RELOAD_EMAILS", "FACEBOOK_APP_ID", "MAINTAINER_APPS_CI_TOKEN",
+      "GIT_WORKFLOW_WEBHOOK_SECRET", "FEEDBACK_MCP_PUBLIC_ORIGIN", "FEEDBACK_MCP_TOKEN_SECRET",
+      "FEEDBACK_MCP_WRITERS", "FEEDBACK_READ_TOKEN", "FEEDBACK_REVIEW_TOKEN", "GITHUB_MCP_CLIENT_ID",
+      "GITHUB_MCP_CLIENT_SECRET"].map(name => ({name, sensitive: true, configured: true, editable: true,
+        source: "imported", value: null, version: 1 })),
+    { name: "DEV_MODE_EMAILS", sensitive: true, configured: true, editable: false, source: "imported", value: null, version: 1 },
+    { name: "GOOGLE_CLIENT_ID", sensitive: false, configured: true, editable: true, source: "imported", value: "fixture.apps.googleusercontent.com", version: 1 },
+  ], history: [{ name: "GOOGLE_CLIENT_ID", action: "import", actor: "system", at: time(-80) }] };
+  for (const row of inventory.entries) {
+    row.is_protected = true;
+    row.editable = false;
+  }
+  let removals = 0;
   let denied = false;
   let workflowError = false;
   let workflowDelay = 0;
@@ -303,6 +326,57 @@ async function exercise(browser, mobile) {
     const url = new URL(request.url());
     if (url.origin !== site) return route.abort();
     const path = url.pathname;
+    if (path.startsWith("/api/dev/secrets")) {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture") && !headers.authorization);
+      if (path.endsWith("/access")) return route.fulfill({ json: { allowed: secretAccess } });
+      assert.ok(secretAccess);
+      if (request.method() === "GET") return route.fulfill({ json: inventory });
+      if (path === "/api/dev/secrets/rotate") {
+        assert.ok(inventory.master);
+        assert.equal(request.method(), "POST");
+        assert.deepEqual(request.postDataJSON(), { token: "rotation-proof" });
+        rotationRequests++;
+        inventory.rotation = { status: "complete", token: null };
+        inventory.history.unshift({ name: "DEV_SECRETS_MASTER_KEY", action: "rotate", actor: "developer:42", at: time(0) });
+        return route.fulfill({ json: { count: 4 } });
+      }
+      const name = path.split("/").at(-1);
+      if (request.method() === "POST") {
+        assert.deepEqual(request.postDataJSON(), {is_protected: true});
+        assert.equal(name, "EXAMPLE_KEY");
+        inventory.entries.unshift({ name, is_protected: true, sensitive: true, configured: false, editable: inventory.master,
+          removable: true, source: "unset", value: null, version: 0 });
+        return route.fulfill({ json: { name } });
+      }
+      if (request.method() === "DELETE") {
+        assert.ok(inventory.master);
+        assert.equal(name, "EXAMPLE_KEY");
+        assert.deepEqual(request.postDataJSON(), {version: 2, confirm: true});
+        removals++;
+        inventory.entries = inventory.entries.filter(e => e.name !== name);
+        inventory.history = inventory.history.filter(e => e.name !== name);
+        return route.fulfill({ json: { name } });
+      }
+      assert.equal(request.method(), "PUT");
+      const { version, value } = request.postDataJSON();
+      secretWrites.push({ name, version });
+      const publicId = name === "GOOGLE_CLIENT_ID";
+      const emails = name === "DEV_MODE_EMAILS";
+      if (emails) assert.equal(value, version === 1 ? "one@example.org,two@example.org" : "");
+      else assert.equal(value, publicId ? "updated.apps.googleusercontent.com" : "dummy-value");
+      if (secretConflict) {
+        secretConflict = false;
+        return route.fulfill({ status: 409, json: { detail: "dummy-value" } });
+      }
+      inventory.entries = inventory.entries.filter(e => e.name !== name);
+      if (publicId || emails) inventory.entries.unshift({ name, is_protected: true, sensitive: false, configured: true, editable: true,
+        source: "override", value, version: version + 1 });
+      else inventory.entries.unshift({ name, is_protected: true, removable: true, sensitive: true, configured: true, editable: true,
+        source: "override", value: null, version: version + 1 });
+      inventory.history.unshift({ name, actor: "developer:42", action: "edit", at: time(0) });
+      return route.fulfill({ json: { name, version: version + 1 } });
+    }
     if (path === "/api/dev/ci-queue" && request.method() === "GET") {
       const headers = await request.allHeaders();
       if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
@@ -352,6 +426,13 @@ async function exercise(browser, mobile) {
         ? { ...r, repair_delegation_enabled: input.enabled } : r) };
       return route.fulfill({ json: { pr_number: 245, enabled: input.enabled, updated_at: time(0) } });
     }
+    if (path === "/api/dev/git-workflow/dashboard/431/close-obsolete" && request.method() === "POST") {
+      assert.ok((await request.allHeaders()).cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      obsoleteWrites.push(request.postDataJSON());
+      if (obsoleteWrites.length === 1) return route.fulfill({status:409, json:{detail:"Could not verify this PR."}});
+      obsoleteClosed = true;
+      return route.fulfill({json:{id:423, status:"closed"}});
+    }
     if (path.startsWith("/api/dev/") && request.method() !== "GET") {
       writes.push({ path, method: request.method() });
       return route.fulfill({ status: 405, json: { detail: "Read-only fixture" } });
@@ -372,13 +453,19 @@ async function exercise(browser, mobile) {
         if (reviewError) return route.fulfill({status:503,json:{detail:"Temporary outage"}});
         return route.fulfill({json:reviewSnapshot()});
       }
+      if (/^\/api\/dev\/git-workflow\/dashboard\/(431|432)\/history$/.test(path)) {
+        return route.fulfill({json:{older:null, events:obsoleteClosed && path.includes("/431/") ? [{
+          cursor:"55", stage:"change", round_no:1, rounds:1, login:"maintainer", state:"cancelled", at:time(0),
+          action:"closed_obsolete", detail:"Replaced in main_workflow.", duration:null,
+        }] : []}});
+      }
       if (path === "/api/dev/git-workflow/dashboard/429/history") {
         return route.fulfill({json:{older:null, events: [4,3,2,1].map(n => ({
           cursor:String(n), stage:"draft", round_no:n, rounds:4, login:"builder", state:"draft",
           at:time(-1000+n*60),action:"backfill_github_opened_draft",duration:null,
         }))}});
       }
-      if (path === "/api/dev/git-workflow/dashboard/430/history") {
+      if (path === "/api/dev/git-workflow/dashboard/440/history") {
         const events = ["merged", "review_approved", "review_commented", "review_requested"].map((action, n) => ({
           cursor: String(4 - n), stage: n ? "review" : "merge", round_no: 1, rounds: 1,
           action: "backfill_github_" + action, at: time(-60 - n), state: n ? "ready" : "merged",
@@ -392,20 +479,48 @@ async function exercise(browser, mobile) {
         assert.equal(request.method(), "GET");
         const selected = url.searchParams.get("state");
         const rows = [
-          { state: "change_requested", feedback_id: 421, pr_number: 429, message: "Group main CI checks in one run",
+          { state: "cancelled", feedback_id: 423, pr_number: 431, message: "Retire a legacy label",
+            feedback_status: obsoleteClosed ? "closed" : "in_progress", can_close_obsolete: !obsoleteClosed,
+            head_sha: "e".repeat(40), updated_at: time(-5), duration_seconds: null },
+          { state: "cancelled", feedback_id: 424, pr_number: 432, message: "Feedback with another active PR",
+            feedback_status: "in_progress", can_close_obsolete: false, head_sha: "f".repeat(40),
+            updated_at: time(-5), duration_seconds: null },
+          { state: "change_requested", feedback_status: "in_progress", feedback_id: 421, pr_number: 429, message: "Group main CI checks in one run",
             github_login: "builder", actor: "chatgpt", performer_role: "maintainer", dropped_count: 1,
             reason: "convert_to_draft", updated_at: time(-5), duration_seconds: 81,
             timeline: [{ state: "draft", action: "backfill_github_opened_draft", at: time(-500), role: "system", duration: null }] },
           ...["feedback_mismatch", "fixer_mismatch", "on_hold"].map((reason, n) => ({
-            state: "validation_requested", feedback_id: 422 + n, pr_number: 430 + n,
+            state: "validation_requested", feedback_id: 442 + n, pr_number: 440 + n,
             message: "Imported PR", reason, updated_at: time(-20), duration_seconds: null,
           })),
-          { state: "draft_in_progress", feedback_id: 419, pr_number: 427, message: "Confirm the feedback actor",
+          { state: "draft_in_progress", feedback_status: "in_progress", feedback_id: 419, pr_number: 427, message: "Confirm the feedback actor",
             github_login: "dev", actor: "astra", performer_role: "contributor", started_at: time(-60),
             lease_expires_at: time(240), duration_seconds: 60, updated_at: time(-10), timeline: [] },
+          { state: "feedback_in_progress", feedback_id: 417, pr_number: null, message: "Show claimed work on the dashboard",
+            feedback_status: "in_progress", github_login: "builder", actor: "claude", performer_role: "contributor",
+            fixer: "builder (GitHub)", claimed_at: time(-3900), author_phase: "implementing",
+            author_branch: "feat/417-a-long-branch-name-that-must-wrap-inside-a-narrow-phone-column",
+            updated_at: time(-20), duration_seconds: null },
+          { state: "feedback_in_progress", feedback_id: 401, pr_number: null, message: "A claim that was left behind",
+            feedback_status: "in_progress", github_login: null, actor: "human", performer_role: null,
+            fixer: "Ada (Google)", claimed_at: time(-(3 * 86400 + 7200)), author_phase: null, author_branch: null,
+            updated_at: time(-30), duration_seconds: null },
+          { state: "validation_in_progress", feedback_status: "fixed", feedback_id: 420, pr_number: 428,
+            message: "Verify the production fix", started_at: time(-30), lease_expires_at: time(270),
+            duration_seconds: 30, updated_at: time(-30) },
+          { state: "open", feedback_status: "open", feedback_id: 422, pr_number: null,
+            message: "Unassigned report", duration_seconds: null, updated_at: time(-60) },
+          { state: "closed", feedback_status: "closed", feedback_id: 425, pr_number: 433,
+            message: "Superseded work", duration_seconds: null, updated_at: time(-120) },
         ];
-        const filtered = rows.filter(row => !selected || row.state === selected);
-        return route.fulfill({json:{server_time: time(0), counts: {change_requested:1,draft_in_progress:1,validation_requested:3},
+        const filtered = rows.filter(row => {
+          if (selected === "pending") return ["in_progress", "fixed"].includes(row.feedback_status);
+          if (["feedback_open", "feedback_closed"].includes(selected)) return selected === "feedback_" + row.feedback_status;
+          return !selected || row.state === selected;
+        });
+        return route.fulfill({json:{server_time: time(0),
+          counts: {validation_requested:3,feedback_in_progress:2,change_requested:1,draft_in_progress:1,validation_in_progress:1,open:1,cancelled:2,closed:1},
+          feedback_counts: {open:1,pending:obsoleteClosed ? 6 : 7,closed:obsoleteClosed ? 2 : 1,in_progress:obsoleteClosed ? 5 : 6,fixed:1},
           total: filtered.length, rows: filtered}});
       }
       if (path === "/api/dev/git-workflow") {
@@ -462,6 +577,7 @@ async function exercise(browser, mobile) {
   const stage = name => monitor.getByRole("button", { name, exact: true });
   const inspect = id => monitor.getByRole("button", { name: "Inspect feedback #" + id, exact: true });
   const status = (id, value) => row(id).locator('[data-claim-status="' + value + '"]');
+  const agentState = id => row(id).locator("[data-agent-action]").first().getAttribute("data-agent-action");
   const button = name => monitor.getByRole("button", { name, exact: true });
   const filter = name => monitor.getByRole("combobox", { name, exact: true });
   const feedbackId = monitor.getByLabel("Feedback ID", { exact: true });
@@ -488,19 +604,179 @@ async function exercise(browser, mobile) {
     const navOrder = await page.locator('[id^="developer-tool-"]').evaluateAll(items => items.map(item => item.id));
     assert.equal(navOrder.indexOf("developer-tool-git-workflow"), navOrder.indexOf("developer-tool-feedbacks") + 1,
       label + " Git Workflow follows Feedbacks in Developer menu");
+    const secretButton = page.locator("#developer-tool-dev-secrets");
+    await press(secretButton);
+    const secrets = page.locator("#dev-secrets");
+    const add = secrets.getByRole("button", { name: "+ Add" });
+    const save = secrets.getByRole("button", { name: "Save variable" });
+    const value = secrets.locator('input[type="password"]');
+    const rotateKey = secrets.getByRole("button", { name: "Rotate Master Key" });
+    const confirmRotation = secrets.getByRole("button", { name: "Confirm rotation" });
+    assert.equal(await rotateKey.count(), 0);
+    await secrets.getByText("Variables · 15").waitFor();
+    await press(add);
+    const protection = secrets.getByLabel("Value protection");
+    await protection.selectOption("public");
+    await secrets.getByText(/Never enter credentials/).waitFor();
+    await press(secrets.getByRole("button", {name: "Cancel"}));
+    assert.equal(await secrets.getByRole("button", {name: /^Edit /}).count(), 0);
+    assert.equal(await secrets.getByRole("button", {name: /^Remove /}).count(), 0);
+    for (const name of [...external, "DEV_MODE_EMAILS"]) {
+      const row = secrets.locator("li").filter({hasText: name});
+      await row.getByText(/••••••••/).waitFor();
+      await row.getByText("View only").waitFor();
+      assert.equal(await row.getByRole("button").count(), 0);
+    }
+    await secrets.getByText("Imported · fixture.apps.googleusercontent.com").waitFor();
+    await secrets.getByText("Imported · system").waitFor();
+    assert.equal(await secrets.getByRole("button", { name: "Edit PORT" }).count(), 0);
+    assert.equal(await secrets.getByRole("button", { name: "Edit DATABASE_URL" }).count(), 0);
+    await assertLayout(page, secrets, label + " runtime variables");
+    inventory.master = true;
+    for (const row of inventory.entries) {
+      row.removable = !external.includes(row.name);
+      row.editable = row.removable && row.name !== "DEV_MODE_EMAILS";
+    }
+    await press(secrets.getByRole("button", {name: "Refresh"}));
+    await add.waitFor();
+    await press(secrets.getByRole("button", { name: "Edit GITHUB_MCP_CLIENT_SECRET" }));
+    assert.equal(await value.inputValue(), "");
+    await secrets.getByText(/next request/).waitFor();
+    await press(secrets.getByRole("button", { name: "Cancel" }));
+    for (const name of external) assert.equal(await secrets.getByRole("button", { name: "Remove " + name }).count(), 0);
+    await assertLayout(page, secrets, label + " master controls");
+    await page.screenshot({path: "dev-secrets-" + label + ".png", animations: "disabled"});
+    await press(add);
+    const register = secrets.getByRole("button", {name: "Add variable"});
+    await secrets.getByLabel("Variable name").fill("GOOGLE_CLIENT_ID");
+    assert.ok(await register.isDisabled());
+    await secrets.getByLabel("Variable name").fill("EXAMPLE_KEY");
+    assert.equal(await value.count(), 0);
+    await press(register);
+    await secrets.getByText("EXAMPLE_KEY added.").waitFor();
+    await press(secrets.getByRole("button", { name: "Edit EXAMPLE_KEY" }));
+    await value.fill("dummy-value");
+    await press(save);
+    await secrets.getByRole("alert").waitFor();
+    assert.equal(await value.inputValue(), "");
+    assert.ok(!(await secrets.innerText()).includes("dummy-value"));
+    await press(secrets.getByRole("button", { name: "Cancel" }));
+    await press(secrets.getByRole("button", { name: "Refresh" }));
+    await press(secrets.getByRole("button", {name: "Edit EXAMPLE_KEY"}));
+    await value.fill("dummy-value");
+    await press(save);
+    await secrets.getByText("EXAMPLE_KEY saved.").waitFor();
+    await secrets.getByRole("searchbox").fill("example");
+    await press(secrets.getByRole("button", { name: "Edit EXAMPLE_KEY" }));
+    assert.equal(await value.inputValue(), "");
+    if (mobile) await page.setViewportSize({width:844,height:390});
+    await assertLayout(page, secrets, label + " edit variable");
+    await value.fill("dummy-value");
+    await value.press("Enter");
+    await secrets.getByText("EXAMPLE_KEY saved.").waitFor();
+    await secrets.getByText("edit · developer:42").first().waitFor();
+    assert.deepEqual(secretWrites.map(w => w.version), [0, 0, 1]);
+    assert.ok(secretWrites.every(w => w.name === "EXAMPLE_KEY"));
+    assert.ok(!(await secrets.innerText()).includes("dummy-value"));
+    if (mobile) await page.setViewportSize(size);
+    const remove = secrets.getByRole("button", { name: "Remove EXAMPLE_KEY" });
+    await press(remove);
+    await secrets.getByText(/deletes the saved value/).waitFor();
+    await assertLayout(page, secrets, label + " remove confirmation");
+    await press(secrets.getByRole("button", {name: "Cancel"}));
+    assert.equal(removals, 0);
+    await press(remove);
+    await press(secrets.getByRole("button", {name: "Confirm removal"}));
+    await secrets.getByText("EXAMPLE_KEY removed.").waitFor();
+    assert.equal(removals, 1);
+    assert.equal(await remove.count(), 0);
+    await press(secrets.getByRole("button", { name: "Edit GOOGLE_CLIENT_ID" }));
+    const clientId = secrets.locator('input[name="value"][type="text"]');
+    assert.equal(await clientId.inputValue(), "fixture.apps.googleusercontent.com");
+    await clientId.fill("updated.apps.googleusercontent.com");
+    await press(save);
+    await secrets.getByText("Override · updated.apps.googleusercontent.com").waitFor();
+    assert.deepEqual(secretWrites.at(-1), { name: "GOOGLE_CLIENT_ID", version: 1 });
+    Object.assign(inventory.entries.find(e => e.name === "DEV_MODE_EMAILS"),
+      { sensitive: false, editable: true, value: "one@example.org" });
+    await press(secrets.getByRole("button", { name: "Refresh" }));
+    const editEmails = secrets.getByRole("button", { name: "Edit DEV_MODE_EMAILS" });
+    await editEmails.waitFor();
+    assert.equal(await secrets.getByRole("button", { name: "Edit DEV_MASTER_EMAILS" }).count(), 0);
+    await press(editEmails);
+    const emails = secrets.getByLabel("Developer emails");
+    assert.equal(await emails.inputValue(), "one@example.org");
+    await emails.fill("one@example.org,two@example.org");
+    await press(save);
+    await secrets.getByText("Override · one@example.org,two@example.org").waitFor();
+    await press(editEmails);
+    await emails.fill("");
+    await press(save);
+    await secrets.getByRole("alert").waitFor();
+    assert.deepEqual(secretWrites.at(-1), { name: "DEV_MODE_EMAILS", version: 1 });
+    await press(secrets.getByRole("button", { name: "Confirm removal" }));
+    await secrets.getByText("Override · Empty list").waitFor();
+    assert.deepEqual(secretWrites.at(-1), { name: "DEV_MODE_EMAILS", version: 2 });
+    inventory.rotation = { status: "needs_key", token: null };
+    await press(secrets.getByRole("button", { name: "Refresh" }));
+    await press(rotateKey);
+    await secrets.getByText(/set DEV_SECRETS_NEXT_KEY/).waitFor();
+    assert.equal(await confirmRotation.count(), 0);
+    inventory.rotation = { status: "ready", token: "rotation-proof" };
+    await press(secrets.getByRole("button", { name: "Back", exact: true }));
+    await press(rotateKey);
+    await confirmRotation.waitFor();
+    assert.equal(await secrets.locator("input").count(), 0);
+    assert.ok(!(await secrets.innerText()).includes("rotation-proof"));
+    await assertLayout(page, secrets, label + " master key rotation");
+    await press(secrets.getByRole("button", { name: "Cancel" }));
+    await press(rotateKey);
+    assert.equal(rotationRequests, 0);
+    await press(confirmRotation);
+    await secrets.getByText(/Master key rotated/).waitFor();
+    await secrets.getByText("Rotated · developer:42").waitFor();
+    await press(rotateKey);
+    await secrets.getByText(/remove DEV_SECRETS_NEXT_KEY/).waitFor();
+    assert.equal(await confirmRotation.count(), 0);
+    assert.equal(rotationRequests, 1);
+    secretAccess = false;
+    const deniedAccess = page.waitForResponse(r => r.url().endsWith("/api/dev/secrets/access"));
+    await press(secrets.getByRole("button", {name:"Back to Developer tools"}));
+    await deniedAccess;
+    await nav.waitFor();
+    assert.equal(await secretButton.count(), 0);
     await press(page.locator("#developer-tool-pr-dashboard"));
     const dash = page.locator("#dev-pr-dashboard");
     await dash.locator("article").first().waitFor();
-    assert.equal(await dash.locator("section button").count(),12);
+    const dashboardFilter = state => dash.locator(`button[data-state="${state}"]`);
+    await dash.getByText("Pending · 7").waitFor();
+    assert.equal(await dashboardFilter("pending").getAttribute("aria-pressed"), "true");
+    assert.equal(await dashboardFilter("cancelled").count(), 0);
+    assert.equal(await dash.locator("article").count(), 7);
+    assert.equal(await dash.locator("section button").count(),14);
     await dash.getByText(/@dev · astra · contributor/).waitFor();
-    await dash.getByText("Draft in progress · 1").waitFor();
-    await dash.getByText("Agent Working", {exact:true}).waitFor();
-    if (!mobile) {
-      await page.waitForResponse(r => new URL(r.url()).pathname === "/api/dev/git-workflow/dashboard",
-        {timeout: 7500});
-      assert.equal(await dash.locator('[data-state="draft_in_progress"][aria-pressed=true]').count(), 1);
+    await dash.getByText("Verify the production fix").waitFor();
+    assert.equal(await dash.getByText("Agent Working", {exact:true}).count(), 2);
+    assert.equal(await dash.locator(".prdash-queues button[data-state]").count(), 10);
+    for (const stage of ["draft", "review", "change", "merge", "validation"]) {
+      const left = await dashboardFilter(stage + "_requested").boundingBox();
+      const right = await dashboardFilter(stage + "_in_progress").boundingBox();
+      assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 1, stage + " paired queue row");
     }
-    await press(dash.getByRole("button", {name:/Change Requested/}));
+    await assertLayout(page, dash, label + " pending dashboard");
+    await page.screenshot({path:"dashboard-pending-"+label+".png",animations:"disabled"});
+    if (!mobile) {
+      await page.waitForResponse(r => new URL(r.url()).pathname === "/api/dev/git-workflow/dashboard" &&
+        new URL(r.url()).searchParams.get("state") === "pending", {timeout: 20000});
+      assert.equal(await dashboardFilter("pending").getAttribute("aria-pressed"), "true");
+    }
+    await press(dashboardFilter("open"));
+    await dash.getByText("Unassigned report").waitFor();
+    assert.equal(await dash.locator("article").count(), 1);
+    await press(dashboardFilter("closed"));
+    await dash.getByText("Superseded work").waitFor();
+    assert.equal(await dash.locator("article").count(), 1);
+    await press(dashboardFilter("change_requested"));
     await dash.getByText("Change Requested · 1").waitFor();
     assert.equal(await dash.locator("article").count(),1);
     await dash.getByText("Awaiting Agent", {exact:true}).waitFor();
@@ -516,10 +792,10 @@ async function exercise(browser, mobile) {
       await page.setViewportSize(size);
     }
     await press(dash.locator('button[data-state="validation_requested"]'));
-    const imported = dash.locator("article").filter({ hasText: "PR #430" });
+    const imported = dash.locator("article").filter({ hasText: "PR #440" });
     await imported.getByText("Validation blocked", { exact: true }).waitFor();
     assert.match(await imported.innerText(), /Verify which feedback item/);
-    const fixer = dash.locator("article").filter({ hasText: "PR #431" });
+    const fixer = dash.locator("article").filter({ hasText: "PR #441" });
     assert.match(await fixer.innerText(), /Validation blocked/);
     assert.match(await fixer.innerText(), /Verify the assigned fixer/);
     await dash.getByText("On hold", { exact: true }).waitFor();
@@ -532,10 +808,65 @@ async function exercise(browser, mobile) {
     }
     assert.equal(await imported.getByText("GitHub", { exact: true }).count(), 1);
     assert.equal(await imported.getByText("GitHub · @reviewer", { exact: true }).count(), 3);
-    await press(dash.locator('button[data-state="merge_requested"]'));
+    assert.deepEqual(await dash.locator("section button").evaluateAll(all => all.slice(0, 4).map(b => b.dataset.state)),
+      ["open", "pending", "closed", "feedback_in_progress"]);
+    await dashboardFilter("pending").getByText("6 in progress + 1 fixed", {exact:true}).waitFor();
+    await dashboardFilter("feedback_in_progress").getByText("Claimed, no PR yet · Included in Pending", {exact:true}).waitFor();
+    await press(dashboardFilter("feedback_in_progress"));
+    await dash.getByText("Feedback in progress · 2").waitFor();
+    const freshClaim = dash.locator("article").filter({hasText:"Feedback #417"});
+    const oldClaim = dash.locator("article").filter({hasText:"Feedback #401"});
+    for (const text of ["Build and open a draft", "@builder · claude · contributor", "Claimed 1h 5m ago"])
+      await freshClaim.getByText(text, {exact:true}).waitFor();
+    await freshClaim.getByText(/^Coding · feat\/417-/).waitFor();
+    assert.equal(await freshClaim.locator(".prdash-drop").count(), 0);
+    await oldClaim.locator(".prdash-drop").getByText("Claimed 3d 2h ago · Old claim", {exact:true}).waitFor();
+    await oldClaim.getByText("Ada (Google) · human", {exact:true}).waitFor();
+    assert.equal(await dash.getByText(/Start a draft|Awaiting Agent|Agent Working/).count(), 0);
+    await press(oldClaim.locator(".prdash-item"));
+    await oldClaim.getByText(/Claimed, with no linked PR yet/).waitFor();
+    await assertLayout(page, dash, label+" feedback in progress");
+    await page.screenshot({path:"dashboard-feedback-"+label+".png",animations:"disabled"});
+    if(mobile) {
+      await page.setViewportSize({width:844,height:390});
+      await assertLayout(page,dash,"landscape feedback in progress");
+      await page.screenshot({path:"dashboard-feedback-landscape.png",animations:"disabled"});
+      await page.setViewportSize(size);
+    }
+    await press(dash.locator('[data-state="validation_requested"]'));
     await dash.getByText("No items in this state.").waitFor();
     await press(dash.getByRole("button",{name:"Show all"}));
-    await dash.getByText("All work · 5").waitFor();
+    await dash.getByText("All work · 12").waitFor();
+    await press(dashboardFilter("pending"));
+    await dash.getByText("Pending · 7").waitFor();
+    await press(dash.locator(".prdash-item").filter({hasText:"PR #432"}));
+    const closeObsolete = dash.getByRole("button", {name:"Close as obsolete"});
+    assert.equal(await closeObsolete.count(), 0);
+    await press(dash.locator(".prdash-item").filter({hasText:"PR #431"}));
+    await press(closeObsolete);
+    const reason = dash.getByLabel("Reason for closure");
+    const confirmClosure = dash.getByRole("button", {name:"Confirm closure"});
+    await reason.fill("  ");
+    assert.ok(await confirmClosure.isDisabled());
+    await press(dash.getByRole("button", {name:"Cancel", exact:true}));
+    assert.equal(obsoleteWrites.length, 0);
+    await press(closeObsolete);
+    await reason.fill("  Replaced in main_workflow.  ");
+    await assertLayout(page, dash, label+" obsolete confirmation");
+    await press(confirmClosure);
+    await dash.getByRole("alert").filter({hasText:"Could not verify this PR."}).waitFor();
+    assert.equal(await reason.inputValue(), "  Replaced in main_workflow.  ");
+    await press(confirmClosure);
+    await dash.getByText("Pending · 6").waitFor();
+    assert.equal(await dash.getByText("Retire a legacy label").count(), 0);
+    await press(dashboardFilter("closed"));
+    await dash.getByText("Closed · 2").waitFor();
+    await press(dash.locator(".prdash-item").filter({hasText:"PR #431"}));
+    await dash.getByText("Feedback · Closed", {exact:true}).waitFor();
+    assert.equal(await closeObsolete.count(), 0);
+    await dash.getByText("Closed as obsolete · Replaced in main_workflow.").waitFor();
+    const expectedClosure = {feedback_id:423, head_sha:"e".repeat(40), reason:"Replaced in main_workflow."};
+    assert.deepEqual(obsoleteWrites, [expectedClosure, expectedClosure]);
     await press(dash.getByRole("button",{name:"Back to Developer"}));
     await nav.waitFor();
     await press(page.locator("#developer-tool-contributors"));
@@ -1012,6 +1343,22 @@ async function exercise(browser, mobile) {
     assert.equal(await row(206).getAttribute("data-stage"), "unknown", label + " stale PR state is not inferred from a lease");
     await press(button("Clear filters"));
     await count(activeCount);
+    // Feedback #405: same draft with its checks finished, first with a live claim, then a lapsed one.
+    const beforeDraftClaim = state;
+    for (const [lease, expected] of [[1200, "agent_working"], [252, "waiting_for_agent"]]) {
+      state = { ...beforeDraftClaim, rows: beforeDraftClaim.rows.map(r => r.feedback_id !== 207 ? r : { ...r,
+        conflict: false, failed_checks: 0, running_checks: 0, queued_checks: 0,
+        claims: r.claims.map(c => ({ ...c, lease_expires_at: time(lease), active_action: null })) }) };
+      await refresh();
+      await row(207).locator('[data-agent-action="' + expected + '"]').first().waitFor({ timeout: 5000 })
+        .catch(async () => assert.equal(await agentState(207), expected, label + " draft claim lease " + lease));
+      if (expected === "waiting_for_agent") {
+        await row(207).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: "git-workflow-" + label + "-lapsed-draft.png", animations: "disabled", caret: "hide" });
+      }
+    }
+    state = beforeDraftClaim;
+    await refresh();
     await assertAllCollapsed("after clearing filters again");
     await expand(204);
     await details.getByText(/Action remains locked\. Verify fork state before any retry\./i).waitFor();
