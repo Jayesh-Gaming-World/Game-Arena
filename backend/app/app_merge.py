@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app import agent_management, agent_work, pr_lifecycle as jobs, pr_workflow as flow
 from app.db import get_connection
+from app import distributed_review as review
 from app.pr_repair_provenance import NO_STORE, _allow_read
 
 router = APIRouter()
@@ -87,14 +88,12 @@ def authorize(request: Request, number: int, head: str, generation: int, actor: 
         # Do GitHub I/O outside the lock. Recheck the lease after the live reads.
         live = flow._observe(number, "merge", login)
         flow._require_live(live, "merge", "begin_pr_action", {"head_sha": head}, False)
-        if live["base_sha"] != revision:
+        if review._live_main_sha() != revision or live.get("main_fix_sha", revision) != revision:
             raise jobs.LifecycleError("Workflow revision is stale.")
         with get_connection() as conn:
             row = _reservation(conn, *args)
             flow.feedback_status(conn, number, live["feedback_id"], live["owner_login"], live["owner_actor"])
-            via_app = flow.MERGE_APP_LOGIN if login == flow.MERGE_APP_OWNER_LOGIN else None
-            flow._independent(conn, live, (login, actor, "maintainer"), via_app=via_app)
-            return JSONResponse({"allowed": True, "ci_run_id": live["ci_run_id"],
+            return JSONResponse({"allowed": True, "main_fix_sha": live.get("main_fix_sha"), "ci_run_id": live["ci_run_id"],
                                  "fixer_actor": row["fixer_actor"]}, headers=NO_STORE)
-    except (jobs.LifecycleError, jwt.PyJWTError, KeyError, ValueError, TypeError) as error:
+    except (jobs.LifecycleError, review.DistributedReviewError, jwt.PyJWTError, KeyError, ValueError, TypeError) as error:
         raise HTTPException(403, "Merge identity, reservation or live gates not verified.") from error

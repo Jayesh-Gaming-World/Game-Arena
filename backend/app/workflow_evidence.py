@@ -199,6 +199,10 @@ def _ready(raw, binding, result, *, check_main):
             result["main_run_id"] = review._verified_main_green()
             # A PR may be behind main. GitHub mergeability covers conflicts; main itself must be green.
             result["main_green"] = True
+        except review.MainFailure as failed:
+            if failed.approved_repair(eligible):
+                result["main_fix_sha"] = failed.sha
+                result["main_run_id"] = failed.run_id
         except review.DistributedReviewError:
             pass
 
@@ -219,7 +223,7 @@ def observe(pr_number, *, stage=None, login=None):
         with get_connection() as conn:
             statuses = ("in_progress", "fixed", "closed") if state in ("merged", "closed") else ("in_progress",)
             review._verify_pr_ownership(conn, binding, allowed_statuses=statuses)
-        result = {**binding, "base_sha": raw["base"].get("sha"), "state": state, "merge_sha": merge_sha, "mergeable": raw.get("mergeable"),
+        result = {**binding, "state": state, "merge_sha": merge_sha, "mergeable": raw.get("mergeable"),
                   "ci": "pending", "ci_run_id": None, "main_green": False, "main_run_id": None,
                   "approvals": False, "verdict": None, "review_policy": None, "can_push": False}
         if state == "ready" and stage in (None, "review", "merge") and raw.get("mergeable") is not False:

@@ -200,7 +200,7 @@ def _classify(live, row):
     target = "merge_requested" if merge else "review_requested"
     if live["mergeable"] is not True or live["ci"] != "green":
         return target, head, "prerequisites"
-    if merge and not (live["main_green"] and live["approvals"]):
+    if merge and not ((live["main_green"] or live.get("main_fix_sha")) and live["approvals"]):
         return target, head, "merge_prerequisites"
     return target, head, None
 
@@ -463,7 +463,6 @@ def _check_claimant(conn, live, performer, stage, identity, args):
             agent_management.require_role(conn, identity, performer[1], environment, "merge")
         except agent_management.AgentManagementError as error:
             raise LifecycleError("An active maintainer with the Merge role is required.") from error
-        _independent(conn, live, performer, via_app=MERGE_APP_LOGIN)
     _check_performer(conn, live, performer, stage)
 
 
@@ -494,7 +493,8 @@ def _require_live(live, stage, name, args, recovering):
     else:
         if live["state"] != "ready" or live["mergeable"] is not True or live["ci"] != "green":
             raise LifecycleError("Current head must be ready, mergeable and green.")
-        if stage == "merge" and not (live["main_green"] and live["approvals"] and live["verdict"] == "approved"):
+        if stage == "merge" and not ((live["main_green"] or live.get("main_fix_sha"))
+                                     and live["approvals"] and live["verdict"] == "approved"):
             raise LifecycleError("Merge needs current independent approval and green main.")
 
 

@@ -18,6 +18,10 @@ on:
         description: Current MCP merge generation
         required: true
         type: string
+      fixes_main:
+        description: Repair of the current failed main commit confirmed by independent review
+        default: false
+        type: boolean
       dry_run:
         description: Verify without merging or minting an App token
         default: true
@@ -43,6 +47,7 @@ jobs:
       PR_NUMBER: ${{ inputs.pr_number }}
       HEAD_SHA: ${{ inputs.head_sha }}
       DRIVING_ACTOR: ${{ inputs.driving_actor }}
+      FIXES_MAIN: ${{ inputs.fixes_main }}
       GENERATION: ${{ inputs.generation }}
     steps:
       - uses: actions/checkout@v4

@@ -704,6 +704,17 @@ def _live_main_sha() -> str:
         raise DistributedReviewError("Live main branch head could not be verified.") from error
 
 
+class MainFailure(DistributedReviewError):
+    """Only a completed failure on the live tip can qualify for a repair."""
+    def __init__(self, sha, run_id):
+        super().__init__("Main branch CI is not green for the live main head; normal merges are paused.")
+        self.sha, self.run_id = sha, run_id
+
+    def approved_repair(self, eligible):
+        return any(r["state"] == "APPROVED" and f"Fixes-Main: {self.sha}" in
+                   (r.get("body") or "").splitlines() for r in eligible)
+
+
 def _verified_main_green() -> int:
     """Require green Lobby startup for the live main head, not an older push."""
     main_sha = _live_main_sha()
@@ -720,6 +731,10 @@ def _verified_main_green() -> int:
     if not runs:
         raise DistributedReviewError("No main branch CI push run found; merge blocked.")
     latest = runs[0]
+    if (latest.get("head_sha") == main_sha and latest.get("status") == "completed"
+            and latest.get("conclusion") == "failure" and latest.get("run_attempt") == 1
+            and _live_main_sha() == main_sha):
+        raise MainFailure(main_sha, latest["id"])
     if (latest.get("head_sha") != main_sha or latest.get("status") != "completed"
             or latest.get("conclusion") != "success" or latest.get("run_attempt") != 1):
         raise DistributedReviewError("Main branch CI is not green for the live main head; normal merges are paused.")
@@ -1234,9 +1249,7 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
             agent_management.require_role(connection, identity, args["actor"], args["environment"], "merge")
         except agent_management.AgentManagementError as error:
             raise DistributedReviewError("An active Merge role is required for App merges.") from error
-        _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
-                                  owner=owner, operation="Merge",
-                                  review_app=args.get("review_app"), actor=args.get("actor"))
+        # Only the reviewer must be independent of the fix (feedback #485).
     rule_files_touched = _verified_protected_files(connection, binding, files=files, reviews=reviews)
     row = _read(connection, binding["pr_number"])
     if row is None or row["head_sha"] != binding["head_sha"]:
@@ -1527,7 +1540,17 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
         else:
             _reserve_lookup(identity)
         binding = _observe(args["pr_number"], args["head_sha"], full=True)
-        main_run_id = _verified_main_green()
+        try:
+            main_run_id = _verified_main_green()
+        except MainFailure as failed:
+            if name == "reserve_distributed_merge" and args.get("fixes_main") is not True:
+                raise
+            from app.workflow_evidence import _independent_reviews
+            repair_reviews = _fetch_pr_reviews(args["pr_number"])
+            with get_connection() as connection:
+                if not failed.approved_repair(_independent_reviews(connection, binding, repair_reviews)):
+                    raise
+            main_run_id = failed.run_id
         files = _fetch_pr_files(args["pr_number"])
         reviews = _fetch_pr_reviews(args["pr_number"]) if any(
             isinstance(f, dict) and (_is_rule_file(str(f.get("filename") or ""))

@@ -12,11 +12,11 @@
 //   4. Independent code review approved on exact head_sha (via shadowReviewVerdict,
 //      recognizing game-arena-vs-merge-bot[bot] as a separate principal when the
 //      agent that drove the review is not the PR's fixer/owner actor for that
-//      head). The App merge driver must also be independent of the fix.
+//      head). Maintainers may drive merges of their own independently reviewed work.
 //   5. Protected-file human approval gate (requiresHumanApproval +
 //      maintainerApprovedCurrentHead from tools/check_pr_rules.mjs) is satisfied
 //      whenever required; bot/App reviews never count as human approval.
-//   6. Upstream main is green on its latest push Lobby startup run.
+//   6. Upstream main is green or an independent review confirms a fix for its failed tip.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -123,6 +123,7 @@ export function evaluateAppMergeGate({
   files = [],
   trustedApprovers = [],
   mainGreen = false,
+  verifiedMainRepair = false,
   drivingActor = "",
   fixerActor = "",
   builderActors = [],
@@ -166,9 +167,8 @@ export function evaluateAppMergeGate({
   if (!authorLogin) reasons.push("PR author login is missing.");
   if (!ownerLogin) reasons.push("PR Lifecycle-Owner header is missing or malformed.");
 
-  if (!drivingActor || !fixerActor || drivingActor === ownerActor || drivingActor === fixerActor ||
-      builderActors.includes(drivingActor)) {
-    reasons.push("A verified independent review and independent merge driver are required.");
+  if (!drivingActor || !fixerActor) {
+    reasons.push("Verified merge driver and fixer identities are required.");
   }
   const context = { trustedApprovers, authorLogin, ownerLogin, ownerActor, fixerActor, builderActors };
   const verdict = shadowReviewVerdict(independentAppReviews(reviews, context), wantHead, authorLogin, context);
@@ -191,7 +191,7 @@ export function evaluateAppMergeGate({
   }
 
   // Upstream main health gate
-  if (!mainGreen) {
+  if (!mainGreen && !verifiedMainRepair) {
     reasons.push("Upstream main is not green on its latest push Lobby startup run.");
   }
 
@@ -295,16 +295,24 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   const fixerActor = proof.fixer_actor;
   const read = (path) => gh(path, token);
   const pr = await gh(`/repos/${repo}/pulls/${prNumber}`, token);
-  const [checkRuns, reviews, files, mainRuns] = await Promise.all([
+  const [checkRuns, reviews, files, mainRuns, branch] = await Promise.all([
     readAll(read, `/repos/${repo}/commits/${headSha}/check-runs`, (page) => page?.check_runs),
     readAll(read, `/repos/${repo}/pulls/${prNumber}/reviews`),
     readAll(read, `/repos/${repo}/pulls/${prNumber}/files`),
     gh(`/repos/${repo}/actions/workflows/lobby-smoke.yml/runs?branch=main&event=push&per_page=5`, token),
+    gh(`/repos/${repo}/branches/main`, token),
   ]);
   if (pr.base?.ref !== "main" || !Array.isArray(files) || files.length !== pr.changed_files ||
       !Array.isArray(reviews)) throw Error("Incomplete PR evidence.");
   const latestMain = (mainRuns?.workflow_runs ?? [])[0];
-  const mainGreen = Boolean(latestMain && latestMain.head_sha === pr.base.sha && latestMain.status === "completed" && latestMain.conclusion === "success");
+  const tip = branch?.commit?.sha;
+  if (!FULL_SHA.test(tip || "") || tip !== env.GITHUB_SHA || latestMain?.head_sha !== tip ||
+      latestMain.status !== "completed" || latestMain.run_attempt !== 1) {
+    throw Error("Workflow or CI does not match the current main tip.");
+  }
+  const mainGreen = latestMain.conclusion === "success";
+  const verifiedMainRepair = env.FIXES_MAIN === "true" && latestMain.conclusion === "failure" &&
+    proof.main_fix_sha === tip;
   const approversConfig = JSON.parse(readFileSync(resolve(process.cwd(), "tools/maintainer-approvers.json"), "utf8"));
   const parsedOwner = parseLifecycleOwner(pr?.body ?? "");
   const trustedApprovers = await resolveTrustedApprovers(
@@ -323,6 +331,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     files,
     trustedApprovers,
     mainGreen,
+    verifiedMainRepair,
     drivingActor,
     fixerActor,
   });
@@ -336,7 +345,8 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     return;
   }
   const finalProof = await verify();
-  if (finalProof.ci_run_id !== proof.ci_run_id || finalProof.fixer_actor !== fixerActor) {
+  if (finalProof.ci_run_id !== proof.ci_run_id || finalProof.fixer_actor !== fixerActor ||
+      finalProof.main_fix_sha !== proof.main_fix_sha) {
     throw Error("Merge evidence changed during verification.");
   }
   const merged = await gh(`/repos/${repo}/pulls/${prNumber}/merge`, token, {

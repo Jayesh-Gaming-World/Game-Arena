@@ -245,9 +245,15 @@ uses priority labels. It never merges without Review's approval.
 - **Identity:** GitHub App `game-arena-vs-merge-bot` (bot login `game-arena-vs-merge-bot[bot]`, App ID `6481788`, installation `199830389`, owned by `vsundramurthy`, installed on `Jayesh-Gaming-World/Game-Arena` only).
 
 Only an approved maintainer with an active, enabled Merge agent may drive
-the App. Keep the agent heartbeat and lease current. The authoring agent,
-fixer and builders of this head cannot drive its merge. Review and protected
-human approval requirements still apply.
+the App. Keep the agent heartbeat and lease current. A maintainer may merge work they authored, fixed or built after an
+independent review. Protected human approval requirements still apply.
+
+For a failed main push, an independent reviewer must confirm the repair by
+adding `Fixes-Main: <40-character main SHA>` on its own line to a current-head
+GitHub approval. Use `fixes_main=true` on both workflow dispatches. This is
+limited to a completed failure on the live tip. A pending, cancelled or stale
+run never qualifies. In distributed mode also supply `fixes_main=true` when reserving the
+merge and obtain the required independent MCP verdict. The local gateway handles ordinary green-main merges only.
 
 1. Verify the current head, approvals, CI and green main. In shadow mode,
    claim `pr_merge` with your own actor and worker. In distributed mode,
