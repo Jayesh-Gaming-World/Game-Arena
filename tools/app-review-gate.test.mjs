@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
-  APP_REVIEW_DRIVERS, ciProblems, evaluateAppReviewGate, MAX_BODY, readAll, run,
+  APP_REVIEW_DRIVERS, evaluateAppReviewGate, MAX_BODY, run,
 } from "./app-review-gate.mjs";
-import { REQUIRED_CHECKS } from "./app-merge-gate.mjs";
+import { ciProblems, readAll, REQUIRED_CHECKS } from "./app-merge-gate.mjs";
 import { MERGE_APP_LOGIN } from "./review_verdict.mjs";
 
 const loadYaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml").load;
