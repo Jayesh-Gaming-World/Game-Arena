@@ -35,7 +35,7 @@ export function mergeSubject(pr) {
   const feedback = trailingTitleFeedbackId(pr.title);
   const label = `PR #${pr.number}`;
   return Number.isSafeInteger(feedback) && feedback > 0
-    ? `${label} · Feedback #${feedback}` : label;
+    ? `(${label}) (Feedback #${feedback})` : label;
 }
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];

@@ -149,6 +149,7 @@ test("main merges display one GameArena Workflow run with independent post-merge
   const title = (message, overrides = {}) => evaluate(lobby["run-name"], {
     ...main, run_number: 601, event: { head_commit: { message } }, ...overrides,
   });
+  assert.equal(title("(PR #488) (Feedback #480)"), "GameArena Workflow (PR #488) (Feedback #480)");
   assert.equal(title("PR #470 · Feedback #279"), "GameArena Workflow · PR #470 · Feedback #279");
   assert.equal(title("Fix input (#279) (#470)"), "GameArena Workflow · Fix input (#279) (#470)");
   assert.equal(title("PR #470"), "GameArena Workflow · PR #470");
