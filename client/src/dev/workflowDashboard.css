@@ -5,7 +5,7 @@
 .prdash-line > strong { color: var(--gold); font-size: 16px; }
 .prdash-counts { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 9px; margin: 12px 0 22px; }
 .prdash [data-state] { --accent: #ffd287; color: var(--accent); }
-.prdash [data-state$="_in_progress"] { --accent: #94dafa; }
+.prdash [data-state$="_in_progress"], .prdash [data-state="feedback_claimed"] { --accent: #94dafa; }
 .prdash [data-state="closed"] { --accent: #8be3b5; }
 .prdash [data-state="change_requested"], .prdash [data-state="follow_up_required"], .prdash .prdash-drop { --accent: #ffa795; color: #ffa795; }
 .prdash-counts button {
