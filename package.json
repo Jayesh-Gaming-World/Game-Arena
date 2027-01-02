@@ -11,6 +11,8 @@
     "build:models": "node tools/pack-models.mjs && node --experimental-strip-types tools/check-packed-models.mjs",
     "start": "bash tools/run-backend.sh",
     "test": "bash tools/test-backend.sh",
+    "test:quick": "bash tools/test-local.sh quick",
+    "test:full": "bash tools/test-local.sh full",
     "build:android": "tsx tools/build-android.ts",
     "build:ios": "tsx tools/build-ios.ts"
   },

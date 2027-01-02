@@ -106,6 +106,7 @@ def test_agent_tool_loop_and_unattended_schedule(router, monkeypatch):
         headers = connect(client)
         reply = client.post("/local/chat", headers=headers, json={**PROMPT, "tool_ids": ["arena"]})
         assert reply.text.count("[DONE]") == 1 and "tool_activity" in reply.text and "done" in reply.text
+        assert reply.text.index('"tool_activity"') < reply.text.index('"tool_completed"')
         plan = dict(prompt="Read queue", model=MODEL, frequency="hourly", at=17)
         assert client.post("/local/schedules", headers=headers,
                            json={**plan, "tool_ids": ["third-party"]}).status_code == 422

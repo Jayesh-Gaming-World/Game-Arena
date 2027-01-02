@@ -130,7 +130,7 @@ try {
         }
         assert.deepEqual(input.tool_ids,["arena"]);
         return route.fulfill({contentType:"text/event-stream",body:
-          'data: {"tool_activity":"arena__list_feedback"}\n\ndata: {"choices":[{"delta":{"content":"No open reports."}}]}\n\ndata: [DONE]\n\n'});
+          'data: {"tool_activity":"arena__list_feedback"}\n\ndata: {"tool_completed":"arena__list_feedback"}\n\ndata: {"choices":[{"delta":{"content":"No open reports."}}]}\n\ndata: [DONE]\n\n'});
       }
       throw Error(url.pathname);
     });
@@ -145,8 +145,11 @@ try {
         const data = await response.json();
         return new Response(new ReadableStream({start(controller) {
           const emit = text => controller.enqueue(new TextEncoder().encode("data: " + text + "\n\n"));
+          emit(JSON.stringify({activity:{tool:"run",status:"starting"}}));
           emit(JSON.stringify(data));
           finish = () => {
+            emit(JSON.stringify({activity:{tool:"files_write",status:"running",detail:"files"},input_preview:{password:"secret-value"}}));
+            emit(JSON.stringify({activity:{tool:"files_write",status:"done"}}));
             emit(JSON.stringify({choices:[{delta:{content:"Tool completed."}}]}));
             emit("[DONE]");
             controller.close();
@@ -200,6 +203,13 @@ try {
     assert.equal(await get("#prompt").inputValue(),"List the open feedback.\n");
     await get("#prompt").press("Enter");
     await page.getByText("No open reports.",{exact:true}).waitFor();
+    const progress = get(".run-progress").last();
+    const status = progress.locator("summary");
+    assert.match(await status.innerText(),/Worked for/);
+    assert.equal(await progress.getAttribute("open"),null);
+    await status.click();
+    assert.match(await progress.locator("ol").innerText(),/Running arena__list_feedback[\s\S]*Receiving response/);
+    await status.click();
     await get("#schedule").check();
     assert.equal(await get("#at option").count(),60);
     await get("#frequency").selectOption("minutely");
@@ -270,10 +280,16 @@ try {
     await get("#prompt").fill("Check a file.");
     await get("#send").click();
     await get("#approve").waitFor();
+    assert.match(await status.innerText(),/Waiting for approval/);
+    await status.click();
+    assert.doesNotMatch(await progress.innerText(),/demo/);
     assert.equal(await get("#approval b").count(),0);
     await get("#approve").click();
     await page.getByText("Tool completed.",{exact:true}).waitFor();
     assert.deepEqual(decision,{id:"one",allow:true});
+    assert.match(await status.innerText(),/Worked for/);
+    assert.match(await progress.innerText(),/Running files_write/);
+    assert.doesNotMatch(await progress.innerText(),/demo|secret-value/);
     await get("#configure-agent").click();
     assert.equal(await get("#actor").getAttribute("readonly"),"");
     await get("#profile-title").click();

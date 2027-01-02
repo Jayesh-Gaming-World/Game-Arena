@@ -68,6 +68,7 @@ async def with_tools(body, ids, prepare, servers, scheduled):
                         raise ValueError
                     yield _sse({"tool_activity": call.function.name})
                     result = await invoke(call.function.name, args)
+                    yield _sse({"tool_completed": call.function.name})
                     body.messages.append(Message(role="tool", tool_call_id=call.id, content=result))
         except (ValueError, TypeError, KeyError, HTTPException, GatewayInferenceError):
             yield _sse({"error": {"message": "Tool request failed or reached its limit. Check MCP connections."}})

@@ -19,6 +19,7 @@ from app.auth import require_developer, user_from_authorization
 from app.db import column_exists, get_connection
 from app.game_control import STORY_GAME_SLUGS
 from app.game_metrics import close_game_play, finish_game_play, observe_game_play
+from app.safe_text import storable
 
 router = APIRouter()
 
@@ -55,7 +56,7 @@ def clean_text(value: Any, limit: int) -> str | None:
     """Bounded plain text: control and markup characters removed, whitespace collapsed."""
     if not isinstance(value, str):
         return None
-    cleaned = " ".join(_MARKUP.sub("", _CONTROL.sub(" ", value)).split())
+    cleaned = " ".join(_MARKUP.sub("", _CONTROL.sub(" ", storable(value))).split())
     cleaned = cleaned[:limit].strip()
     return cleaned or None
 
@@ -78,10 +79,10 @@ def clean_int(value: Any, low: int, high: int) -> int | None:
 def clean_float(value: Any, low: float, high: float) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
-    if number != number or number < low or number > high:
+    # Compare first: float() raises on an integer too large for it.
+    if value != value or value < low or value > high:
         return None
-    return round(number, 2)
+    return round(float(value), 2)
 
 
 def clean_session_id(value: Any) -> str:

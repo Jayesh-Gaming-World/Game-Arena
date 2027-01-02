@@ -918,14 +918,18 @@ _REPORT_CTE = _FEEDBACK_CTE + """
 
 # Keep one row per PR and show reports without a queue record once. Project
 # expired leases using the same DB time as the counts, without claiming work
-# or writing the expiry on a dashboard read.
+# or writing the expiry on a dashboard read. feedback_in_progress is
+# display only: the report is claimed but no PR is in the queue yet. Despite its
+# name it is not a lifecycle stage, so it has no lease, expiry or requested pair.
 _DASHBOARD_CTE = _FEEDBACK_CTE + """
 , queue AS (
     SELECT r.id AS feedback_id, r.message, w.pr_number, w.head_sha, r.status AS feedback_status,
            CASE WHEN w.lease_expires_at <= now() THEN split_part(w.state, '_', 1) || '_requested'
                 WHEN w.state IS NOT NULL THEN w.state
                 WHEN r.status IN ('fixed','deployed') THEN 'validation_requested'
+                WHEN r.status = 'in_progress' THEN 'feedback_in_progress'
                 WHEN r.status = 'closed' THEN 'closed' ELSE 'open' END AS state,
+           r.fixer, r.in_progress_at, r.author_phase, r.author_branch,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.github_login END,
                     w.fixer_login, substring(lower(r.fixer) FROM '^([a-z0-9-]+) [(]github[)]$')) AS github_login,
            COALESCE(CASE WHEN w.lease_expires_at > now() THEN w.actor END, w.fixer_actor, r.fixer_actor) AS actor,
@@ -941,19 +945,42 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
     """Return global state counts and one page of developer-visible work, with no external reads."""
     from app.pr_workflow import RETRY, STAGES, TERMINAL
 
-    counts = dict.fromkeys(("open", *(f"{stage}_{suffix}" for stage in STAGES.values()
+    counts = dict.fromkeys(("open", "feedback_in_progress", *(f"{stage}_{suffix}" for stage in STAGES.values()
                                       for suffix in ("requested", "in_progress")), *sorted(TERMINAL)), 0)
-    if state is not None and state not in counts:
+    feedback_filters = {"feedback_open": ["open"], "pending": ["in_progress", "fixed"], "feedback_closed": ["closed"]}
+    statuses = feedback_filters.get(state)
+    if state is not None and state not in counts and not statuses:
         raise HTTPException(422, "Unknown workflow state.")
     with get_connection() as connection:
         connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         connection.execute("SET LOCAL TIME ZONE 'UTC'")
         now = connection.execute("SELECT now() AS now").fetchone()["now"]
-        for item in connection.execute(_DASHBOARD_CTE + "SELECT state, count(*) AS n FROM queue GROUP BY state"):
-            counts[item["state"]] = item["n"]
-        rows = connection.execute(_DASHBOARD_CTE + """
+        feedback_counts = dict.fromkeys(("open", "in_progress", "fixed", "closed"), 0)
+        for item in connection.execute(_DASHBOARD_CTE + """
+            SELECT state, NULL AS status, count(*) AS n FROM queue GROUP BY state
+            UNION ALL
+            SELECT NULL, status, count(*) FROM reports GROUP BY status
+        """):
+            if item["state"] is not None:
+                counts[item["state"]] = item["n"]
+            elif item["status"] in feedback_counts:
+                feedback_counts[item["status"]] = item["n"]
+        feedback_counts["pending"] = feedback_counts["in_progress"] + feedback_counts["fixed"]
+        if statuses:
+            # A report can have several PRs. Select its latest row before paginating.
+            selection = """
+                SELECT DISTINCT ON (feedback_id) * FROM queue WHERE feedback_status = ANY(%s::text[])
+                ORDER BY feedback_id, updated_at DESC, pr_number DESC
+            """
+            params = (statuses,)
+            total = sum(feedback_counts[status] for status in statuses)
+        else:
+            selection = "SELECT * FROM queue WHERE %s::text IS NULL OR state = %s"
+            params = (state, state)
+            total = counts[state] if state else sum(counts.values())
+        rows = connection.execute(_DASHBOARD_CTE + ", selected AS (" + selection + """)
             , page AS (
-                SELECT * FROM queue WHERE %s::text IS NULL OR state = %s
+                SELECT * FROM selected
                 ORDER BY updated_at DESC, feedback_id DESC, pr_number DESC LIMIT %s OFFSET %s
             )
             SELECT p.feedback_id, p.message, p.pr_number, p.head_sha, p.feedback_status, p.state, p.github_login, p.actor,
@@ -965,6 +992,10 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                         ELSE p.next_check_at END AS next_check_at,
                    CASE WHEN p.lease_expires_at <= now() THEN 'cooldown' ELSE p.reason END AS reason,
                    p.updated_at,
+                   CASE WHEN p.state = 'feedback_in_progress' THEN p.fixer END AS fixer,
+                   CASE WHEN p.state = 'feedback_in_progress' THEN p.in_progress_at END AS claimed_at,
+                   CASE WHEN p.state = 'feedback_in_progress' THEN p.author_phase END AS author_phase,
+                   CASE WHEN p.state = 'feedback_in_progress' THEN p.author_branch END AS author_branch,
                    CASE WHEN p.started_at IS NOT NULL
                         THEN EXTRACT(EPOCH FROM least(now(),p.lease_expires_at) - p.started_at)::float
                         ELSE history.duration_seconds END AS duration_seconds,
@@ -978,9 +1009,8 @@ def dashboard(state: str | None, limit: int, offset: int) -> dict:
                 ORDER BY id DESC LIMIT 1
             ) history ON TRUE
             ORDER BY p.updated_at DESC, p.feedback_id DESC, p.pr_number DESC
-        """, (state, state, limit, offset, RETRY)).fetchall()
-    return {"server_time": now, "counts": counts, "total": counts[state] if state else sum(counts.values()),
-            "rows": rows}
+        """, (*params, limit, offset, RETRY)).fetchall()
+    return {"server_time": now, "counts": counts, "feedback_counts": feedback_counts, "total": total, "rows": rows}
 
 
 def dashboard_history(pr_number: int, before: int | None) -> dict:

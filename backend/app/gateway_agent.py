@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError
 
 from app.gateway_agent_arena import ArenaAgent
+from app.gateway.sandbox import install_sandbox
 from app.gateway_auth import GatewayAuthError
 from app.gateway_inference import GatewayInferenceError, Message, StreamOptions, _DONE, _sse
 from app.gateway_local_mcp import GROUPS, TOOLS, LocalMCP
@@ -121,6 +122,8 @@ class AgentRuntime:
             profile = parse(AgentProfile, data)
             self.validate_tools(profile)
             return self.store.edit_profile(profile.actor, profile.revision, profile)
+
+        install_sandbox(app, self, read)
 
         @app.post("/local/agent/decision")
         async def decision(request: Request):

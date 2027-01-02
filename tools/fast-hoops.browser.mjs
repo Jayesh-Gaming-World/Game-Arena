@@ -55,6 +55,68 @@ function findArrow(png) {
   return { tip: rows[0], tail: rows[rows.length - 1] };
 }
 
+// Feedback #267: on a shared browser, unsent shots go only to the player who made them.
+async function sharedBrowser(browser, { name, viewport, touch }) {
+  const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  let account = null;
+  const shots = [], errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    if (localStorage.getItem("mini-basketball-name")) return;
+    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("arena-guest-id", "guest-shared-1");
+    const id = label => Date.now().toString(36) + "-" + label;
+    const made = { made: true, session_finished: false };
+    const event_id = id("player-a");
+    localStorage.setItem('arena-progress:["","player-a"]:' + event_id, JSON.stringify({
+      game: "shot", created: Date.now(), data: { event_id, ...made } }));
+    // The list used before #267: an unknown account's shot sits in front of this guest's own shot.
+    localStorage.setItem("mini-basketball-pending-shots", JSON.stringify([
+      { event_id: id("old-account"), ...made, token: "cookie-session", guestId: "guest-shared-1" },
+      { event_id: id("old-guest"), ...made, token: "", guestId: "guest-shared-1" },
+    ]));
+  });
+  await page.route("**/*", serve);
+  await page.route(site + "/api/me", route => account ? route.fulfill({ json: {
+    progress_scope: account, display_name: account, gamer_id: account, needs_gamer_id: false, provider: "google",
+    games_played: 0, best_score: 0, average_score: 0, is_dev: false,
+  } }) : route.fulfill({ status: 401, json: {} }));
+  await page.route(site + "/api/wallet/shot", route => {
+    const { event_id, expected_scope } = route.request().postDataJSON();
+    const guest = route.request().headers()["x-guest-id"];
+    const actual = account ?? (guest && "guest:" + guest);
+    shots.push([event_id.split("-").slice(1).join("-"), expected_scope, actual]);
+    if (!actual) return route.fulfill({ status: 401, json: { detail: "Sign in or play as a guest." } });
+    return route.fulfill({ json: { balance: 0, badges: [], newly_earned: [], newly_completed: [], challenges: [] } });
+  });
+  const visit = async (player, expected) => {
+    account = player;
+    shots.length = 0;
+    const wallet = page.waitForResponse(response => response.url() === site + "/api/wallet");
+    await page.goto(site);
+    await wallet;
+    await page.waitForTimeout(1500); // Long enough for a wrong player's shot to be sent too.
+    assert.deepEqual(shots, expected, (player ?? "guest") + " sent the wrong shots");
+  };
+  try {
+    await visit(null, [["old-guest", "guest:guest-shared-1", "guest:guest-shared-1"]]);
+    await visit("player-b", []);
+    await visit("player-a", [["player-a", "player-a", "player-a"]]);
+    await visit("player-a", []);
+    assert.deepEqual(errors, []);
+    console.log(name + ": shared browser passed");
+  } catch (error) {
+    writeFileSync("failure-hoops-shared-" + name + ".png", await page.screenshot());
+    throw new Error(name + ": " + error.message, { cause: error });
+  } finally {
+    await context.close();
+  }
+}
+
 async function play(browser, { name, viewport, touch }) {
   const page = await browser.newPage({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
   page.setDefaultTimeout(30000);
@@ -172,9 +234,14 @@ async function play(browser, { name, viewport, touch }) {
     await act("Lock power");
     await button("Shoot").waitFor();
     await lookUntil(arrow => arrow.tail.y < middle.tail.y - 0.02, "Arrow did not rise with the ball and hands");
+    const sentShot = page.waitForRequest(site + "/api/wallet/shot");
     await act("Shoot");
     await page.getByText("Shot released", { exact: true }).waitFor({ timeout: 10000 });
     console.log(name + ": shot released");
+    const shot = await sentShot;
+    const guestId = shot.headers()["x-guest-id"];
+    assert(guestId, "The shot was sent without its guest");
+    assert.equal(shot.postDataJSON().expected_scope, "guest:" + guestId, "The shot does not name its player");
     await page.getByText("Free throw 2 / 10", { exact: true }).waitFor({ timeout: 60000 });
     await button("Lock power").waitFor();
     assert.deepEqual(errors, []);
@@ -196,6 +263,7 @@ try {
   // keeps enough CPU for the aiming and shot animations each view checks.
   await runScenarios(views, async view => {
     try {
+      await sharedBrowser(browser, view);
       await play(browser, view);
     } catch (error) {
       console.error(error);
