@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import hmac
 import logging
-import os
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
 
 from app.db import get_connection
+from app.runtime_config import getenv
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
@@ -62,7 +62,7 @@ def list_active_maintainer_apps() -> list[dict[str, Any]]:
 
 
 def _authorize(authorization: str | None) -> None:
-    configured = os.environ.get("MAINTAINER_APPS_CI_TOKEN", "")
+    configured = getenv("MAINTAINER_APPS_CI_TOKEN", "")
     if len(configured) < MIN_TOKEN_LENGTH:
         raise HTTPException(status_code=503, detail="The maintainer Apps registry is unavailable.", headers=NO_STORE)
     scheme, _, candidate = (authorization or "").partition(" ")

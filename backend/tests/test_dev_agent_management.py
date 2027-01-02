@@ -16,13 +16,14 @@ def test_developer_edits_agents_and_policy_with_cookie_and_revision(client,monke
     assert data["can_edit"] is True
     assert "review_history" in data
     agent=next(x for x in data["agents"] if x["login"]==OWNER.login)
-    assert agent["roles"]==["build"] and agent["maintainer"]
+    assert data["roles"] == ["build", "fix", "ci", "review", "merge"]
+    assert agent["maintainer"] and agent["roles"] == (["build", "fix"] if agent["docker_access"] else [])
     path=f'{BASE}/agents/{agent["agent_id"]}'
-    body={"roles":["build","review"],"enabled":True,"concurrency_limit":2,"revision":0}
+    body={"roles":["review"],"enabled":True,"concurrency_limit":2,"revision":0}
     saved=client.put(path,headers=WEB,json=body)
     assert saved.status_code==200,saved.text
     updated=next(x for x in saved.json()["agents"] if x["login"]==OWNER.login)
-    assert updated["roles"]==["build","review"] and updated["config_revision"]==1
+    assert updated["roles"]==["review"] and updated["config_revision"]==1
     assert client.put(path,headers=WEB,json=body).status_code==409
     forged={**body,"revision":1,"github_user_id":"fake","admin_user_id":"forged"}
     assert client.put(path,headers=WEB,json=forged).status_code==422

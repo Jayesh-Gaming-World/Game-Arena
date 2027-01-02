@@ -11,7 +11,7 @@ merge only when the change is good and every required check passed.
 
 - Every pull request is opened as a **draft**. Do not review a draft as if it
   were ready; wait until it is marked ready for review.
-- The title must end with the linked feedback ID as `(#<id>)`, matching the
+- The title must end with the linked feedback ID as `(Feedback #<id>)`, matching the
   single `Feedback: #<id>` line in the body, and the body carries
   `Lifecycle-Owner: <github_login> (<actor>)`.
 - One feedback item per pull request. Send back pull requests that bundle

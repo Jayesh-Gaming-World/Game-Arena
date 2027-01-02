@@ -5,7 +5,7 @@ before that lock. The claim tables remain authoritative for worker proofs.
 """
 from datetime import timedelta
 
-from app import pr_lifecycle as jobs
+from app import agent_management, agent_work, pr_lifecycle as jobs
 from app.contributors import is_mcp_owner
 from app.db import get_connection
 from app.pr_lifecycle import LifecycleError
@@ -57,11 +57,30 @@ def _get(conn, number):
     return conn.execute("SELECT * FROM pr_workflow WHERE pr_number=%s", (number,)).fetchone()
 
 
+MERGE_APP_LOGIN = "game-arena-vs-merge-bot[bot]"
+MERGE_APP_ID = 6481788
+MERGE_APP_INSTALLATION_ID = 199830389
+MERGE_APP_OWNER_LOGIN = "vsundramurthy"
+
+
 def was_builder(conn, pr_number, login):
     return conn.execute("""
         SELECT 1 FROM dev_lifecycle_log WHERE pr_number=%s AND github_login=%s
         AND stage IN ('draft','change') AND action IN ('claimed','takeover','head_changed') LIMIT 1
     """, (pr_number, login.casefold())).fetchone() is not None
+
+
+def was_actor_builder(conn, pr_number, login, actor, *, head_sha=None):
+    if head_sha:
+        return conn.execute("""
+            SELECT 1 FROM dev_lifecycle_log WHERE pr_number=%s AND github_login=%s AND actor=%s
+            AND head_sha=%s AND stage IN ('draft','change')
+            AND action IN ('claimed','takeover','head_changed') LIMIT 1
+        """, (pr_number, login.casefold(), actor.casefold(), head_sha)).fetchone() is not None
+    return conn.execute("""
+        SELECT 1 FROM dev_lifecycle_log WHERE pr_number=%s AND github_login=%s AND actor=%s
+        AND stage IN ('draft','change') AND action IN ('claimed','takeover','head_changed') LIMIT 1
+    """, (pr_number, login.casefold(), actor.casefold())).fetchone() is not None
 
 
 def feedback_status(conn, pr_number, feedback_id, owner_login, owner_actor):
@@ -155,9 +174,9 @@ def _renew(conn, row, now, expires, role):
     _record(conn, new, "renewed", now)
 
 
-def _check(conn, row, now, reason, performer):
+def _check(conn, row, now, reason, performer, detail=None):
     blocked = reason and reason != "convert_to_draft"
-    _record(conn, row, "deferred" if blocked else "checked", now, details=reason, performer=performer)
+    _record(conn, row, "deferred" if blocked else "checked", now, details=detail or reason, performer=performer)
     return conn.execute("""
         UPDATE pr_workflow SET last_checked_at=%s,next_check_at=%s,reason=%s,updated_at=%s
         WHERE pr_number=%s RETURNING *
@@ -192,15 +211,79 @@ def _pending_action(conn, number):
     """, (number,)).fetchone()
 
 
+def _retry_detail(live, reason):
+    if reason == "prerequisites":
+        if live["mergeable"] is not True:
+            return "GitHub has not determined mergeability."
+        return live.get("ci_blocker") or "Current-head CI has not been verified."
+    if reason == "merge_prerequisites":
+        blockers = []
+        if not live["approvals"]:
+            blockers.append(live.get("approval_blocker") or "Required approval is missing.")
+        if not live["main_green"]:
+            blockers.append(live.get("main_blocker") or "Main CI has not been verified.")
+        return " ".join(blockers)
+
+
+def _recover_closed_validation(conn, row, live, now):
+    # Only repair the bookkeeping of an independently verified closure.
+    # This path cannot close feedback or certify an unfinished validation.
+    if (row["state"] != "validation_requested" or live["state"] != "merged"
+            or row["head_sha"] != live["merge_sha"] or _pending_action(conn, row["pr_number"])
+            or jobs._feedback_row(conn, row["feedback_id"])["status"] != "closed"):
+        return None
+    closed = conn.execute("""
+        UPDATE pr_lifecycle_jobs SET worker_id=NULL,invocation_id=NULL,lease_expires_at=NULL,
+               claimed_at=NULL,last_renewed_at=NULL,completed_at=%s,updated_at=%s
+        WHERE pr_number=%s AND feedback_id=%s AND head_sha=%s AND job_type=%s
+          AND last_verified_action='close_feedback' AND active_action IS NULL
+          AND completed_at IS NULL AND lease_expires_at<=%s
+        RETURNING generation
+    """, (now, now, row["pr_number"], row["feedback_id"], row["head_sha"],
+          jobs.POST_MERGE, now-RETRY)).fetchone()
+    if closed:
+        return _move(conn, dict(row, generation=closed["generation"]), "closed", now, "closure_reconciled")
+    return None
+
+
+def _retire_ready_after_merge(conn, row, live, now):
+    # A verified merge of this exact head supersedes an interrupted Ready
+    # handoff. Never replay the write or certify that the worker performed it.
+    if (live["state"] != "merged" or not live["merge_sha"] or row["lease_expires_at"]
+            or row["state"] not in ("draft_requested", "change_requested")
+            or row["head_sha"] != live["head_sha"]):
+        return
+    retired = conn.execute("""
+        UPDATE pr_lifecycle_jobs SET active_action=NULL,action_started_at=NULL,
+            action_started_generation=NULL,action_retry_granted=false,action_retry_generation=NULL,
+            worker_id=NULL,invocation_id=NULL,lease_expires_at=NULL,claimed_at=NULL,
+            last_renewed_at=NULL,completed_at=%s,updated_at=%s
+        WHERE pr_number=%s AND feedback_id=%s AND head_sha=%s AND job_type=%s
+          AND completed_at IS NULL AND lease_expires_at<=%s
+          AND (active_action='mark_ready' OR (active_action IS NULL AND last_verified_action='mark_ready'))
+        RETURNING generation
+    """, (now, now, row["pr_number"], row["feedback_id"], row["head_sha"],
+          jobs.DRAFT if _stage(row) == "draft" else jobs.READY, now-RETRY)).fetchone()
+    if retired:
+        _record(conn, dict(row, generation=retired["generation"]), "ready_superseded_by_merge", now)
+
+
 def _sync(conn, live, row, now, performer):
     if row and (row["state"] in TERMINAL or _waiting(row, now)):
         return row
     number = live["pr_number"]
+    if row and conn.execute("""
+        SELECT 1 FROM distributed_merge_reservations WHERE pr_number=%s AND state='reserved'
+    """, (number,)).fetchone():
+        return row
+    if row:
+        recovered = _recover_closed_validation(conn, row, live, now)
+        if recovered:
+            return recovered
+        _retire_ready_after_merge(conn, row, live, now)
     if row and (_pending_action(conn, number) or conn.execute("""
         SELECT 1 FROM pr_lifecycle_jobs WHERE pr_number=%s AND completed_at IS NULL
         AND last_verified_action IN ('mark_ready','merge','close_feedback')
-    """, (number,)).fetchone() or conn.execute("""
-        SELECT 1 FROM distributed_merge_reservations WHERE pr_number=%s AND state='reserved'
     """, (number,)).fetchone()):
         return row  # recovery always starts from the exact interrupted action
     target, head, reason = _classify(live, row)
@@ -219,7 +302,7 @@ def _sync(conn, live, row, now, performer):
         row = _create(conn, {**live, "head_sha": head}, target, now)
     elif row["head_sha"] != head or row["state"] != target:
         row = _move(conn, row, target, now, "reconciled", head=head, performer=performer)
-    return _check(conn, row, now, reason, performer)
+    return _check(conn, row, now, reason, performer, _retry_detail(live, reason))
 
 
 def distributed_event(conn, stage, event, data, now):
@@ -383,14 +466,84 @@ def _discover(stage, performer, limit):
         return {"jobs": [jobs._serialize(row) for row in rows]}
 
 
-def _independent(conn, live, performer):
-    login = performer[0]
-    if (performer[2] != "maintainer" or login in (live["owner_login"], live["author_login"])
+class ReviewBlocked(LifecycleError):
+    """Only caller-safe fields may cross the MCP boundary."""
+
+    def __init__(self, code, message, action, *, last_active_at=None):
+        super().__init__(message)
+        self.details = {"error_code": code, "message": message, "next_action": action}
+        if last_active_at is not None:
+            self.details["last_active_at"] = last_active_at.isoformat()
+
+
+def _independent(conn, live, performer, *, via_app=None):
+    login, actor, role = performer
+    if role != "maintainer":
+        raise ReviewBlocked("REVIEW_NOT_INDEPENDENT", "An independent maintainer is required.",
+                            "Ask an independent maintainer to review this head.")
+    if (via_app == MERGE_APP_LOGIN
+            and live.get("author_login") == MERGE_APP_OWNER_LOGIN
+            and live.get("owner_login") == MERGE_APP_OWNER_LOGIN):
+        row = _get(conn, live["pr_number"])
+        fixer_login = row["fixer_login"] if row else live["owner_login"]
+        fixer_actor = row["fixer_actor"] if row else live["owner_actor"]
+        if ((login, actor) == (live["owner_login"], live["owner_actor"])
+                or (login, actor) == (fixer_login, fixer_actor)
+                or was_actor_builder(conn, live["pr_number"], login, actor, head_sha=live.get("head_sha"))
+                or was_builder(conn, live["pr_number"], MERGE_APP_LOGIN)):
+            raise ReviewBlocked("REVIEW_NOT_INDEPENDENT",
+                                "Driving agent cannot review its own fix through game-arena-vs-merge-bot[bot].",
+                                "Ask an independent maintainer agent to review this head.")
+        return
+    if (login in (live["owner_login"], live["author_login"])
             or was_builder(conn, live["pr_number"], login)
             or conn.execute("""SELECT 1 FROM pr_repair_provenance WHERE pr_number=%s
                 AND delegate_login=%s AND verified AND cancelled_at IS NULL""",
                 (live["pr_number"], login)).fetchone()):
-        raise LifecycleError("An independent maintainer is required.")
+        raise ReviewBlocked("REVIEW_NOT_INDEPENDENT", "An independent maintainer is required.",
+                            "Ask an independent maintainer to review this head.")
+
+
+def _review_app(live, performer, stage):
+    """Published rules let another agent on the App owner's account review through the App.
+
+    The verdict itself must still be a GitHub review by an independent principal.
+    """
+    if stage == "review" and performer[0] == live["author_login"] == live["owner_login"] == MERGE_APP_OWNER_LOGIN:
+        return MERGE_APP_LOGIN
+    return None
+
+
+def _check_performer(conn, live, performer, stage):
+    """Reviews stay independent. Any maintainer may merge, including their own PR (feedback #485).
+
+    The merge itself still needs the independent verdict, green CI and green main
+    that _require_live checks.
+    """
+    if stage == "review":
+        _independent(conn, live, performer, via_app=_review_app(live, performer, stage))
+    elif stage == "merge" and performer[2] != "maintainer":
+        raise LifecycleError("Only maintainers may merge. Contributors cannot merge their own PRs.")
+
+
+def _check_claimant(conn, live, performer, stage, identity, args):
+    if _review_app(live, performer, stage):
+        from app import agent_management
+        environment = {"local-primary": "local", "cloud-standby": "cloud"}.get(args.get("worker_id"))
+        try:
+            agent_management.require_role(conn, identity, performer[1], environment, "review")
+        except agent_management.InactiveAgent as error:
+            raise ReviewBlocked("AGENT_INACTIVE", "Agent presence expired.",
+                                "Send agent_heartbeat for this actor and environment before retrying.",
+                                last_active_at=error.last_active_at) from error
+        except agent_management.RoleUnavailable as error:
+            raise ReviewBlocked("REVIEW_ROLE_REQUIRED", "An enabled Review role is required.",
+                                "Check effective roles in get_agent_management_policy.") from error
+        except agent_management.AgentManagementError as error:
+            raise ReviewBlocked("REVIEW_ACCESS_REQUIRED",
+                                "An active maintainer agent with the Review role is required.",
+                                "Verify the signed-in account, agent registration and Review role.") from error
+    _check_performer(conn, live, performer, stage)
 
 
 def _require_live(live, stage, name, args, recovering):
@@ -402,6 +555,9 @@ def _require_live(live, stage, name, args, recovering):
     if args.get("action") == jobs.PUSH_REPAIR and name == "finish_pr_action":
         return  # the underlying reservation checks the candidate SHA, not the old one
     if live["head_sha"] != head:
+        if stage == "review" and name == "claim_pr_job":
+            raise ReviewBlocked("REVIEW_HEAD_CHANGED", "PR head changed. Refresh the workflow.",
+                                "Verify CI on the new commit before requesting a fresh review claim.")
         raise LifecycleError("PR head changed. Refresh the workflow.")
     if recovering or name == "release_pr_claim":
         return
@@ -424,20 +580,30 @@ def _require_live(live, stage, name, args, recovering):
             raise LifecycleError("Merge needs current independent approval and green main.")
 
 
+def _deferred_claim(row, stage):
+    result = jobs._denied(row["reason"] or row["state"])
+    if stage == "review" and row["reason"] in ("cooldown", "prerequisites"):
+        result.update(error_code="REVIEW_COOLDOWN" if row["reason"] == "cooldown" else "REVIEW_PREREQUISITES",
+                      retry_at=row["next_check_at"].isoformat(),
+                      next_action="Wait until retry_at, then verify readiness, mergeability and CI on the current head.")
+    return result
+
+
 def _claim(conn, row, live, stage, args, identity, performer, now):
     number = live["pr_number"]
     kind = args["job_type"]
     if args["feedback_id"] != live["feedback_id"]:
         raise LifecycleError("PR feedback mismatch.")
     if stage in ("review", "merge"):
-        _independent(conn, live, performer)
+        _check_claimant(conn, live, performer, stage, identity, args)
     elif performer[2] != "maintainer" and (live["owner_login"], live["owner_actor"]) != performer[:2]:
         raise LifecycleError("Contributors may work only on their own PRs.")
     if row and row["state"] in TERMINAL:
         return jobs._denied("completed")
     if row and _waiting(row, now):
-        return jobs._denied(row["reason"])
+        return _deferred_claim(row, stage)
     prior = jobs._get(conn, number, kind)
+    delegation = jobs._delegation(conn, number) if stage == "change" else None
     if row and row["lease_expires_at"]:
         if (row["source"] != "lifecycle" or stage != _stage(row) or not prior
                 or (row["github_login"], row["actor"]) != performer[:2]
@@ -456,13 +622,19 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
         row = backfill(conn, live, now)
     if not row:
         target, head, _ = _classify(live, None)
+        # A different actor cannot turn an untracked, healthy Draft into a
+        # repair just by choosing address_ci_failures instead of draft_build.
+        if (not recovery and not prior and stage == "change" and target == "draft_requested"
+                and performer[:2] != (live["owner_login"], live["owner_actor"])
+                and not (delegation and delegation["enabled"])):
+            return jobs._denied("draft_requested")
         if recovery or (stage == "change" and live["state"] == "draft"):
             target, head = stage+"_requested", args["head_sha"]
         row = _create(conn, dict(live, head_sha=head), target, now)
     if not row["lease_expires_at"] and not recovery:
         row = _sync(conn, live, row, now, performer)
     if _stage(row) != stage or _waiting(row, now):
-        return jobs._denied(row["reason"] or row["state"])
+        return _deferred_claim(row, stage)
     if not (recovery and prior["active_action"] == jobs.PUSH_REPAIR
             and live["head_sha"] == prior["candidate_head_sha"]):
         _require_live(live, stage, "claim_pr_job", args, recovery)
@@ -471,7 +643,6 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
     if stage in BUILD and (live["owner_login"], live["owner_actor"]) != (login, actor):
         if role != "maintainer" or (not recovery and not live["can_push"]):
             raise LifecycleError("Maintainer branch access could not be verified.")
-    delegation = jobs._delegation(conn, number) if stage == "change" else None
     delegated = (stage == "change" and transfer and
                  ((delegation and delegation["enabled"]) or (prior and prior["executor_login"])))
     if stage in BUILD and transfer and not delegated:
@@ -480,8 +651,8 @@ def _claim(conn, row, live, stage, args, identity, performer, now):
         if prior and prior["active_action"] == jobs.PUSH_REPAIR:
             raise LifecycleError("Reconcile the delegated push before changing fixer.")
         row = _handoff(conn, row, performer, now)
-    elif stage == "validation" and transfer:
-        raise LifecycleError("Validation belongs to the current feedback fixer.")
+    elif stage == "validation" and transfer and role != "maintainer":
+        raise LifecycleError("Only a maintainer may validate another fixer’s work.")
     if stage == "merge" and recovery and (prior["owner_login"], prior["actor"]) != performer[:2]:
         conn.execute("""UPDATE pr_lifecycle_jobs SET owner_login=%s,actor=%s
                         WHERE pr_number=%s AND job_type='pr_merge'""", (login, actor, number))
@@ -509,7 +680,7 @@ def _mutate(conn, name, row, live, stage, args, identity, performer, now):
     number, kind = row["pr_number"], args["job_type"]
     prior = jobs._get(conn, number, kind)
     if stage in ("review", "merge"):
-        _independent(conn, live, performer)
+        _check_claimant(conn, live, performer, stage, identity, args)
     if stage in BUILD and (live["owner_login"], live["owner_actor"]) != performer[:2]:
         if performer[2] != "maintainer" or (live["state"] == "draft" and not live["can_push"]):
             raise LifecycleError("Maintainer branch access required.")
@@ -590,7 +761,7 @@ def dispatch(name, args, identity):
         if row and performer[2] != "maintainer" and not _authorized(row, performer):
             raise LifecycleError("Contributor access is limited to your own work.")
         if row and name == "claim_pr_job" and _waiting(row, now):
-            return jobs._denied(row["reason"])
+            return _deferred_claim(row, stage)
         revision = row["updated_at"] if row else None
         prior = jobs._get(conn, number, kind)
         delegation = jobs._delegation(conn, number) if stage == "change" else None
@@ -602,6 +773,14 @@ def dispatch(name, args, identity):
         if name == "claim_pr_job" and not prior and live["mergeable"] is not False:
             live["repair_comments"] = jobs._fetch_repair_comments(number)
     with get_connection() as conn:
+        # Lock registration before lifecycle, in the same order as distributed review.
+        # Reconcile completed external actions and release idle leases even after Docker loss.
+        needs_build = kind == jobs.DRAFT and name in (
+            "claim_pr_job", "renew_pr_claim", "begin_pr_action", "retry_pr_action",
+        )
+        if needs_build:
+            agent_work._lock(conn)
+            agent_management._lock(conn)
         now = jobs._lock(conn)
         row = _expire(conn, _get(conn, number), now)
         if (row["updated_at"] if row else None) != revision:
@@ -612,6 +791,21 @@ def dispatch(name, args, identity):
             feedback_status(conn, number, live["feedback_id"], live["owner_login"], live["owner_actor"])
         if performer[2] == "maintainer" and not is_mcp_owner(identity, connection=conn):
             raise LifecycleError("Maintainer authorization changed.")
+        # Reconciliation can only acknowledge a Ready transition on this exact
+        # head. Beginning or retrying a write still requires Build & Test.
+        if needs_build and name == "claim_pr_job" and live["state"] == "ready":
+            current = jobs._get(conn, number, kind)
+            if (current and not current["completed_at"]
+                    and current["head_sha"] == live["head_sha"] == args["head_sha"]
+                    and "mark_ready" in (current["active_action"], current["last_verified_action"])):
+                needs_build = False
+        if needs_build:
+            worker = jobs._choice(args["worker_id"], "worker_id", jobs.WORKER_IDS)
+            environment = {"local-primary": "local", "cloud-standby": "cloud"}[worker]
+            try:
+                agent_management.require_role(conn, identity, actor, environment, "build")
+            except agent_management.AgentManagementError as error:
+                raise LifecycleError(f"Build & Test requires current {environment} registration with Docker access. {error}") from error
         if stage in ("review", "merge") and name != "release_pr_claim":
             policy = conn.execute("SELECT * FROM agent_management_ci WHERE singleton FOR SHARE").fetchone()
             if (not policy or policy["review_policy"] != "shadow_only"
@@ -659,11 +853,9 @@ def _reconcile_due(performer, limit, snapshot=None):
             SELECT pr_number,%s FROM pr_workflow WHERE state LIKE '%%_requested'
             AND (%s OR (fixer_login=%s AND fixer_actor=%s))
             AND next_check_at<=%s AND (reason IN ('prerequisites','merge_prerequisites')
-                OR ((last_checked_at IS NULL OR last_checked_at<=%s)
-                    AND (%s OR (reason IS NOT NULL AND reason <> 'convert_to_draft')
-                         OR state IN ('review_requested','merge_requested'))))
+                OR last_checked_at IS NULL OR last_checked_at<=%s)
             ON CONFLICT DO NOTHING
-        """, (now, *scope, now, now-RETRY, snapshot is not None))
+        """, (now, *scope, now, now-RETRY))
         hints = conn.execute("""
             UPDATE pr_workflow_hints SET due_at=%s WHERE pr_number IN (
                 SELECT h.pr_number FROM pr_workflow_hints h LEFT JOIN pr_workflow w USING (pr_number)
@@ -675,8 +867,21 @@ def _reconcile_due(performer, limit, snapshot=None):
     def reconcile(item):
         try:
             _refresh(item["pr_number"], performer)
-        except LifecycleError:
-            return 0  # leave the hint queued for retry
+        except LifecycleError as error:
+            # Do not make a failed observation actionable or overwrite newer
+            # work. Keep the hint for the next bounded reconciliation pass.
+            with get_connection() as conn:
+                now = jobs._lock(conn)
+                row = _get(conn, item["pr_number"])
+                if (row and row["state"].endswith("_requested") and not _waiting(row, now)
+                        and (unrestricted or _authorized(row, performer))
+                        and row["updated_at"] <= item["due_at"] - RETRY
+                        and row["reason"] not in ("feedback_unassigned", "feedback_fixed")
+                        and conn.execute("SELECT 1 FROM pr_workflow_hints WHERE pr_number=%s AND due_at=%s",
+                                         (item["pr_number"], item["due_at"])).fetchone()):
+                    _check(conn, row, now, "prerequisites", performer,
+                           str(error) or "GitHub observation unavailable.")
+            return 0
         with get_connection() as conn:
             conn.execute("DELETE FROM pr_workflow_hints WHERE pr_number=%s AND due_at=%s",
                          (item["pr_number"], item["due_at"]))

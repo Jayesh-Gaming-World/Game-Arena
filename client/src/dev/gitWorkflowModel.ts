@@ -317,6 +317,33 @@ export function elapsedLabel(since: string | null | undefined, now: number | nul
   return durationLabel((now - start) / 1000);
 }
 
+/** A claim this old with no PR is highlighted. It is never released automatically. */
+export const OLD_CLAIM_MS = 24 * 60 * 60 * 1000;
+
+export interface FeedbackClaim {
+  github_login: string | null;
+  actor: string | null;
+  fixer?: string | null;
+  claimed_at?: string | null;
+  author_phase?: string | null;
+  author_branch?: string | null;
+}
+
+/** Display text for feedback that is claimed but has no PR yet. */
+export function feedbackClaimSummary(claim: FeedbackClaim, now: number | null) {
+  const claimed = parsedTime(claim.claimed_at);
+  const age = claimed === null || now === null ? null : Math.max(0, now - claimed);
+  const phase = claim.author_phase === "implementing" ? "Coding"
+    : claim.author_phase === "local_verification" ? "Local check" : null;
+  return {
+    // Fixers without a GitHub account have no login, so show the recorded name.
+    fixer: [claim.github_login ? "@" + claim.github_login : claim.fixer, claim.actor].filter(Boolean).join(" · ") || "Unassigned",
+    age: age === null ? "Claim time unknown" : "Claimed " + durationLabel(age / 1000) + " ago",
+    old: age !== null && age >= OLD_CLAIM_MS,
+    progress: [phase, claim.author_branch].filter(Boolean).join(" · ") || null,
+  };
+}
+
 export function leaseLabel(claim: WorkflowClaim, now: number | null) {
   if (!claim.worker_id) return "—";
   const expiry = parsedTime(claim.lease_expires_at);
@@ -607,7 +634,7 @@ function agentAction(state: AgentActionState, reason: string): AgentAction {
  * 2. Blocked: an open PR has failed checks on its head, or GitHub reports a conflict (only when known).
  * 3. Waiting for Maintainer: an open PR carries approval:contributor.
  * 4. Waiting for CI: checks on the head are queued or running.
- * 5. Agent Working: an agent holds a live lifecycle claim, or the author is implementing or verifying before a draft exists.
+ * 5. Agent Working: an agent holds a live lifecycle claim, the author is implementing or verifying before a draft exists, or a draft has no lapsed claim.
  * 6. Waiting for Agent: work remains but no agent holds it (draft to finish or fix, review, merge, post-merge check, expired claim).
  * 7. Otherwise No action needed (for example merged and verified, feedback fixed). */
 export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAction {
@@ -638,10 +665,9 @@ export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAc
     const phase = row.pre_ready?.author_phase;
     return agentAction("agent_working", phase === "local_verification" ? "Author verifying locally" : "Author implementing");
   }
-  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
-
   const attention = states.find((item) => item.state === "expired" || item.state === "recovery_needed");
   if (attention) return agentAction("waiting_for_agent", `${workflowJobLabel(attention.claim.job_type)}: ${CLAIM_LABELS[attention.state].toLowerCase()}`);
+  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
   if (merged) {
     const verified = row.claims.some((claim) => claim.job_type === "post_merge_verification" && effectiveClaimState(claim, now) === "completed");
     if (verified && row.feedback_status !== "fixed") return agentAction("done", "Merged and verified");

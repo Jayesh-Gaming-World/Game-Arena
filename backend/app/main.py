@@ -22,6 +22,7 @@ from app.auth import router as auth_router
 from app.auth import session_cookie_token
 from app.dev_ac_reload import router as dev_ac_reload_router
 from app.dev_control_routes import register_dev_control_routes
+from app.dev_secrets import RuntimeSettings
 from app.game_control import router as game_control_router
 from app.game_metrics import router as game_metrics_router
 from app.presence import router as presence_router
@@ -141,6 +142,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if DEV_MODE else None,
 )
 
+app.add_middleware(RuntimeSettings)
 app.add_middleware(ServiceGate)
 app.add_middleware(
     CORSMiddleware,

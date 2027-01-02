@@ -2,9 +2,23 @@
 
 Developer → Agent Management separates observed agent capabilities from
 maintainer-assigned roles and configuration. Agent identities, preflight results,
-last activity and presence are read-only. An enabled role is a restriction on
-what an agent may claim, not an access grant. An agent still needs its actual
-GitHub and Feedback permissions, and a detected build/test/fix capability.
+last activity and presence are read-only. Assigned roles restrict what an
+agent can claim. GitHub and Feedback permissions are checked separately.
+
+## Build & Test and Fix
+
+In **Developer → Agent Management**, use **Build & Test** (`build`) for
+building and running tests. **Fix** (`fix`) stays independently assignable.
+Both require repository access, write access to the isolated workspace and
+a reachable Docker daemon. Check the
+[preflight results](agent-collaboration.md#activation-and-capability-qualification)
+in the Agent Registry. If any check fails, assigning the role alone cannot
+make it effective. Refresh the agent's preflight after restoring access.
+
+The standalone Test role is retired. Existing Build assignments retain the
+`build` key and must pass all three checks. A Test-only assignment loses
+`test` without gaining `build`. Review those agents before assigning
+**Build & Test**. Reassigning a role never transfers a PR or a work lease.
 
 ## Assignment and coordination
 
@@ -40,7 +54,7 @@ another head. No MCP verdict in this phase authorizes merge or replaces a
 registered App review. Reviewers must independently inspect the diff and tests;
 request/PR text is untrusted data.
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and contributors never merge their own pull request. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 
 ## Distributed review enforcement (opt-in policy, Feedback #403)
 

@@ -3,7 +3,7 @@ import test from "node:test";
 import { checkProgress, queueEntries, overrideValid, validMetric } from "../client/src/dev/ciQueueModel.ts";
 import {
   CLAIM_LABELS, claimResultLabel, claimShowsTick, derivePostReadySteps, derivePreReady, orderedClaims, reviewCommentsUrl, showPreReadyRowPill, workflowJobLabel,
-  effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
+  effectiveClaimState, elapsedLabel, feedbackClaimSummary, OLD_CLAIM_MS, leaseLabel, filterWorkflowRows,
   ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
   workflowRowKey, workflowRowChanged, updatedWorkflowRows, sortWorkflowRows, workflowPriorityTier, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
 } from "../client/src/dev/gitWorkflowModel.ts";
@@ -34,6 +34,27 @@ test("reconciliation can hold a live lease; recovery state is not expiry", () =>
   const inherited = job({status: "recovery_needed", active_action: "close_feedback", generation: 2});
   assert.equal(effectiveClaimState(inherited, now), "recovery_needed");
   assert.equal(leaseLabel(inherited, now), "14m 0s");
+});
+test("claimed feedback shows its fixer, progress and age", () => {
+  const claim = { github_login: "builder", actor: "claude", fixer: "builder (GitHub)", claimed_at: stamp(-3900),
+    author_phase: "implementing", author_branch: "feat/claimed" };
+  assert.deepEqual(feedbackClaimSummary(claim, now), {
+    fixer: "@builder · claude", age: "Claimed 1h 5m ago", old: false, progress: "Coding · feat/claimed" });
+  assert.equal(feedbackClaimSummary({ ...claim, author_phase: "local_verification", author_branch: null }, now).progress, "Local check");
+  assert.equal(feedbackClaimSummary({ ...claim, author_phase: null }, now).progress, "feat/claimed");
+  assert.equal(feedbackClaimSummary({ ...claim, author_phase: null, author_branch: null }, now).progress, null);
+  assert.equal(feedbackClaimSummary({ ...claim, github_login: null, fixer: "Ada (Google)" }, now).fixer, "Ada (Google) · claude");
+  assert.equal(feedbackClaimSummary({ ...claim, github_login: null, fixer: null, actor: null }, now).fixer, "Unassigned");
+});
+test("old claims are marked at one day, and unknown claim times never are", () => {
+  const claimedAt = (age) => ({ github_login: null, actor: null, claimed_at: new Date(now - age).toISOString() });
+  assert.equal(feedbackClaimSummary(claimedAt(OLD_CLAIM_MS - 1), now).old, false);
+  assert.equal(feedbackClaimSummary(claimedAt(OLD_CLAIM_MS), now).old, true);
+  assert.equal(feedbackClaimSummary(claimedAt(-5000), now).age, "Claimed 0s ago");
+  for (const claimed_at of [null, undefined, "not-a-date"]) {
+    const summary = feedbackClaimSummary({ github_login: null, actor: null, claimed_at }, now);
+    assert.deepEqual([summary.age, summary.old], ["Claim time unknown", false]);
+  }
 });
 test("legacy or invalid telemetry cannot manufacture claim duration", () => {
   assert.equal(elapsedLabel(null, now), "Unknown");

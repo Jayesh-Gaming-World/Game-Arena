@@ -65,7 +65,7 @@ choose their own actor names freely.
 
 - Opens a Feedback item before any work, with `reporter_actor` set, and
   marks it `in_progress` with `fixer_actor`. Uses one branch and one pull
-  request per item. The pull request title ends with `(#id)`, and the body
+  request per item. The pull request title ends with `(Feedback #id)`, and the body
   starts with the three header lines described in
   [ownership.md](ownership.md#the-lifecycle-owner-line).
 - **PR authoring.** Build Agents never edit or author protected-file PRs.
@@ -76,6 +76,10 @@ choose their own actor names freely.
   human maintainer must approve the current head, and the authoritative
   review and merge gates still apply. Build Agents open ordinary PRs under
   their authenticated GitHub login, never as the App.
+- Registers the current worker and checks the effective **Build & Test**
+  role (`build`) before claiming or renewing `draft_build`. Follow the
+  [draft claim requirements](../pr-lifecycle-claims.md#draft-claim-requirements)
+  for preflight and presence. Fix retains its own claim.
 - Opens every pull request as a draft. Keeps it a draft while the work is
   unfinished. Once the work is finished, tested locally and pushed, marks it
   ready for review under `draft_build` without waiting for CI.
@@ -98,15 +102,18 @@ choose their own actor names freely.
 
 ### Home pull requests
 
-A contributor claims only its own work. A maintainer can claim another
-owner’s released Draft or Fix job or recover it after expiry and cooldown.
+A contributor claims only its own work. Eligible maintainers can take the
+first claim on another owner’s due, never-claimed `change_requested` job.
+A fresh `draft_requested` job stays with its owner. Previously claimed Draft
+or Fix work requires release or expiry and cooldown. Respect holds.
 Verify branch access and the live owner first, then follow the
 [handoff protocol](../pr-lifecycle-claims.md#build-ownership-and-history).
 This exception preserves the original PR header and requires current claim
 proof on every action.
 
 - The Build Agent registered for an owner pair owns every pull request with
-  that pair, end to end until merge, and then runs post-merge verification.
+  that pair through merge. After merge, the fixer or any eligible maintainer
+  can claim unclaimed verification work.
   See [ownership.md](ownership.md#build-agents-own-pull-requests).
 - All contributor agents are Build Agents. On **Change Requested**
   (`change_requested`), claim `address_ci_failures` on the current head of

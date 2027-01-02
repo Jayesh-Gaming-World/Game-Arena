@@ -4,6 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import { apiRequest } from "./api";
 import { cookieRememberHeaders } from "./session";
 import { guestSignInHeaders } from "./guestTransfer";
+import { SignInError } from "./signInError";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -116,7 +117,7 @@ export async function signInWithProvider(
   guestId = "",
 ): Promise<LoginResponse> {
   if (!config.enabled || !config.client_id) {
-    throw new Error(`${providerLabel(provider)} sign-in is not set up yet.`);
+    throw new SignInError(`${providerLabel(provider)} sign-in is not set up yet.`);
   }
 
   // On web the popup returns to this same page (origin + path, no trailing slash), which is the
@@ -152,7 +153,7 @@ export async function signInWithProvider(
 
   const result = await request.promptAsync(discoveries[provider]);
   if (result.type !== "success") {
-    throw new Error(`${providerLabel(provider)} sign-in was cancelled.`);
+    throw new SignInError(`${providerLabel(provider)} sign-in was cancelled.`);
   }
 
   const body =
@@ -161,7 +162,7 @@ export async function signInWithProvider(
       : { provider, id_token: result.params.id_token };
 
   if ((provider === "facebook" && !result.params.access_token) || (provider !== "facebook" && !result.params.id_token)) {
-    throw new Error(`${providerLabel(provider)} sign-in did not return a token.`);
+    throw new SignInError(`${providerLabel(provider)} sign-in did not return a token.`);
   }
 
   return apiRequest<LoginResponse>(apiBase, "/api/auth/login", {
@@ -307,28 +308,28 @@ export async function completeWebRedirectSignIn(apiBase: string, guestId = ""): 
   const label = provider ? providerLabel(provider) : "Sign-in";
 
   if (pending && Date.now() - pending.ts > PENDING_OAUTH_MAX_AGE_MS) {
-    throw new Error(label + " sign-in took too long. Please try again.");
+    throw new SignInError(label + " sign-in took too long. Please try again.");
   }
   if (pending && returnedState !== null && returnedState !== pending.state) {
-    throw new Error(label + " sign-in could not be verified. Please try again.");
+    throw new SignInError(label + " sign-in could not be verified. Please try again.");
   }
   if (pending && returnedState === null && !errorCode) {
-    throw new Error(label + " sign-in could not be verified. Please try again.");
+    throw new SignInError(label + " sign-in could not be verified. Please try again.");
   }
   if (errorCode) {
     if (errorCode === "access_denied" || errorCode === "user_cancelled_authorize") {
-      throw new Error(label + " sign-in was cancelled.");
+      throw new SignInError(label + " sign-in was cancelled.");
     }
     const detail = fragment.get("error_description") ?? query.get("error_description");
-    throw new Error(label + " sign-in failed" + (detail ? ": " + detail : ". Please try again."));
+    throw new SignInError(label + " sign-in failed" + (detail ? ": " + detail : ". Please try again."));
   }
   if (!provider) {
-    throw new Error("Sign-in could not be completed. Please try signing in again.");
+    throw new SignInError("Sign-in could not be completed. Please try signing in again.");
   }
 
   if (provider === "facebook") {
     const accessToken = fragment.get("access_token");
-    if (!accessToken) throw new Error("Facebook sign-in did not return a token.");
+    if (!accessToken) throw new SignInError("Facebook sign-in did not return a token.");
     return apiRequest<LoginResponse>(apiBase, "/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(await cookieRememberHeaders()), ...guestSignInHeaders(pending?.guestId || guestId) },
@@ -337,11 +338,11 @@ export async function completeWebRedirectSignIn(apiBase: string, guestId = ""): 
   }
 
   const idToken = fragment.get("id_token");
-  if (!idToken) throw new Error(providerLabel(provider) + " sign-in did not return a token.");
+  if (!idToken) throw new SignInError(providerLabel(provider) + " sign-in did not return a token.");
   if (provider === "google" && pending?.nonce) {
     const claims = decodeJwtPayload(idToken);
     if (claims && typeof claims.nonce === "string" && claims.nonce !== pending.nonce) {
-      throw new Error("Google sign-in could not be verified. Please try again.");
+      throw new SignInError("Google sign-in could not be verified. Please try again.");
     }
   }
   return apiRequest<LoginResponse>(apiBase, "/api/auth/login", {

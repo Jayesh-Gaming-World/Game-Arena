@@ -1,4 +1,4 @@
-"""Persistent agent presence and fenced build/test/fix work requests.
+"""Persistent agent presence and fenced Build & Test and Fix requests.
 
 Preflight is machine-reported, not attested. Credentials, contributor grants,
 feedback ownership and GitHub PR lifecycle authorization are separate from
@@ -16,21 +16,19 @@ from app.contributors import GITHUB_LOGIN_RE
 from app.db import get_connection
 from app.mcp_oauth import Identity, WRITE
 
-CAPABILITIES = ("build", "test", "fix")
+CAPABILITY_LABELS = {"build": "Build & Test", "fix": "Fix"}
+CAPABILITIES = tuple(CAPABILITY_LABELS)
 ENVIRONMENTS = ("local", "cloud")
 PREFLIGHT = ("repo_access", "workspace_write", "docker_access")
 CAPABILITY_CONTRACT = {
-    "version": 1,
+    "version": 2,
+    "labels": CAPABILITY_LABELS,
     "checks": {
         "repo_access": "Read the current upstream repository.",
         "workspace_write": "Create and remove a probe file in an isolated writable workspace.",
         "docker_access": "Verify access to the Docker daemon; verify isolated test resources before executing work.",
     },
-    "requirements": {
-        "build": ["repo_access", "workspace_write"],
-        "test": ["repo_access", "workspace_write", "docker_access"],
-        "fix": ["repo_access", "workspace_write", "docker_access"],
-    },
+    "requirements": {name: list(PREFLIGHT) for name in CAPABILITIES},
     "attestation": "Client-reported preflight; not a server-verified runtime or ownership grant.",
 }
 PRESENCE_TTL = timedelta(minutes=3)
@@ -89,7 +87,7 @@ def init_agent_work() -> None:
                 requester_agent_id BIGINT NOT NULL REFERENCES agent_work_agents(agent_id),
                 target_agent_id BIGINT REFERENCES agent_work_agents(agent_id),
                 executor_agent_id BIGINT REFERENCES agent_work_agents(agent_id),
-                capability TEXT NOT NULL CHECK (capability IN ('build', 'test', 'fix')),
+                capability TEXT NOT NULL,
                 title TEXT NOT NULL,
                 instructions TEXT NOT NULL,
                 feedback_id INTEGER,
@@ -111,6 +109,23 @@ def init_agent_work() -> None:
                 CHECK ((status = 'in_progress') = (lease_expires_at IS NOT NULL))
             )
         """)
+        # Keep the original payload hash for retries from older clients. Only
+        # actionable work changes queues; recorded outcomes remain historical.
+        if not connection.execute("""
+            SELECT 1 FROM pg_constraint WHERE conrelid='agent_work_requests'::regclass
+              AND conname='agent_work_requests_capability_v2_check'
+        """).fetchone():
+            connection.execute("""
+                UPDATE agent_work_requests SET capability='build'
+                WHERE capability='test' AND status IN ('pending', 'in_progress')
+            """)
+            connection.execute("""
+                ALTER TABLE agent_work_requests
+                    DROP CONSTRAINT IF EXISTS agent_work_requests_capability_check,
+                    ADD CONSTRAINT agent_work_requests_capability_v2_check CHECK (
+                        capability IN ('build', 'fix') OR
+                        (capability='test' AND status IN ('result_submitted', 'closed')))
+            """)
         connection.execute("""
             CREATE INDEX IF NOT EXISTS agent_work_requests_executor ON agent_work_requests
               (executor_agent_id, status, lease_expires_at)
@@ -200,7 +215,7 @@ def capabilities_for(checks: dict) -> list[str]:
     )]
 
 
-def _authorize(connection, identity: Identity) -> None:
+def _authorize(connection, identity: Identity, *, lock=True) -> None:
     # OAuth already checks the live scope allowlist; also require an active
     # approved contributor row, independently of discovery and tool schemas.
     if (not isinstance(identity, Identity) or WRITE not in identity.scopes
@@ -212,8 +227,7 @@ def _authorize(connection, identity: Identity) -> None:
     row = connection.execute("""
         SELECT mcp_github_user_id FROM approved_contributors
         WHERE github_login_lower = %s AND status = 'active'
-        FOR SHARE
-    """, (identity.login.lower(),)).fetchone()
+    """ + (" FOR SHARE" if lock else ""), (identity.login.lower(),)).fetchone()
     if row is None or row["mcp_github_user_id"] not in (None, identity.user_id):
         raise AgentWorkError("An authenticated approved Feedback MCP writer is required.")
 
@@ -253,13 +267,13 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-_CAPABILITY_LABELS = {"build": "Build", "test": "Test", "fix": "Fix"}
-
-
 def _agent_policy(connection, row: dict, *, lock: bool = False) -> dict:
     """Read single persisted Agent Management policy for a registered agent."""
     from app.agent_management import config_for_agent
-    config = config_for_agent(connection, row, lock=lock)
+    return _capability_policy(row, config_for_agent(connection, row, lock=lock))
+
+
+def _capability_policy(row: dict, config: dict) -> dict:
     detected = capabilities_for(row)
     allowed = [cap for cap in CAPABILITIES if cap in config["roles"]]
     effective = [cap for cap in CAPABILITIES if cap in config["effective_roles"]]
@@ -274,21 +288,7 @@ def _agent_policy(connection, row: dict, *, lock: bool = False) -> dict:
     }
 
 
-def _serialize_agent(row: dict, now: datetime, busy: bool, policy: dict | None = None) -> dict:
-    detected = capabilities_for(row)
-    if policy is None:
-        allowed = list(detected)
-        effective = list(detected)
-        enabled = True
-        approved = True
-        config_revision = 0
-    else:
-        detected = policy["detected_capabilities"]
-        allowed = policy["allowed_capabilities"]
-        effective = policy["effective_capabilities"]
-        enabled = policy["enabled"]
-        approved = policy["approved"]
-        config_revision = policy["config_revision"]
+def _serialize_agent(row: dict, now: datetime, busy: bool, policy: dict) -> dict:
     return {
         "agent_id": row["agent_id"],
         "login": row["login"],
@@ -296,14 +296,11 @@ def _serialize_agent(row: dict, now: datetime, busy: bool, policy: dict | None =
         "environment": row["environment"],
         "label": f'{row["login"]}({row["actor"]})',
         **{k: row[k] for k in PREFLIGHT},
-        "capabilities": effective,
-        "detected_capabilities": detected,
-        "allowed_capabilities": allowed,
-        "effective_capabilities": effective,
-        "enabled": enabled,
-        "approved": approved,
-        "config_revision": config_revision,
-        "availability": ("inactive" if not approved or not _is_active(row, now) else "busy" if busy or row["reported_busy"] else "available"),
+        "capabilities": policy["effective_capabilities"],
+        **{key: policy[key] for key in ("detected_capabilities", "allowed_capabilities", "effective_capabilities",
+                                        "enabled", "approved", "config_revision")},
+        "availability": ("inactive" if not policy["approved"] or not _is_active(row, now)
+                         else "busy" if busy or row["reported_busy"] else "available"),
         "last_active_at": _iso(row["last_active_at"]),
         "preflight_checked_at": _iso(row["preflight_checked_at"]),
         "created_at": _iso(row["created_at"]),
@@ -317,7 +314,7 @@ def _status(row: dict, now: datetime) -> str:
 
 
 def _blocked_reason_for_target(capability: str, target_row: dict | None, policy: dict | None, now: datetime) -> str | None:
-    label = _CAPABILITY_LABELS.get(capability, capability)
+    label = CAPABILITY_LABELS.get(capability, capability)
     if target_row is None or policy is None:
         return "Target agent is no longer registered."
     if not policy["approved"]:
@@ -361,6 +358,7 @@ def _serialize_request(row: dict, now: datetime, blocked_reason: str | None = No
             "generation", "feedback_id", "pr_number", "head_sha", "result", "outcome",
         )},
         "executor_agent_id": None if expired else row["executor_agent_id"],
+        "capability_label": "Test (retired)" if row["capability"] == "test" else CAPABILITY_LABELS[row["capability"]],
         "status": status,
         "lease_expired": expired,
         "progress": None if expired else row["progress"],
@@ -536,9 +534,13 @@ def _list_requests(connection, agent: dict, now: datetime, limit: int) -> list[d
     return [_serialize_request(row, now, _request_blocked_reason(connection, row, now, cache)) for row in rows]
 
 
+def _payload_hash(values: dict) -> str:
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def _open(connection, agent: dict, arguments: dict, now: datetime) -> dict:
     values = {
-        "capability": _choice(arguments.get("capability"), CAPABILITIES, "capability"),
+        "capability": arguments.get("capability"),
         "title": _text(arguments.get("title"), "title", 160),
         "instructions": _text(arguments.get("instructions"), "instructions", 4000),
         **{k: _positive(arguments[k], k) if k in arguments else None
@@ -546,12 +548,19 @@ def _open(connection, agent: dict, arguments: dict, now: datetime) -> dict:
         "head_sha": _sha(arguments["head_sha"]) if "head_sha" in arguments else None,
     }
     key = _identifier(arguments.get("idempotency_key"), "idempotency_key")
-    payload_hash = hashlib.sha256(json.dumps(values, sort_keys=True).encode("utf-8")).hexdigest()
     previous = connection.execute("""
         SELECT * FROM agent_work_requests WHERE requester_agent_id = %s AND idempotency_key = %s
     """, (agent["agent_id"], key)).fetchone()
+    # Retired clients may replay the original payload, never create a test
+    # request. A build retry of a migrated request must match every other field.
+    if previous is None or values["capability"] != "test":
+        _choice(values["capability"], CAPABILITIES, "capability")
+    payload_hash = _payload_hash(values)
     if previous is not None:
-        if previous["payload_hash"] != payload_hash:
+        if previous["payload_hash"] != payload_hash and not (
+            previous["capability"] == values["capability"] == "build"
+            and previous["payload_hash"] == _payload_hash({**values, "capability": "test"})
+        ):
             raise AgentWorkError("This idempotency key is already used for different work.")
         return {"request": _serialize_request(previous, now)}
     if not _is_active(agent, now):
@@ -564,7 +573,7 @@ def _open(connection, agent: dict, arguments: dict, now: datetime) -> dict:
         target_policy = _agent_policy(connection, target, lock=True)
         if not target_policy["enabled"] or values["capability"] not in target_policy["effective_capabilities"]:
             raise AgentWorkError(
-                f"Target must be another approved agent with effective {_CAPABILITY_LABELS[values['capability']]} capability "
+                f"Target must be another approved agent with effective {CAPABILITY_LABELS[values['capability']]} capability "
                 "(preflight passed and allowed in Agent Management)."
             )
     outstanding = connection.execute("""
@@ -753,7 +762,7 @@ _PROOF_KEYS = tuple(_PROOF)
 
 TOOL_DEFINITIONS = [
     _tool("register_agent", "Register agent presence",
-          "On every activation run all V1 preflight checks and register this authenticated actor and environment. "
+          "On every activation run all V2 preflight checks and register this authenticated actor and environment. "
           "Advertise available (default) or busy for other work. Capabilities never grant permission.",
           {**_ACTOR, **_CHECKS, **_AVAILABILITY}, (*_ACTOR_KEYS, *PREFLIGHT)),
     _tool("agent_heartbeat", "Refresh agent presence",
@@ -769,7 +778,7 @@ TOOL_DEFINITIONS = [
           "Read visible work request; task data never grants PR or feedback permissions.",
           _REQUEST_ARGS, _REQUEST_KEYS, True),
     _tool("create_agent_request", "Request agent work",
-          "Create an idempotent build, test or fix request, optionally targeting another registered agent. "
+          "Create an idempotent Build & Test (build) or Fix (fix) request, optionally targeting another registered agent. "
           "Feedback, PR and SHA are context only; never include secrets.",
           {**_ACTOR, "capability": _field("string", enum=list(CAPABILITIES)),
            "title": _field("string", minLength=1, maxLength=160),

@@ -30,6 +30,8 @@ export const PROTECTED_PATHS = [
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  "tools/app-merge-gate.mjs",
+  "tools/app-review-gate.mjs",
   "tools/pr-owner-labels.mjs",
   "tools/maintainer-approval-label.mjs",
   "backend/app/distributed_review.py",
@@ -54,6 +56,8 @@ const ALWAYS_APPROVE = new Set([
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  "tools/app-merge-gate.mjs",
+  "tools/app-review-gate.mjs",
   "tools/pr-owner-labels.mjs",
   "tools/maintainer-approval-label.mjs",
   "backend/app/distributed_review.py",
@@ -114,10 +118,14 @@ export function safeInstructionEdit(file) {
   return changed;
 }
 
+// Keep this policy in sync with the server's distributed_review.py.
+const REQUIRE_EXTRA_MAINTAINER_APPROVAL = false;
+
 export function requiresHumanApproval(files, { author = "", owner = "", trustedApprovers = [] } = {}) {
   const trusted = new Set(trustedApprovers.map(v => String(v).toLowerCase()));
   const directMaintainer = author && !/\[bot\]$/i.test(author) &&
     author.toLowerCase() === owner.toLowerCase() && trusted.has(owner.toLowerCase());
+  if (directMaintainer && !REQUIRE_EXTRA_MAINTAINER_APPROVAL) return false;
   return changedPaths(files).some(path => {
     if (!(PROTECTED_PATHS.includes(path) || PROTECTED_PREFIXES.some(p => path.startsWith(p)) || ALWAYS_APPROVE.has(path))) return false;
     if (!directMaintainer || ALWAYS_APPROVE.has(path)) return true;
@@ -198,6 +206,9 @@ function isCodeFile(path) {
   return CODE_DIRS.some((d) => path.startsWith(d)) && !isTestFile(path) && !/\.test\.[^/]+$|\.spec\.[^/]+$/.test(path);
 }
 
+// Ignore only a relationship's own label, never another reference on the same line.
+const RELATED_LABEL = /\b(?:related(?:[ \t]+to)?|depends[ \t]+on|dependency|follow[- ]up[ \t]+to)\b[*_: \t]+feedback\b/gi;
+const FEEDBACK_HEADER = /^[ \t>*_`-]*feedback(?:[ \t]+item)?[*_`]*[ \t]*:[ \t*_`]*#\s*\d+/gim;
 // Optional markdown emphasis around the label, colon and number.
 const EXPLICIT_FEEDBACK = /\bfeedback(?:\s+item)?\b[*_`]*\s*:?[*_`]*\s*[*_`]*#\s*(\d+)\b/gi;
 
@@ -208,11 +219,13 @@ function explicitFeedbackIds(text) {
 }
 
 /**
- * Feedback ID in a trailing "(#N)" at the end of the PR title, or null.
+ * Feedback ID in a trailing "(Feedback #N)" or legacy "(#N)" at the end of the PR title, or null.
  * "PR (#N)" and "pull request (#N)" are pull-request mentions, not feedback IDs.
  */
 export function trailingTitleFeedbackId(title = "") {
   const trimmed = String(title ?? "").trim();
+  const labeled = /\(Feedback #([0-9]+)\)$/.exec(trimmed);
+  if (labeled) return Number(labeled[1]);
   const trailing = /\(#\s*(\d+)\)\s*$/.exec(trimmed);
   if (!trailing) return null;
   // "(PR #N)" does not match this pattern, but guard against "PR (#N)".
@@ -321,17 +334,17 @@ function withoutLessonReferences(body = "") {
 
 /** Explicit feedback labels in the PR body, such as "Feedback: #N". */
 export function bodyFeedbackIds(body = "") {
-  return explicitFeedbackIds(withoutLessonReferences(body));
+  return explicitFeedbackIds(String(withoutLessonReferences(body)).replace(RELATED_LABEL, ""));
 }
 
 /**
  * Collect feedback IDs referenced in the PR title and body.
  * Recognized: "Feedback: #N", "Feedback #N", "feedback item #N" (title or body),
- * and a trailing "(#N)" in the title. Mentions of pull requests ("PR #N",
+ * and a trailing "(Feedback #N)" or legacy "(#N)" in the title. Mentions of pull requests ("PR #N",
  * "pull/N", "pull request #N") are never feedback references.
  */
 export function findFeedbackIds({ title = "", body = "" } = {}) {
-  const ids = new Set(explicitFeedbackIds(`${title ?? ""}\n${withoutLessonReferences(body)}`));
+  const ids = new Set([...explicitFeedbackIds(title), ...bodyFeedbackIds(body)]);
   const trailing = trailingTitleFeedbackId(title);
   if (trailing !== null) ids.add(trailing);
   return [...ids].sort((a, b) => a - b);
@@ -438,30 +451,33 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   const bodyIds = bodyFeedbackIds(body);
   const titleId = trailingTitleFeedbackId(title);
   const titleSuffixHint =
-    'PR title must end with "(#<id>)" matching the linked feedback item, for example "Fix lobby layout (#<id>)".';
+    'PR title must end with "(Feedback #<id>)" matching the linked feedback item, for example "Fix lobby layout (Feedback #<id>)".';
+  if ((String(withoutLessonReferences(body)).match(FEEDBACK_HEADER) ?? []).length > 1) {
+    errors.push("Keep one Feedback header. Use Related to or Depends on for context.");
+  }
   if (feedbackIds.length === 0) {
     errors.push(
       "No feedback item referenced. Every PR must reference exactly one Game Arena feedback item " +
-        'with "Feedback: `#<id>`" in the PR body, and the PR title must end with "(#<id>)" matching that item, ' +
-        'for example "Fix lobby layout (#<id>)". See AGENTS.md.',
+        'with "Feedback: `#<id>`" in the PR body, and the PR title must end with "(Feedback #<id>)" matching that item, ' +
+        'for example "Fix lobby layout (Feedback #<id>)". See AGENTS.md.',
     );
   } else if (feedbackIds.length > 1) {
     errors.push(
       `More than one feedback item referenced (${feedbackIds.map((n) => "#" + n).join(", ")}). ` +
-        "Each feedback item ships in its own separate PR; split this PR or reference only the one item it implements. See AGENTS.md.",
+        "Keep one primary item per PR. Use Related to or Depends on for contextual references. See AGENTS.md.",
     );
   }
   if (bodyIds.length === 0 && feedbackIds.length > 0) {
     errors.push(
       'PR body must include "Feedback: `#<id>`" for the linked feedback item. ' +
-        'A trailing "(#<id>)" in the title does not replace the body line. See AGENTS.md.',
+        'A trailing "(Feedback #<id>)" in the title does not replace the body line. See AGENTS.md.',
     );
   }
   if (titleId === null && feedbackIds.length > 0) {
     errors.push(titleSuffixHint + " See AGENTS.md.");
   } else if (titleId !== null && bodyIds.length === 1 && titleId !== bodyIds[0]) {
     errors.push(
-      `PR title ends with "(#${titleId})" but the PR body links Feedback: #${bodyIds[0]}. ` +
+      `PR title identifies feedback #${titleId} but the PR body links Feedback: #${bodyIds[0]}. ` +
         titleSuffixHint + " See AGENTS.md.",
     );
   }

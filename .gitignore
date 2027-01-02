@@ -24,3 +24,5 @@ client/ios/DerivedData/
 .DS_Store
 .idea/
 .vscode/
+
+.env.dev-secrets.local

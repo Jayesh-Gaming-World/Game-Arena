@@ -1,8 +1,8 @@
 """FastAPI service for the Game Arena CLI's single-user local model gateway."""
 import argparse
 import asyncio
-from collections import defaultdict
-from contextlib import aclosing
+from collections import Counter, defaultdict
+from contextlib import aclosing, asynccontextmanager
 import json
 from hmac import compare_digest
 from pathlib import Path
@@ -15,7 +15,9 @@ from pydantic import ValidationError
 from starlette.datastructures import Headers
 
 from app.gateway_auth import GatewayAuth, GatewayAuthError
-from app.gateway_inference import ChatRequest, GatewayInferenceError, list_models, stream_chat
+from app.gateway_inference import ChatRequest, GatewayInferenceError, _sse, list_models, stream_chat
+from app.gateway_store import values
+from app.gateway_router import Router, with_tools
 
 ASSETS = Path(__file__).with_name("gateway_web")
 PORT = 8765
@@ -59,7 +61,18 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     model_lock = asyncio.Lock()
     usage = defaultdict(lambda: {"requests": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0})
     slots = asyncio.Semaphore(4)
-    app = FastAPI(title="Game Arena Model Gateway", docs_url=None, redoc_url=None, openapi_url=None)
+    router = Router(state_path)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        task = asyncio.create_task(router.store.serve(lambda job: router.scheduled(job, prepare_chat)))
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    app = FastAPI(lifespan=lifespan, title="Game Arena Model Gateway", docs_url=None, redoc_url=None, openapi_url=None)
 
     def valid_host(headers: Headers) -> bool:
         return headers.getlist("host") == [host]
@@ -99,8 +112,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
                 or not compare_digest(csrf.encode(), browser_key.encode())):
             raise HTTPException(403, "Open the Developer page on the local gateway.")
 
-    def valid_bearer(authorization: str) -> bool:
+    def legacy(authorization: str) -> bool:
         return authorization.isascii() and compare_digest(authorization, f"Bearer {cli_key}")
+
+    def valid_bearer(authorization: str) -> bool:
+        return legacy(authorization) or router.store.permissions(authorization) is not None
 
     def api_request(request: Request):
         if not valid_bearer(request.headers.get("authorization", "")):
@@ -117,13 +133,15 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             choices = {model: model for model in models}
             choices.update({name: target for name, target in (routes or {}).items()
                             if target in choices and name not in choices})
-            return choices
+            # Keep API provider namespaces separate from Web task aliases.
+            return {k: v for k, v in choices.items() if not router.providers.reserved(k)}
 
     def reset_session():
         nonlocal cache, cli_key
         cache = (None, 0.0, [])
         cli_key = secrets.token_urlsafe(32)
         usage.clear()
+        router.store.session.clear()
 
     @app.get("/")
     async def index():
@@ -182,10 +200,26 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         cli_key = secrets.token_urlsafe(32)
         return {"key": cli_key}
 
+    async def model_list(allowed):
+        profiles = router.models()
+        if allowed and any(router.providers.reserved(m) and m not in profiles for m in allowed):
+            await router.providers.online()
+            profiles = router.models()
+        ids = []
+        if allowed is None or set(allowed) - profiles.keys():
+            try:
+                ids = list(await available(await auth.access_token()))
+            except (GatewayAuthError, GatewayInferenceError):
+                if allowed is None or not profiles.keys().intersection(allowed):
+                    raise
+        if allowed is None:
+            return [m for m in ids if m not in profiles]
+        return [m for m in allowed if m in profiles or m in ids]
+
     @app.get("/v1/models")
     async def models(request: Request):
         api_request(request)
-        ids = await available(await auth.access_token())
+        ids = await model_list(router.store.permissions(request.headers["authorization"]))
         return {"object": "list", "data": [
             {"id": model, "object": "model", "created": 0, "owned_by": "game-arena"} for model in ids
         ]}
@@ -196,35 +230,90 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         except ValidationError:
             raise HTTPException(422, "Invalid Chat Completions request.") from None
 
-    async def prepare_chat(body: ChatRequest):
+    async def prepare_chat(body: ChatRequest, bearer=None, *, report=None):
         if not body.stream:
             raise HTTPException(400, "This gateway requires stream=true.")
-        token = await auth.access_token()
-        target = (await available(token)).get(body.model)
-        if target is None:
-            raise HTTPException(400, "Choose an available model from the gateway's model list.")
-        counters = usage[body.model]
+        provider = router.models().get(body.model)
+        if bearer is not None:
+            if legacy(bearer):
+                if provider:
+                    raise HTTPException(403, "This gateway key only permits ChatGPT Web.")
+            elif body.model not in (router.store.permissions(bearer) or []):
+                raise HTTPException(403, "Model not enabled for this app.")
+        if not provider and router.providers.reserved(body.model):
+            await router.providers.online()
+            provider = router.models().get(body.model)
+            if not provider or (bearer is not None and legacy(bearer)):
+                raise HTTPException(403, "Provider model unavailable.")
+        if not provider:
+            token = await auth.access_token()
+            target = (await available(token)).get(body.model)
+            if target is None:
+                raise HTTPException(400, "Choose an available model from the gateway's model list.")
 
         def record(received):
+            if not router.store.record(provider or "web", received):
+                return
+            counters = usage[body.model]
+            if report is not None:
+                report(provider or "web", received)
             counters["requests"] += 1
             counters["input_tokens"] += received.get("prompt_tokens") or 0
             counters["output_tokens"] += received.get("completion_tokens") or 0
             counters["cached_input_tokens"] += (received.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
 
         async def frames():
-            async with slots, aclosing(stream_chat(token, target, body, on_usage=record)) as stream:
+            upstream = (router.providers.stream(provider, body, record) if provider else
+                        stream_chat(token, target, body, on_usage=record))
+            async with slots, aclosing(upstream) as stream:
                 async for frame in stream:
                     yield frame
 
         return frames()
 
-    async def chat(request: Request):
+    async def read_body(request: Request):
         raw = bytearray()
         async for chunk in request.stream():
             if len(raw) + len(chunk) > MAX_BYTES:
                 raise HTTPException(413, "Request body is too large.")
             raw.extend(chunk)
-        frames = await prepare_chat(chat_body(bytes(raw)))
+        return bytes(raw)
+
+    async def chat(request: Request, bearer=None):
+        raw = await read_body(request)
+        body = chat_body(raw)
+        local = json.loads(raw) if bearer is None else {}
+        ids = local.get("tool_ids", [])
+        if not isinstance(ids, list) or len(ids) > 16 or any(not isinstance(i, str) for i in ids):
+            raise HTTPException(422, "Invalid tool selection.")
+        # Keep the accounting scope inside this one HTTP request. Both agent and
+        # MCP loops can consume the provider usage frames before the UI sees them.
+        totals = defaultdict(Counter)
+        changed = False
+
+        def report(provider, received):
+            nonlocal changed
+            totals[provider].update(values(received))
+            changed = True
+
+        async def prepare(turn):
+            return await prepare_chat(turn, bearer, report=report if bearer is None else None)
+
+        async def metered(stream):
+            nonlocal changed
+            async with aclosing(stream):
+                async for frame in stream:
+                    if changed:
+                        changed = False
+                        yield _sse({"run_usage": totals})
+                    yield frame
+
+        if local.get("agent") is not None:
+            frames = await router.agents.stream(body, ids, prepare, local["agent"])
+        else:
+            frames = await with_tools(body, ids, prepare, router.tools, False) if ids else await prepare(body)
+        if bearer is None:
+            frames = metered(frames)
         return StreamingResponse(frames, media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @app.post("/local/chat")
@@ -235,11 +324,11 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
     @app.post("/v1/chat/completions")
     async def openclaw_chat(request: Request):
         api_request(request)
-        return await chat(request)
+        return await chat(request, request.headers["authorization"])
 
-    async def socket_reply(socket: WebSocket, payload: str):
+    async def socket_reply(socket: WebSocket, payload: str, bearer: str):
         try:
-            frames = await prepare_chat(chat_body(payload))
+            frames = await prepare_chat(chat_body(payload), bearer)
             try:
                 async for frame in frames:
                     # The inference adapter emits one complete SSE data frame at a time.
@@ -257,8 +346,8 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
                 message, code = str(error), error.code
             await socket.send_json({"error": {"message": message, "type": "gateway_error", "code": code}})
 
-    async def socket_turn(socket: WebSocket, payload: str):
-        reply = asyncio.create_task(socket_reply(socket, payload))
+    async def socket_turn(socket: WebSocket, payload: str, bearer: str):
+        reply = asyncio.create_task(socket_reply(socket, payload, bearer))
         incoming = asyncio.create_task(socket_text(socket))
         try:
             finished, _ = await asyncio.wait((reply, incoming), return_when=asyncio.FIRST_COMPLETED)
@@ -300,7 +389,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
                 payload = await socket_text(socket)
                 if not valid_bearer(bearer):
                     raise SocketProtocolError(1008)
-                await socket_turn(socket, payload)
+                await socket_turn(socket, payload, bearer)
         except WebSocketDisconnect:
             return
         except TimeoutError:
@@ -308,6 +397,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         except SocketProtocolError as error:
             await socket.close(code=error.code)
 
+    router.install(app, origin, browser_request, read_body, model_list)
     return app
 
 

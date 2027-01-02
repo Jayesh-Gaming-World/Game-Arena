@@ -42,6 +42,8 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    "tools/app-merge-gate.mjs",
+    "tools/app-review-gate.mjs",
     "tools/pr-owner-labels.mjs",
     "tools/maintainer-approval-label.mjs",
     "backend/app/distributed_review.py",
@@ -202,8 +204,8 @@ test("fails when body has Feedback: #218 but title omits trailing (#218)", () =>
     body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)" matching the linked feedback item/);
-  assert.match(r.errors.join(" "), /Fix lobby layout \(#<id>\)/);
+  assert.match(r.errors.join(" "), /PR title must end with "\(Feedback #<id>\)" matching the linked feedback item/);
+  assert.match(r.errors.join(" "), /Fix lobby layout \(Feedback #<id>\)/);
 });
 
 test("fails when title ends with (#218) and body has Feedback: #219", () => {
@@ -221,7 +223,7 @@ test("fails when title ends with PR (#218)", () => {
     body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)" matching the linked feedback item/);
+  assert.match(r.errors.join(" "), /PR title must end with "\(Feedback #<id>\)" matching the linked feedback item/);
 });
 
 test("fails when title ends with pull request (#218)", () => {
@@ -230,7 +232,7 @@ test("fails when title ends with pull request (#218)", () => {
     body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)"/);
+  assert.match(r.errors.join(" "), /PR title must end with "\(Feedback #<id>\)"/);
 });
 
 test("fails when only the title has trailing (#218) and the body lacks Feedback: #<id>", () => {
@@ -381,11 +383,11 @@ const protectedPr = (over = {}) => base({
   ...over,
 });
 
-test("direct authorized author needs independent human approval", () => {
+test("verified author and owner must match for the maintainer exemption", () => {
   const body = "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)";
   const direct = protectedPr({ author: "Maintainer-One", body, reviews: [review({ user: { login: "maintainer-two", type: "User" } })] });
   assert.equal(evaluatePrRules(direct).ok, true);
-  assert.equal(evaluatePrRules({ ...direct, reviews: [review()] }).ok, false);
+  assert.equal(evaluatePrRules({ ...direct, reviews: [] }).ok, true);
   assert.equal(evaluatePrRules({ ...direct, author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)" }).ok, false);
   assert.equal(evaluatePrRules({ ...direct, body: "Feedback: #93\nLifecycle-Owner: maintainer-two (chatgpt)" }).ok, false);
 });
@@ -396,8 +398,8 @@ test("a registered App owner's own approval does not count", () => {
   assert.equal(r.approvalPending, true);
 });
 
-test("a maintainer author does not pass a protected-file change without an approval", () => {
-  for (const author of ["maintainer-one", "jayeshVenkat"]) {
+test("a mismatched maintainer cannot use the exemption", () => {
+  for (const author of ["maintainer-one", "maintainer-two"]) {
     const r = evaluatePrRules(protectedPr({ author }));
     assert.equal(r.ok, false, author);
     assert.match(r.errors.join(" "), /APPROVED review from a human maintainer on the current head SHA/);
@@ -541,14 +543,14 @@ test("a catalog edit plus a missing maintainer approval is not approval-pending"
   assert.equal(r.approvalPending, false);
 });
 
-test("only verified direct maintainers get narrowly scoped protected-file exemptions", async () => {
+test("verified direct maintainers are exempt on every protected path", async () => {
   const { requiresHumanApproval, safeInstructionEdit } = await import("./check_pr_rules.mjs");
   const identity = { author: "maintainer", owner: "maintainer", trustedApprovers: ["maintainer"] };
   assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"], identity), false);
-  for (const path of [".github/CODEOWNERS", "tools/maintainer-approvers.json",
+  for (const path of [...PROTECTED_PATHS, ".github/CODEOWNERS", "tools/maintainer-approvers.json",
     "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
     ".github/workflows/lobby-smoke.yml", "AGENTS.md"]) {
-    assert.equal(requiresHumanApproval([path], identity), true, path);
+    assert.equal(requiresHumanApproval([path], identity), false, path);
   }
   assert.equal(requiresHumanApproval([".github/workflows/browser-tests.yml"],
     { ...identity, author: "contributor" }), true);
@@ -558,8 +560,67 @@ test("only verified direct maintainers get narrowly scoped protected-file exempt
   for (const c of cases) {
     const file = { filename: "AGENTS.md", status: "modified", ...c };
     assert.equal(safeInstructionEdit(file), c.safe, c.name);
-    assert.equal(requiresHumanApproval([file], identity), !c.safe, c.name);
+    assert.equal(requiresHumanApproval([file], identity), false, c.name);
     assert.equal(requiresHumanApproval([file], { ...identity, author: "contributor" }), true, c.name);
     assert.equal(safeInstructionEdit({ ...file, previous_filename: "old.md" }), false, c.name);
   }
+});
+
+test("related feedback and dependencies leave only the primary feedback ID", () => {
+  for (const note of [
+    "Related to #475", "Depends on #475", "Related feedback: #475",
+    "Related to feedback #475", "- **Depends on:** Feedback item `#475`",
+    "This is the server portion of the agent health panel follow-up to feedback #475.",
+    "Related: feedback #475. Depends on feedback #474.",
+  ]) {
+    const r = evaluatePrRules(base({body: base().body + "\n" + note}));
+    assert.equal(r.ok, true, note + " " + r.errors.join(" "));
+    assert.deepEqual(r.feedbackIds, [93]);
+  }
+});
+
+test("context cannot replace the primary header or conceal another implementation", () => {
+  for (const body of [
+    "Related to feedback #93\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+    base().body + "\nRelated to feedback #475. Implements feedback #477.",
+    base().body + "\nDepends on feedback #475\nFeedback: `#477`",
+    base().body + "\nFeedback: `#93`",
+    base().body + "\nRelated to\nFeedback: #475",
+  ]) assert.equal(evaluatePrRules(base({body})).ok, false, body);
+});
+
+test("paired review and CI backend edits still require a verified direct maintainer", () => {
+  const input = protectedPr({
+    author: "maintainer-one",
+    body: "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)",
+    files: ["backend/app/distributed_review.py", "backend/app/maintainer_ci.py",
+            "backend/tests/test_distributed_review.py"],
+  });
+  const direct = evaluatePrRules(input);
+  assert.equal(direct.ok, true, direct.errors.join("\n"));
+  assert.equal(direct.protectedChanges.length, 2);
+  assert.equal(direct.approvalPending, false);
+  assert.equal(evaluatePrRules({ ...input, trustedApprovers: [] }).ok, false);
+  assert.equal(evaluatePrRules({ ...input, author: "maintainer-two" }).ok, false);
+  assert.equal(evaluatePrRules({ ...input, author: "game-arena-grok-bot[bot]" }).approvalPending, true);
+});
+
+test("explicit feedback suffix matches one header even after PR mentions", () => {
+  const body = "Feedback: `#218`\nLifecycle-Owner: jayeshVenkat (human)\nRelated PRs #22 and #23";
+  for (const title of ["Fix lobby (Feedback #218)", "Fix PR (Feedback #218)", "Fix lobby (#218)"]) {
+    const result = evaluatePrRules(base({ title, body }));
+    assert.equal(result.ok, true, result.errors.join("\n"));
+    assert.deepEqual(result.feedbackIds, [218]);
+  }
+  for (const title of ["Fix (Feedback #219)", "Fix (Feedback #218) extra", "Fix (PR #218)", "Fix (Feedback #abc)"]) {
+    assert.equal(evaluatePrRules(base({ title, body })).ok, false, title);
+  }
+});
+
+test("a labeled title matches only the primary ticket when the body cites dependencies", () => {
+  const body = base().body + "\nDepends on feedback #475";
+  const result = evaluatePrRules(base({ title: "Fix lobby layout (Feedback #93)", body }));
+  assert.equal(result.ok, true, result.errors.join("\n"));
+  assert.deepEqual(result.feedbackIds, [93]);
+  assert.equal(evaluatePrRules(base({ title: "Fix lobby layout (Feedback #475)", body })).ok, false);
 });

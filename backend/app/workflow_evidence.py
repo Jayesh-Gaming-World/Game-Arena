@@ -1,44 +1,29 @@
 """Live read-only PR evidence for lifecycle handoffs. Never accept caller verdicts."""
 import json
-import os
 from pathlib import Path
 import re
 from urllib.parse import quote
 
-import httpx
-
-from app import distributed_review as review, maintainer_ci, maintainer_merge
+from app import distributed_review as review, github_verification, maintainer_ci, maintainer_merge
 from app.db import get_connection
 from app.pr_lifecycle import LifecycleError
 
 _APPROVERS = Path(__file__).resolve().parents[2] / "tools" / "maintainer-approvers.json"
 _LOGIN = re.compile(r"[a-z0-9][a-z0-9-]{0,38}")
 _APP = "game-arena-grok-bot[bot]"
+_MERGE_APP = "game-arena-vs-merge-bot[bot]"
+_DRIVER = re.compile(r"\bdriven by ([\w-]+)\(([\w-]+)\)", re.ASCII | re.IGNORECASE)
 
 
 def _metadata(path):
     """Fetch only validated GitHub metadata paths. Never forward credentials on redirects."""
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    token = os.getenv("GITHUB_TOKEN", "").strip()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     try:
-        with httpx.stream("GET", f"https://api.github.com/{path}", headers=headers,
-                          timeout=httpx.Timeout(4, connect=2), follow_redirects=False) as response:
-            if response.status_code == 404:
-                return {}
-            response.raise_for_status()
-            data = bytearray()
-            for chunk in response.iter_bytes():
-                if len(data) + len(chunk) > review.MAX_BYTES:
-                    raise ValueError
-                data.extend(chunk)
-            result = json.loads(data)
-            if not isinstance(result, dict):
-                raise ValueError
-            return result
-    except (httpx.HTTPError, ValueError) as exc:
-        raise LifecycleError("GitHub permission verification unavailable.") from exc
+        result = github_verification.read(path, limit=review.MAX_BYTES, missing_ok=True)
+    except github_verification.VerificationError as error:
+        raise LifecycleError(str(error)) from error
+    if not isinstance(result, dict):
+        raise LifecycleError("GitHub permission verification unavailable.")
+    return result
 
 
 def _permission(repo, login, user_id=None):
@@ -93,6 +78,20 @@ def _trusted_human(login, user_id):
     raise LifecycleError("Unsupported approver configuration.")
 
 
+def _independent_driver(conn, binding, entry):
+    """The shared App is independent only when its named driving agent did not own or build this head."""
+    from app.pr_workflow import _get, was_actor_builder
+
+    match = _DRIVER.search(entry.get("body") or "")
+    if not match:
+        return False
+    driver = match[1].casefold(), match[2].casefold()
+    row = _get(conn, binding["pr_number"])
+    return (driver != (binding["owner_login"], binding["owner_actor"])
+            and not (row and driver == (row["fixer_login"], row["fixer_actor"]))
+            and not was_actor_builder(conn, binding["pr_number"], *driver, head_sha=binding["head_sha"]))
+
+
 def _independent_reviews(conn, binding, reviews):
     """Retain each independent principal's latest decisive review on this head."""
     from app.pr_workflow import was_builder
@@ -136,6 +135,12 @@ def _independent_reviews(conn, binding, reviews):
             if not app:
                 continue
             login = app["github_login_lower"]
+        elif login == _MERGE_APP and user["type"] == "Bot":
+            # Dedicated review/merge App (App ID 6481788, installation 199830389):
+            # separate principal from vsundramurthy; never satisfies human approval.
+            # Maintainers may merge their own PRs, so the review must name who drove it.
+            if entry["state"] == "APPROVED" and not _independent_driver(conn, binding, entry):
+                continue
         elif user["type"] != "User" or not _LOGIN.fullmatch(login):
             continue
         if login in excluded or str(uid) in excluded_ids or was_builder(conn, number, login):
@@ -174,9 +179,8 @@ def _ready(raw, binding, result, *, check_main):
     except maintainer_ci.SelectedJobFailed:
         result["ci"] = "failed"
         return
-    except review.DistributedReviewError:
-        # Incomplete evidence and missing approvals are not confirmed test failures.
-        pass
+    except review.DistributedReviewError as error:
+        result["ci_blocker"] = str(error)
     reviews = review._fetch_pr_reviews(number)
     with get_connection() as conn:
         owner = review._verify_pr_ownership(conn, binding)
@@ -187,14 +191,17 @@ def _ready(raw, binding, result, *, check_main):
         try:
             review._verified_protected_files(conn, binding, files=files, reviews=eligible)
             result["approvals"] = True
-        except review.DistributedReviewError:
-            pass
-    if check_main and not policy["paused"]:
+        except review.DistributedReviewError as error:
+            result["approval_blocker"] = str(error)
+    if check_main and policy["paused"]:
+        result["main_blocker"] = "Maintainers paused merges."
+    elif check_main:
         try:
             result["main_run_id"] = review._verified_main_green()
-            result["main_green"] = raw["base"]["sha"] == review._live_main_sha()
-        except review.DistributedReviewError:
-            pass
+            # A PR may be behind main. GitHub mergeability covers conflicts; main itself must be green.
+            result["main_green"] = True
+        except review.DistributedReviewError as error:
+            result["main_blocker"] = str(error)
 
 
 def observe(pr_number, *, stage=None, login=None):
@@ -231,8 +238,13 @@ def observe(pr_number, *, stage=None, login=None):
                 or again["base"].get("sha") != raw["base"].get("sha")):
             raise LifecycleError("PR changed during verification. Refresh before acting.")
         return result
-    except (review.DistributedReviewError, KeyError, ValueError, TypeError, AttributeError) as error:
-        raise LifecycleError("Live PR or ownership verification unavailable. Refresh before acting.") from error
+    except review.DistributedReviewError as error:
+        # These domain errors are sanitized. Never surface raw HTTP or database exceptions.
+        if isinstance(error.__cause__, LifecycleError):
+            raise LifecycleError(str(error.__cause__)) from error
+        raise LifecycleError(str(error)) from error
+    except (KeyError, ValueError, TypeError, AttributeError) as error:
+        raise LifecycleError("GitHub supplied incomplete PR verification data.") from error
 
 
 def import_binding(number):

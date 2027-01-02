@@ -257,14 +257,68 @@ def ci_fixture(binding, *, conclusion="success", selected=None, selected_status=
     return run, jobs
 
 
-@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "conflict_label_skipped", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
-                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending"])
+LITERAL_BACKEND = "security-backend (${{ matrix.shard }})"
+
+
+@pytest.mark.parametrize("rules_only", [False, True])
+@pytest.mark.parametrize("backend,accepted", [
+    ({LITERAL_BACKEND: "skipped"}, True),
+    ({"security-backend": "skipped"}, True),
+    ({LITERAL_BACKEND: "success"}, False),
+    ({LITERAL_BACKEND: "failure"}, False),
+    ({LITERAL_BACKEND: "cancelled"}, False),
+    ({"security-backend": "success"}, False),
+    ({LITERAL_BACKEND: "skipped", "security-backend": "skipped"}, False),
+    ({LITERAL_BACKEND: "skipped", "security-backend (1)": "success"}, False),
+    ({LITERAL_BACKEND: "skipped", "security-backend (1)": "skipped"}, False),
+    ({"security-backend (1)": "skipped"}, False),
+    ({"security-backend (1)": "success", "security-backend (2)": "skipped"}, False),
+])
+def test_backend_placeholder_is_skip_only_and_stands_alone(monkeypatch, backend, accepted, rules_only):
+    binding = review._pr_binding(make_pr(PR, 1), PR)
+    full, full_jobs = ci_fixture(binding, selected="security-backend (1)")
+    run, jobs = ci_fixture(binding)
+    run["id"] = 102
+    if rules_only:
+        for job in jobs:
+            job["conclusion"] = "success" if job["name"] == "enforce-rules" else "skipped"
+    jobs += [{**jobs[0], "id": 900 + i, "name": name, "conclusion": result}
+             for i, (name, result) in enumerate(backend.items())]
+    listing = {101: full_jobs, 102: jobs}
+
+    def get(path, params):
+        if "lobby-smoke.yml" in path:
+            return {"total_count": 2, "workflow_runs": [run, full]}
+        if "enforce-rules-review.yml" in path:
+            return {"total_count": 0, "workflow_runs": []}
+        rows = listing[int(path.split("/")[3])]
+        return {"total_count": len(rows), "jobs": rows}
+
+    monkeypatch.setattr(review, "_github_get", get)
+    if accepted:
+        # A rules-only run never replaces the full run before it.
+        assert review._verified_ci(binding) == (101 if rules_only else 102)
+    else:
+        with pytest.raises(review.DistributedReviewError, match="Backend CI jobs"):
+            review._verified_ci(binding)
+
+
+@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "backend_unexpanded", "conflict_label_skipped", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
+                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending", "post_merge_skips", "post_merge_ran"])
 def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scenario):
     binding = review._pr_binding(make_pr(PR, 1), PR)
-    selected = {"backend_unselected": "security-backend", "conflict_label_skipped": "check-pr-conflicts"}.get(scenario, "future-path-suite")
+    selected = {"backend_unselected": "security-backend", "backend_unexpanded": "security-backend (${{ matrix.shard }})",
+                "conflict_label_skipped": "check-pr-conflicts"}.get(scenario, "future-path-suite")
     run, jobs = ci_fixture(binding, selected=selected,
                           selected_status={"selected_failure": "failure", "selected_skip": "skipped",
-                                           "backend_unselected": "skipped", "conflict_label_skipped": "skipped"}.get(scenario, "success"))
+                                           "backend_unselected": "skipped", "backend_unexpanded": "skipped", "conflict_label_skipped": "skipped"}.get(scenario, "success"))
+    if scenario in ("post_merge_skips", "post_merge_ran"):
+        for i, name in enumerate(("post-merge-owner-labels", "post-merge-test-catalog",
+                                  "post-merge-test-catalog / regenerate-test-catalog"), start=900):
+            jobs.append({"id": i, "head_sha": binding["head_sha"], "name": name, "status": "completed",
+                         "conclusion": "skipped"})
+        if scenario == "post_merge_ran":
+            jobs[-1]["conclusion"] = "success"
     if scenario == "mandatory_missing":
         jobs = [job for job in jobs if job["name"] != "security"]
     if scenario == "wrong_head":
@@ -287,7 +341,7 @@ def test_ci_evidence_requires_every_selected_job_on_exact_run(monkeypatch, scena
         return {"total_count": len(jobs) + (scenario == "truncated"), "jobs": jobs}
 
     monkeypatch.setattr(review, "_github_get", get)
-    if scenario in ("success", "backend_unselected", "conflict_label_skipped"):
+    if scenario in ("success", "backend_unselected", "backend_unexpanded", "conflict_label_skipped", "post_merge_skips"):
         assert review._verified_ci(binding) == 101
     else:
         with pytest.raises(review.DistributedReviewError):
@@ -359,6 +413,7 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
     monkeypatch.setattr(review, "_verified_main_green", lambda: 20001)
 
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md"}])
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", True)
     with pytest.raises(review.DistributedReviewError, match="human maintainer"):
         invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-no-human"))
     monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [{
@@ -379,6 +434,8 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
         invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-contributor"))
     with db.get_connection() as connection:
         connection.execute("UPDATE approved_contributors SET role='owner' WHERE github_login_lower=%s", (OWNER.login,))
+    monkeypatch.setattr(review, "REQUIRE_EXTRA_MAINTAINER_APPROVAL", False)
+    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [])
     reserved = invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-ok"))
     assert reserved["acquired"] is True and reserved["rule_files_touched"] is True
     assert reserved["reservation"]["state"] == "reserved"
@@ -505,31 +562,23 @@ def test_inflight_review_from_prior_activation_never_promoted(review_db):
     assert claim(invocation_id="fresh")["review"]["generation"] == 2
 
 
-def test_merge_requires_independent_ci_principal_and_live_reviewer(review_db):
+def test_maintainer_merges_own_pr_with_live_independent_reviewer(review_db):
     _, ids = review_db
     _grant_ci(ids[OWNER.login], revision=1, roles=("build", "ci"))
     _grant_ci(ids[OTHER.login], revision=1, roles=("build", "ci"))
     _activate_enforced()
+    with pytest.raises(review.DistributedReviewError, match="No current-head"):
+        invoke(OWNER, "reserve_distributed_merge", **params(invocation="unreviewed"))
     submit(proof(claim()))
-    with pytest.raises(review.DistributedReviewError, match="no self-merge"):
-        invoke(OWNER, "reserve_distributed_merge", **params(invocation="owner"))
     with db.get_connection() as connection:
-        connection.execute("""
-            INSERT INTO pr_repair_provenance(pr_number,head_sha,prior_head_sha,generation,owner_login,owner_actor,
-              delegate_login,delegate_github_user_id,verified) VALUES (%s,%s,%s,1,%s,%s,%s,%s,TRUE)
-        """, (PR, HEAD, NEXT, OWNER.login, ACTOR["actor"], OTHER.login, OTHER.user_id))
-    with pytest.raises(review.DistributedReviewError, match="delegated work"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="delegate"))
-    with db.get_connection() as connection:
-        connection.execute("DELETE FROM pr_repair_provenance WHERE pr_number=%s", (PR,))
         connection.execute("UPDATE agent_work_agents SET last_active_at=clock_timestamp()-INTERVAL '1 day' WHERE agent_id=%s",
                            (ids[REVIEWER.login],))
     with pytest.raises(review.DistributedReviewError, match="reviewer presence"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="inactive-reviewer"))
+        invoke(OWNER, "reserve_distributed_merge", **params(invocation="inactive-reviewer"))
     with db.get_connection() as connection:
         connection.execute("UPDATE agent_work_agents SET last_active_at=clock_timestamp() WHERE agent_id=%s",
                            (ids[REVIEWER.login],))
-    assert invoke(OTHER, "reserve_distributed_merge", **params(invocation="active-reviewer"))["acquired"]
+    assert invoke(OWNER, "reserve_distributed_merge", **params(invocation="active-reviewer"))["acquired"]
 
 
 def test_expired_merge_reservation_cannot_be_replayed_or_overwritten(review_db):
@@ -613,7 +662,7 @@ def test_agent_instruction_classifier_matches_shared_cases():
                                                  case["beforeText"], case["afterText"]), case["name"]
 
 
-def test_maintainer_protected_policy_requires_approval_for_safeguards(review_db, monkeypatch):
+def test_only_verified_direct_maintainers_exempt_on_all_paths(review_db, monkeypatch):
     binding = review._pr_binding(make_pr(PR, 1), PR)
     with db.get_connection() as connection:
         ordinary = [{"filename": ".github/workflows/browser-tests.yml", "status": "modified"}]
@@ -622,8 +671,10 @@ def test_maintainer_protected_policy_requires_approval_for_safeguards(review_db,
                      "tools/check_pr_rules.mjs", "backend/app/distributed_review.py",
                      "backend/app/pr_lifecycle.py", "backend/app/pr_workflow.py", "backend/app/workflow_evidence.py",
                      ".github/workflows/lobby-smoke.yml", "AGENTS.md"]:
-            with pytest.raises(review.DistributedReviewError, match="human maintainer"):
-                review._verified_protected_files(connection, binding, files=[{"filename": path}], reviews=None)
+            assert review._verified_protected_files(connection, binding, files=[{"filename": path}], reviews=None)
+        with pytest.raises(review.DistributedReviewError, match="human maintainer"):
+            review._verified_protected_files(connection, {**binding, "author_type": "Bot"},
+                                             files=ordinary, reviews=None)
         with pytest.raises(review.DistributedReviewError, match="human maintainer"):
             review._verified_protected_files(connection, {**binding, "author_login": CONTRIBUTOR.login},
                                              files=ordinary, reviews=None)

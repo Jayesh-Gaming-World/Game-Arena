@@ -4,6 +4,8 @@ import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSyn
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
+import { LABEL as CONFLICT_LABEL } from "./check-pr-conflicts.mjs";
 import { localRulesSha, remoteRulesSha } from "./rules-sha.mjs";
 import {
   checkHeaderLines,
@@ -27,6 +29,7 @@ import {
 } from "./pr-owner-labels.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
+const loadYaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml").load;
 const registryText = read("docs/agents/owners.yml");
 const registry = loadRegistry(new URL("../docs/agents/owners.yml", import.meta.url).pathname);
 
@@ -227,14 +230,95 @@ test("a PR that no longer needs attention gets no new note", async () => {
   assert.deepEqual(client.calls, []);
 });
 
+// --- stale conflict:main label (feedback #484) ------------------------------
+
+const conflictPr = (number, extra = {}) => pr(number, "vsundramurthy (claude)", {
+  base: { ref: "main" }, mergeable: true, labels: [{ name: "actor:claude" }, { name: CONFLICT_LABEL }], ...extra,
+});
+const removals = (client) => client.calls.filter((c) => c[0] === "remove");
+const sweep = (client, options = {}) => runOwnerLabels({ client, registry, log: quiet, wait: noWait, ...options });
+
+test("a mergeable PR loses only the stale conflict:main label", async () => {
+  // blocked, behind and unstable describe checks and branch age, not conflicts.
+  for (const mergeable_state of ["clean", "blocked", "behind", "unstable"]) {
+    const client = fakeClient([conflictPr(20, { mergeable_state, labels: ["actor:claude", "hold", CONFLICT_LABEL].map((name) => ({ name })) })]);
+    const r = await sweep(client);
+    assert.deepEqual(client.calls, [["remove", 20, CONFLICT_LABEL]], mergeable_state);
+    assert.deepEqual(r.writeErrors, []);
+  }
+});
+
+test("a conflicting PR keeps conflict:main", async () => {
+  const client = fakeClient([conflictPr(21, { mergeable: false, mergeable_state: "dirty" })]);
+  await sweep(client);
+  assert.deepEqual(removals(client), []);
+});
+
+test("conflict:main stays while mergeability is unknown, and goes once a retry resolves it", async () => {
+  for (const mergeable_state of ["unknown", "blocked"]) {
+    const client = fakeClient([conflictPr(22, { mergeable: null, mergeable_state })]);
+    await sweep(client);
+    assert.deepEqual(removals(client), [], mergeable_state);
+  }
+  const client = fakeClient([]);
+  let reads = 0;
+  client.listOpenPullRequests = async () => [conflictPr(22)];
+  client.getPullRequest = async () => (++reads < 3 ? conflictPr(22, { mergeable: null, mergeable_state: "unknown" }) : conflictPr(22));
+  await sweep(client);
+  assert.deepEqual(removals(client), [["remove", 22, CONFLICT_LABEL]]);
+});
+
+test("without conflict:main, or off main, there is no extra read or write", async () => {
+  for (const extra of [{ labels: [{ name: "actor:claude" }] }, { base: { ref: "release" } }]) {
+    const client = fakeClient([conflictPr(23, extra)]);
+    let reads = 0;
+    const get = client.getPullRequest;
+    client.getPullRequest = (n) => { reads += 1; return get(n); };
+    await sweep(client);
+    assert.equal(reads, 1);
+    assert.deepEqual(client.calls, []);
+  }
+});
+
+test("conflict:main removal is skipped when the PR changed before the write", async () => {
+  for (const change of [
+    { head: { sha: "b".repeat(40) } }, { mergeable: false }, { mergeable: null },
+    { state: "closed" }, { base: { ref: "release" } }, { labels: [{ name: "actor:claude" }] },
+  ]) {
+    const client = fakeClient([conflictPr(24)]);
+    let reads = 0;
+    client.getPullRequest = async () => (++reads === 1 ? conflictPr(24) : conflictPr(24, change));
+    await sweep(client);
+    assert.equal(reads, 2);
+    assert.deepEqual(removals(client), [], JSON.stringify(change));
+  }
+});
+
+test("a read-only run never removes conflict:main", async () => {
+  const client = fakeClient([conflictPr(25)]);
+  await sweep(client, { prNumber: 25, canWrite: false });
+  assert.deepEqual(client.calls, []);
+});
+
+test("a failed conflict:main removal is reported and the other PRs continue", async () => {
+  const client = fakeClient([conflictPr(26, { draft: true }), conflictPr(27)]);
+  const remove = client.removeLabel;
+  client.removeLabel = async (n, l) => { if (n === 26) throw new Error("HTTP 500"); return remove(n, l); };
+  const r = await sweep(client);
+  assert.deepEqual(client.calls, [["create", 26], ["remove", 27, CONFLICT_LABEL]]);
+  assert.equal(r.writeErrors.length, 1);
+  assert.match(r.writeErrors[0], /#26: conflict:main removal failed: HTTP 500/);
+});
+
 // --- workflow and docs ------------------------------------------------------
 
 test("workflow is cheap, safe and never dispatches or uses pull_request_target", () => {
   const wf = read(".github/workflows/pr-owner-labels.yml");
   assert.doesNotMatch(wf, /^\s*pull_request_target\s*:/m);
   assert.match(wf, /types: \[opened, edited, synchronize, reopened\]/);
-  assert.match(wf, /branches: \[main\]/);
+  assert.doesNotMatch(wf, /^  push:/m);
   assert.match(wf, /cron: "\*\/30 \* \* \* \*"/);
+  assert.match(wf, /^  workflow_dispatch:/m);
   assert.match(wf, /group: pr-owner-labels/);
   assert.match(wf, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(wf, /runs-on: ubuntu-latest/);
@@ -243,6 +327,19 @@ test("workflow is cheap, safe and never dispatches or uses pull_request_target",
   for (const name of readdirSync(new URL("../.github/workflows/", import.meta.url))) {
     assert.doesNotMatch(read(".github/workflows/" + name), /^\s*pull_request_target\s*:/m, name);
   }
+});
+
+test("main reconciles owner labels through the combined workflow using a trusted checkout", () => {
+  const workflow = loadYaml(read(".github/workflows/lobby-smoke.yml"));
+  const job = workflow.jobs["post-merge-owner-labels"];
+  assert.deepEqual(job.permissions, { contents: "read", "pull-requests": "write", issues: "write" });
+  assert.equal(job["continue-on-error"], true);
+  const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+  assert.match(checkout.with.ref, /github\.event\.repository\.default_branch/);
+  assert.equal(checkout.with["persist-credentials"], false);
+  const reconcile = job.steps.find((step) => /node tools\/pr-owner-labels\.mjs/.test(step.run ?? ""));
+  assert.ok(reconcile);
+  assert.equal(reconcile.env?.EVENT_NAME, "${{ github.event_name }}");
 });
 
 test("ownership contract is published and linked from CONTRIBUTING.md", () => {

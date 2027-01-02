@@ -14,14 +14,11 @@ from datetime import datetime, timedelta
 import base64
 import hashlib
 import json
-import os
 import re
 from typing import Any
 from urllib.parse import quote
 
-import httpx
-
-from app import agent_management, agent_work, bot_collaboration, pr_lifecycle
+from app import agent_management, agent_work, bot_collaboration, github_verification, pr_lifecycle
 from app.contributors import is_mcp_owner
 from app.db import get_connection
 
@@ -61,13 +58,25 @@ REQUIRED = MANDATORY | {"plan", "ci-admission"}
 # Only these known control-flow jobs may skip; future selected jobs fail closed.
 # #412's security gate independently requires each selected child job;
 # the unselected backend child can legitimately skip for an empty scope.
-OPTIONAL_SKIPPED = frozenset(("production-alias", "notify-green", "check-pr-conflicts", "contributor-approval-label", "security-backend"))
+POST_MERGE_JOBS = frozenset(("post-merge-owner-labels", "post-merge-test-catalog",
+                             "post-merge-test-catalog / regenerate-test-catalog"))
+# A matrix job skipped as a whole keeps its unexpanded name on GitHub.
+EMPTY_BACKEND = frozenset(("security-backend", "security-backend (${{ matrix.shard }})"))
+OPTIONAL_SKIPPED = POST_MERGE_JOBS | EMPTY_BACKEND | frozenset((
+    "production-alias", "notify-green", "check-pr-conflicts", "contributor-approval-label"))
 ACTOR = {"actor": agent_work._field("string", minLength=1, maxLength=32),
          "environment": agent_work._field("string", enum=list(agent_work.ENVIRONMENTS))}
 PR = {"pr_number": agent_work._field("integer", minimum=1, maximum=agent_work.MAX_ID)}
 HEAD = {"head_sha": agent_work._field("string", minLength=40, maxLength=40)}
 INVOCATION = {"invocation_id": agent_work._field("string", minLength=1, maxLength=128)}
 GENERATION = {"generation": agent_work._field("integer", minimum=1, maximum=agent_work.MAX_GENERATION)}
+MERGE_APP_LOGIN = "game-arena-vs-merge-bot[bot]"
+MERGE_APP_ID = 6481788
+MERGE_APP_INSTALLATION_ID = 199830389
+MERGE_APP_OWNER_LOGIN = "vsundramurthy"
+REVIEW_APP_FIELD = {"review_app": agent_work._field(
+    "string", enum=[MERGE_APP_LOGIN],
+    description="Optional dedicated review/merge GitHub App principal (game-arena-vs-merge-bot[bot]).")}
 CLAIM = {**ACTOR, **PR, **HEAD, **INVOCATION}
 PROOF = {**CLAIM, **GENERATION}
 _tool = agent_work._tool
@@ -75,7 +84,7 @@ TOOL_DEFINITIONS = [
     _tool("claim_distributed_review", "Claim independent review",
           "Claim a verified current ready green PR head with an exclusive fenced review lease. "
           "Shadow reviews are advisory; enforced reviews require active policy and CI reservation before merge. "
-          "This does not grant permission to modify GitHub.", CLAIM, tuple(CLAIM)),
+          "This does not grant permission to modify GitHub.", {**CLAIM, **REVIEW_APP_FIELD}, tuple(CLAIM)),
     _tool("renew_distributed_review", "Renew independent review claim",
           "Renew the matching live claim after verifying its current PR head and authority under live policy.",
           PROOF, tuple(PROOF)),
@@ -113,9 +122,12 @@ TOOL_DEFINITIONS = [
           PROOF, tuple(PROOF)),
     _tool("reserve_distributed_merge", "Reserve exclusive CI merge under distributed review policy",
           "Maintainer CI role only: verify active distributed_enforced policy, immutable exact-head enforced "
-          "approved verdict from a still-active independent reviewer, green main, exact-head CI, ownership, "
-          "no conflicts, and human maintainer approval for rule files, then reserve an exclusive fenced merge lease.",
-          CLAIM, tuple(CLAIM)),
+          "approved verdict from a still-active independent reviewer, green main (unless fixes_main is true), "
+          "exact-head CI, ownership, no conflicts, and human maintainer approval for rule files, then reserve an "
+          "exclusive fenced merge lease.",
+          {**CLAIM, **REVIEW_APP_FIELD,
+           "fixes_main": agent_work._field("boolean", description="Set true only when this PR fixes a red main branch.")},
+          tuple(CLAIM)),
     _tool("reconcile_distributed_merge", "Reconcile an uncertain distributed merge reservation",
           "Maintainer CI role only: recheck live GitHub PR state for an active merge reservation and "
           "record merged, aborted, or reconciled outcome. After lease expiry and three minutes, "
@@ -226,7 +238,8 @@ def init_distributed_review() -> None:
                 CHECK (policy_mode IN ('shadow_only', 'distributed_enforced')),
             ADD COLUMN IF NOT EXISTS dismissed_by_login TEXT,
             ADD COLUMN IF NOT EXISTS dismissed_reason TEXT,
-            ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMPTZ
+            ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS review_app TEXT
         """)
         for con in connection.execute("""
             SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
@@ -508,37 +521,21 @@ def _renew_lookup(identity, args, *, merging=False):
 
 def _github_get(path: str, params: dict | None = None) -> Any:
     """Fixed internal endpoint only: bounded HTTPS reads, no redirects or caller credentials."""
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-               "User-Agent": "game-arena-distributed-review"}
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    anonymous_limit = bot_collaboration.MAX_GITHUB_BYTES if re.fullmatch(r"/pulls/[0-9]+", path) else None
     try:
-        with httpx.Client(timeout=httpx.Timeout(5.0, connect=2.0), follow_redirects=False) as client:
-            with client.stream("GET", API + path, params=params, headers=headers) as response:
-                response.raise_for_status()
-                body = bytearray()
-                for chunk in response.iter_bytes():
-                    if len(body) + len(chunk) > MAX_BYTES:
-                        raise ValueError("oversized response")
-                    body.extend(chunk)
-                return json.loads(body)
-    except (httpx.HTTPError, ValueError, TypeError) as error:
-        raise DistributedReviewError("GitHub review verification unavailable; try later.") from error
+        return github_verification.read(f"repos/{REPOSITORY}{path}", params=params, limit=MAX_BYTES,
+                                        anonymous_limit=anonymous_limit)
+    except github_verification.VerificationError as error:
+        raise DistributedReviewError(str(error)) from error
 
 
 def _fetch_pr(pr_number):
     if type(pr_number) is not int or not 0 < pr_number <= agent_work.MAX_ID:
         raise DistributedReviewError("Invalid pull request number.")
-    if os.environ.get("GITHUB_TOKEN", "").strip():
-        raw = _github_get(f"/pulls/{pr_number}")
-        if not isinstance(raw, dict):
-            raise DistributedReviewError("Invalid GitHub pull request data.")
-        return raw
-    try:
-        return bot_collaboration.fetch_pr(pr_number)
-    except bot_collaboration.BotCollaborationError as error:
-        raise DistributedReviewError("GitHub PR verification unavailable; try later.") from error
+    raw = _github_get(f"/pulls/{pr_number}")
+    if not isinstance(raw, dict):
+        raise DistributedReviewError("Invalid GitHub pull request data.")
+    return raw
 
 
 def _pr_binding(raw: dict, pr_number: int, *, eligible: bool = True) -> dict:
@@ -641,6 +638,14 @@ def _verified_ci(binding):
             by_name[job["name"]] = job.get("conclusion")
         if any(name not in by_name for name in REQUIRED):
             raise DistributedReviewError("A mandatory or admission check is missing.")
+        if any(by_name[name] != "skipped" for name in POST_MERGE_JOBS & by_name.keys()):
+            raise DistributedReviewError("Post-merge jobs must never run on pull requests.")
+        # An unnumbered backend job only marks an empty scope: it stands alone
+        # and is skipped. A numbered shard was selected, so it cannot skip.
+        backend = {name: result for name, result in by_name.items() if name.startswith("security-backend")}
+        if (EMPTY_BACKEND & backend.keys() and list(backend.values()) != ["skipped"]
+                or any(result == "skipped" for name, result in backend.items() if name not in EMPTY_BACKEND)):
+            raise DistributedReviewError("Backend CI jobs do not match the selected scope.")
         # Non-full label/body-only runs do not replace a prior full run.
         if all(by_name[name] == "skipped" for name in REQUIRED - {"enforce-rules"}):
             if run.get("conclusion") != "success" or by_name["enforce-rules"] not in ("success", "skipped"):
@@ -730,8 +735,12 @@ def _fetch_pr_reviews(pr_number: int) -> list[dict]:
     return reviews
 
 
+# Match the trusted checker in tools/check_pr_rules.mjs.
+REQUIRE_EXTRA_MAINTAINER_APPROVAL = False
+
+
 def _verified_protected_files(connection, binding: dict, *, files: list[dict], reviews: list[dict] | None) -> bool:
-    """Return True if rule files are touched; fail closed if human maintainer approval is missing."""
+    """Return True if rule files are touched; enforce extra approval when required."""
     touched_rule = False
     for entry in files:
         if not isinstance(entry, dict) or not isinstance(entry.get("filename"), str):
@@ -754,6 +763,8 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
         and (owners[binding["owner_login"]] is None or
              str(owners[binding["owner_login"]]) == binding["author_github_user_id"])
     )
+    if direct_maintainer and not REQUIRE_EXTRA_MAINTAINER_APPROVAL:
+        return True
     sensitive = False
     instructions = []
     for entry in files:
@@ -842,8 +853,27 @@ def _verify_pr_ownership(connection, binding, *, allowed_statuses=("in_progress"
     return owner
 
 
-def _verify_independent_principal(connection, binding, *, login: str, user_id: str, owner: dict, operation: str) -> None:
+def _verify_independent_principal(connection, binding, *, login: str, user_id: str, owner: dict,
+                                  operation: str, review_app: str | None = None, actor: str | None = None) -> None:
     from app import pr_workflow
+    if (review_app == MERGE_APP_LOGIN
+            and binding["author_login"] == MERGE_APP_OWNER_LOGIN
+            and binding["owner_login"] == MERGE_APP_OWNER_LOGIN):
+        driving_actor = (actor or "").strip().casefold()
+        if not driving_actor:
+            raise DistributedReviewError(f"{operation} via {MERGE_APP_LOGIN} requires a driving agent actor for audit.")
+        wf = pr_workflow._get(connection, binding["pr_number"])
+        fixer_login = wf["fixer_login"] if wf else binding["owner_login"]
+        fixer_actor = wf["fixer_actor"] if wf else binding["owner_actor"]
+        if ((login.casefold(), driving_actor) == (binding["owner_login"], binding["owner_actor"])
+                or (login.casefold(), driving_actor) == (fixer_login, fixer_actor)
+                or pr_workflow.was_actor_builder(connection, binding["pr_number"], login.casefold(),
+                                                 driving_actor, head_sha=binding["head_sha"])
+                or pr_workflow.was_builder(connection, binding["pr_number"], MERGE_APP_LOGIN)):
+            raise DistributedReviewError(
+                f"{operation} via {MERGE_APP_LOGIN} requires the driving agent to be independent of the PR fixer/claim holder."
+            )
+        return
     if (pr_workflow.was_builder(connection, binding["pr_number"], login.casefold())
             or login.casefold() in (binding["owner_login"], binding["author_login"])
             or user_id in (binding["author_github_user_id"], owner["mcp_github_user_id"])):
@@ -855,15 +885,17 @@ def _verify_independent_principal(connection, binding, *, login: str, user_id: s
         raise DistributedReviewError(f"{operation} requires independence from delegated work on this PR.")
 
 
-def _verify_reviewer_principal(connection, binding, *, reviewer_login: str, reviewer_user_id: str, owner: dict) -> None:
+def _verify_reviewer_principal(connection, binding, *, reviewer_login: str, reviewer_user_id: str,
+                               owner: dict, review_app: str | None = None, reviewer_actor: str | None = None) -> None:
     _verify_independent_principal(connection, binding, login=reviewer_login, user_id=reviewer_user_id,
-                                  owner=owner, operation="Review")
+                                  owner=owner, operation="Review", review_app=review_app, actor=reviewer_actor)
 
 
-def _verify_independence(connection, binding, identity):
+def _verify_independence(connection, binding, identity, *, review_app: str | None = None, actor: str | None = None):
     owner = _verify_pr_ownership(connection, binding)
     _verify_reviewer_principal(connection, binding, reviewer_login=identity.login,
-                               reviewer_user_id=identity.user_id, owner=owner)
+                               reviewer_user_id=identity.user_id, owner=owner,
+                               review_app=review_app, reviewer_actor=actor)
 
 
 def _check_existing_lifecycle(connection, pr_number, now):
@@ -898,6 +930,8 @@ def _serialize(row, now):
                "verdict", "findings", "ci_run_id", "policy_mode", "dismissed_by_login",
                "dismissed_reason", "dismissed_at", "observed_at", "claimed_at", "lease_expires_at", "submitted_at")
     result = {key: row.get(key) for key in visible}
+    if row.get("review_app"):
+        result["review_app"] = row["review_app"]
     if result["state"] == "claimed" and not _active(row, now):
         result["state"] = "lease_expired"
     for key in ("observed_at", "claimed_at", "lease_expires_at", "submitted_at", "dismissed_at"):
@@ -1023,13 +1057,13 @@ def _claim(connection, identity, agent, args, binding, now):
     values = (binding["pr_number"], binding["feedback_id"], binding["head_sha"], binding["owner_login"],
               binding["owner_actor"], binding["author_github_user_id"], agent["agent_id"], identity.user_id,
               identity.login.casefold(), args["actor"], args["environment"], generation, args["invocation_id"],
-              binding["ci_run_id"], binding["github_updated_at"], mode, now, now, now + LEASE)
+              binding["ci_run_id"], binding["github_updated_at"], mode, args.get("review_app"), now, now, now + LEASE)
     row = connection.execute("""
         INSERT INTO distributed_review_claims
             (pr_number, feedback_id, head_sha, owner_login, owner_actor, author_github_user_id,
              reviewer_agent_id, reviewer_github_user_id, reviewer_login, reviewer_actor, reviewer_environment,
-             generation, invocation_id, state, ci_run_id, github_updated_at, policy_mode, observed_at, claimed_at, lease_expires_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'claimed',%s,%s,%s,%s,%s,%s)
+             generation, invocation_id, state, ci_run_id, github_updated_at, policy_mode, review_app, observed_at, claimed_at, lease_expires_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'claimed',%s,%s,%s,%s,%s,%s,%s)
         ON CONFLICT (pr_number) DO UPDATE SET
             feedback_id=EXCLUDED.feedback_id, head_sha=EXCLUDED.head_sha, owner_login=EXCLUDED.owner_login,
             owner_actor=EXCLUDED.owner_actor, author_github_user_id=EXCLUDED.author_github_user_id,
@@ -1038,7 +1072,8 @@ def _claim(connection, identity, agent, args, binding, now):
             reviewer_environment=EXCLUDED.reviewer_environment, generation=EXCLUDED.generation,
             invocation_id=EXCLUDED.invocation_id, state='claimed', verdict=NULL, findings=NULL,
             ci_run_id=EXCLUDED.ci_run_id, github_updated_at=EXCLUDED.github_updated_at,
-            policy_mode=EXCLUDED.policy_mode, dismissed_by_login=NULL, dismissed_reason=NULL, dismissed_at=NULL,
+            policy_mode=EXCLUDED.policy_mode, review_app=EXCLUDED.review_app,
+            dismissed_by_login=NULL, dismissed_reason=NULL, dismissed_at=NULL,
             observed_at=EXCLUDED.observed_at, claimed_at=EXCLUDED.claimed_at,
             lease_expires_at=EXCLUDED.lease_expires_at, submitted_at=NULL, last_renewal_lookup_at=NULL
         RETURNING *
@@ -1154,6 +1189,7 @@ def _verify_active_reviewer(connection, row, binding, owner, now):
     _verify_reviewer_principal(
         connection, binding, reviewer_login=row["reviewer_login"],
         reviewer_user_id=row["reviewer_github_user_id"], owner=owner,
+        review_app=row.get("review_app"), reviewer_actor=row["reviewer_actor"],
     )
 
 
@@ -1186,8 +1222,8 @@ def _reserve_merge(connection, identity, ci_agent, args, binding, main_run_id, f
         raise DistributedReviewError("CI coordinator policy is paused; merge reservation blocked.")
     _check_existing_lifecycle(connection, binding["pr_number"], now)
     owner = _verify_pr_ownership(connection, binding)
-    _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
-                                  owner=owner, operation="Merge")
+    # Any maintainer with the CI role may merge, including their own PR (feedback #485).
+    # _verify_active_reviewer below still requires an independent reviewer.
     rule_files_touched = _verified_protected_files(connection, binding, files=files, reviews=reviews)
     row = _read(connection, binding["pr_number"])
     if row is None or row["head_sha"] != binding["head_sha"]:
@@ -1301,9 +1337,7 @@ def _reconcile_merge(connection, identity, ci_agent, args, raw_pr, now):
         binding = _pr_binding(raw_pr, res["pr_number"], eligible=False)
         if binding["feedback_id"] != res["feedback_id"]:
             raise DistributedReviewError("Merge recovery feedback binding changed.")
-        owner = _verify_pr_ownership(connection, binding, allowed_statuses=("in_progress", "fixed", "closed"))
-        _verify_independent_principal(connection, binding, login=identity.login, user_id=identity.user_id,
-                                      owner=owner, operation="Merge recovery")
+        _verify_pr_ownership(connection, binding, allowed_statuses=("in_progress", "fixed", "closed"))
     elif (res["ci_github_user_id"] != identity.user_id or res["ci_agent_id"] != ci_agent["agent_id"]
           or res["invocation_id"] != args["invocation_id"]):
         raise DistributedReviewError("Exact merge reservation generation and invocation are required.")
@@ -1513,7 +1547,7 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
         agent = _agent(connection, identity, args)
         now = _now(connection)
         if binding is not None:
-            _verify_independence(connection, binding, identity)
+            _verify_independence(connection, binding, identity, review_app=args.get('review_app'), actor=args.get('actor'))
             _check_existing_lifecycle(connection, binding["pr_number"], now)
         if name == "claim_distributed_review":
             return _claim(connection, identity, agent, args, binding, now)

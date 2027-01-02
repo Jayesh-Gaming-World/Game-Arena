@@ -3,56 +3,229 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Game Arena Developer Chat</title>
+  <title>Game Arena · Model Router Chat</title>
   <link rel="stylesheet" href="/assets/gateway.css">
   <script src="/assets/gateway.js" defer></script>
 </head>
 <body>
-  <main class="workspace">
-    <header class="masthead">
-      <p class="brand">GAME ARENA <span>DEVELOPER TOOLS</span></p>
-      <h1>Developer Chat</h1>
-    </header>
-    <aside class="card settings" aria-label="Gateway settings">
-      <section aria-labelledby="connection-heading">
-        <h2 id="connection-heading">ChatGPT connection</h2>
-        <p id="connection-status" class="secondary" role="status">Checking connection…</p>
-        <button type="button" id="connect" data-oai-siwc-button disabled>Continue with ChatGPT</button>
-        <button type="button" id="disconnect" class="quiet" hidden>Disconnect</button>
-      </section>
-      <section aria-labelledby="openclaw-heading">
-        <h2 id="openclaw-heading">OpenClaw</h2>
-        <p class="secondary">Connect OpenClaw to the gateway on this computer. Creating a key replaces the previous one.</p>
-        <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
-        <div id="openclaw-config" hidden>
+  <header class="masthead row">
+    <button id="sidebar-toggle" class="quiet" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg>
+    </button>
+    <strong>Game Arena</strong><span class="muted">/</span><h1>Model Router</h1>
+    <small class="push" id="gateway-address"></small>
+  </header>
+  <p id="settings-error" role="alert"></p>
+  <section id="local-requests" aria-label="External MCP approvals" aria-live="polite" hidden></section>
+  <div class="workspace">
+    <aside id="sidebar" aria-label="Gateway settings">
+      <details open class="group" id="upstream">
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19a6 6 0 1 1 10-8 4 4 0 1 1 1 8Z"/></svg>
+          Upstream models
+        </summary>
+        <div id="online-providers" role="status"></div>
+        <details id="configure-providers">
+          <summary class="add">Configure providers</summary>
+          <details id="chatgpt">
+            <summary>ChatGPT <small id="web-state"></small></summary>
+            <div class="stack">
+              <b>Web login</b>
+              <small id="connection-status" role="status">Checking connection…</small>
+              <button type="button" id="connect" data-oai-siwc-button disabled>Continue with ChatGPT</button>
+              <button type="button" id="disconnect" class="quiet" hidden>Disconnect</button>
+            </div>
+            <div id="openai-api"></div>
+          </details>
+          <div id="providers"></div>
+        </details>
+      </details>
+      <details open class="group" id="downstream">
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
+          Downstream apps
+        </summary>
+        <div id="apps"></div>
+        <details id="add-app">
+          <summary class="add">＋ Add chat app</summary>
+          <div id="app-form"></div>
+        </details>
+        <details id="legacy">
+          <summary>Legacy OpenClaw key</summary>
+          <div class="stack">
+            <small>Uses your ChatGPT Web account. Creating a key replaces the previous legacy key.</small>
+            <button type="button" id="create-key" class="quiet" disabled>Create gateway key</button>
+          </div>
+        </details>
+        <div id="openclaw-config" class="stack" hidden>
           <label for="config">OpenClaw configuration</label>
-          <textarea id="config" readonly rows="7" spellcheck="false"></textarea>
-          <button type="button" id="copy-config" class="quiet">Copy configuration</button>
+          <small>Copy this private key now. It won't be shown again.</small>
+          <textarea id="config" readonly rows="6" spellcheck="false"></textarea>
+          <div class="row">
+            <button type="button" id="copy-config" class="quiet">Copy configuration</button>
+            <button type="button" id="hide-config" class="mini">Hide</button>
+          </div>
         </div>
-        <p id="settings-error" role="alert"></p>
-      </section>
+      </details>
+      <details open class="group" id="tools">
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="13" y="14" width="7" height="7" rx="1"/><path d="m17 2 5 5-5 5-5-5Z"/></svg>
+          Tools · MCP
+        </summary>
+        <details id="local-mcp" hidden>
+          <summary>localhost/mcp <small id="local-state">Off</small></summary>
+          <div class="stack">
+            <div class="row">
+              <label class="row"><input type="checkbox" id="local-enabled"> Enable</label>
+              <button id="local-refresh" type="button" class="mini push">↻ Refresh</button>
+            </div>
+            <small>For chat, turn on Agent and set up a workspace under Development agent. Only checked tools are available.</small>
+            <div id="local-tools"></div>
+            <button type="button" id="local-save">Save tools</button>
+            <small id="local-saved" role="status"></small>
+            <details id="local-external">
+              <summary>External MCP clients</summary>
+              <div class="stack">
+                <code id="local-endpoint"></code>
+                <small>Use a separate bearer key for one existing actor workspace. Clients can read selected files. Keep this page open to approve commands and writes.</small>
+                <label>Workspace actor<input id="local-actor" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+                <small id="local-key-status"></small>
+                <button type="button" id="local-create" class="quiet">Create MCP key</button>
+                <div id="local-secret" hidden>
+                  <label>Copy this key now. It appears once.
+                    <textarea id="local-key" rows="3" readonly spellcheck="false" autocomplete="off"></textarea>
+                  </label>
+                  <button type="button" id="local-hide" class="mini">Hide key</button>
+                </div>
+                <button type="button" id="local-revoke" class="quiet" hidden>Revoke MCP key</button>
+              </div>
+            </details>
+          </div>
+        </details>
+        <details id="agent-settings">
+          <summary>Development agent <small id="agent-state">Off</small></summary>
+          <div class="stack">
+            <label class="row"><input type="checkbox" id="sidebar-agent"> Use agent mode</label>
+            <small id="agent-model"></small>
+            <label>Agent profile
+              <select id="profile-picker"><option value="">＋ New profile</option></select>
+            </label>
+            <details id="profile-editor" open>
+              <summary id="profile-title">New profile</summary>
+              <div class="stack">
+                <label>Profile name<input type="text" id="actor" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32"></label>
+                <small>The profile name is your actor. Use lowercase letters, digits and single hyphens.</small>
+                <div class="row">
+                  <button id="verify-agent" class="quiet" type="button">Verify identity</button>
+                  <button id="setup-agent" class="quiet" type="button">Set up workspace</button>
+                </div>
+                <small>Use the local GitHub CLI account and a separate Game Arena checkout.</small>
+                <progress id="profile-progress" aria-label="Registering agent" hidden></progress>
+                <div id="agent-status" role="status"></div>
+                <button id="authorize-agent" class="quiet" type="button">Sign in with GitHub for Arena writes</button>
+                <button id="register-agent" type="button">Register agent</button>
+                <b>Tool permissions</b>
+                <div id="permissions"></div>
+                <small>Enable tools in localhost/mcp first. Select the ones this profile can use below.</small>
+                <div id="profile-tools"></div>
+                <small>Read allows inspection. Ask requires confirmation for changes. Auto allows changes without asking, including enabled Game Arena writes. Publishing and merging always ask.</small>
+                <label>Token budget per run<input id="budget" type="number" min="1000" max="1000000" value="20000" required></label>
+                <small>Checked between steps. A response may exceed the remaining budget.</small>
+                <small id="profile-note" hidden>Changing or deleting this profile stops its existing schedules. Recreate them to use the new settings.</small>
+                <div class="row">
+                  <button type="button" id="profile-save">Save profile</button>
+                  <button type="button" class="quiet" id="profile-delete" hidden>Delete</button>
+                </div>
+                <small role="status" id="profile-status"></small>
+              </div>
+            </details>
+            <button id="back-to-prompt" type="button">Back to prompt</button>
+          </div>
+        </details>
+        <div id="servers"></div>
+        <details id="add-tool">
+          <summary class="add">＋ Add MCP server</summary>
+          <form class="stack" autocomplete="off">
+            <label>Name<input name="name" required maxlength="64" placeholder="Server name"></label>
+            <label>Endpoint URL<input name="url" type="url" required placeholder="https://example.com/mcp"></label>
+            <label>Bearer token (optional)<input name="token" type="password" autocomplete="new-password"></label>
+            <small>Only connect trusted servers. The selected model can request read-only tools and receive their results.</small>
+            <button>Add MCP server</button>
+          </form>
+        </details>
+      </details>
     </aside>
-    <section class="card chat" aria-labelledby="chat-heading">
-      <header class="chat-header">
+    <main class="chat" aria-labelledby="chat-heading">
+      <header class="row">
         <h2 id="chat-heading">Chat</h2>
-        <button type="button" id="clear-chat" class="quiet" disabled>Clear chat</button>
+        <button type="button" id="clear-chat" class="mini" disabled>Clear chat</button>
+        <button id="show-activity" class="mini push" aria-expanded="false" aria-controls="activity" type="button">Activity</button>
       </header>
+      <section id="activity" aria-label="Agent activity" hidden></section>
       <div id="transcript" class="transcript" role="log" aria-label="Conversation">
-        <p id="empty-chat" class="secondary">Connect your ChatGPT account to start a conversation.</p>
+        <div id="empty-chat">
+          <strong>Model Router Chat</strong>
+          <p class="muted" id="empty-hint">Checking configured models…</p>
+          <button type="button" id="setup" class="quiet" hidden>Configure a provider</button>
+        </div>
       </div>
       <p id="chat-status" role="status"></p>
-      <p id="session-usage" class="secondary" hidden></p>
-      <form id="prompt-form">
-        <label for="model">Model or task</label>
-        <select id="model" disabled></select>
-        <label for="prompt">Prompt</label>
-        <textarea id="prompt" rows="3" required disabled placeholder="Ask a question about your project"></textarea>
-        <div class="form-actions">
-          <button type="button" id="stop" class="quiet" hidden>Stop</button>
-          <button type="submit" id="send" disabled>Send prompt</button>
+      <section id="approval" aria-label="Tool confirmation" hidden>
+        <strong id="approval-title"></strong>
+        <pre id="approval-arguments"></pre>
+        <div class="row">
+          <button id="reject" class="quiet" type="button">Deny</button>
+          <button id="approve" type="button">Allow once</button>
+          <small id="decision-error" class="error" role="alert"></small>
         </div>
+      </section>
+      <form id="prompt-form">
+        <div id="registration" role="status" hidden>
+          <progress aria-label="Registering agent" hidden></progress>
+          <small></small>
+        </div>
+        <div class="row prompt-head">
+          <label class="row"><input type="checkbox" id="agent-mode"> Agent</label>
+          <select id="prompt-profile" aria-label="Development agent profile" hidden></select>
+          <button type="button" id="configure-agent" class="mini" hidden>Edit profile</button>
+          <select id="model" aria-label="Model or task" class="push" disabled><option value="">Select model</option></select>
+        </div>
+        <textarea id="prompt" aria-label="Prompt" rows="3" required disabled placeholder="Ask a question · Enter to send · Shift+Enter for a new line"></textarea>
+        <div class="row">
+          <label class="row"><input id="schedule" type="checkbox">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+            Schedule
+          </label>
+          <select id="frequency" aria-label="Frequency"><option value="minutely">Minute</option><option value="hourly" selected>Hourly</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select>
+          <select id="weekday" aria-label="Day of week" hidden></select>
+          <select id="at" aria-label="Schedule time"></select>
+          <button type="button" id="stop" class="quiet push" hidden>Stop</button>
+          <button type="submit" id="send" class="push" disabled>Send prompt ↑</button>
+        </div>
+        <small id="schedule-hint" hidden></small>
+        <label class="row" id="unattended-row" hidden><input type="checkbox" id="unattended"> Allow unattended changes for this schedule</label>
       </form>
-    </section>
-  </main>
+      <section class="usage" aria-label="Token usage">
+        <div class="row">
+          <h2><button type="button" id="usage-toggle" aria-controls="usage-table" aria-expanded="true">Token usage</button></h2>
+          <small id="usage-summary" hidden></small>
+          <button type="button" class="mini" id="usage-tracking" role="switch" aria-label="Track token usage" aria-checked="true" disabled>On</button>
+          <button type="button" class="mini" id="breakdown" aria-expanded="false" aria-controls="meter">Breakdown</button>
+          <select class="push" id="usage-filter" aria-label="Usage provider"><option value="">All providers</option></select>
+        </div>
+        <div id="usage-table">
+          <table aria-label="Tokens by provider">
+            <thead><tr><th>Provider</th><th>Session</th><th>This run</th><th>Today</th><th>This week</th><th>Lifetime</th></tr></thead>
+            <tbody id="meter" aria-live="polite"></tbody>
+          </table>
+        </div>
+        <small id="session-usage" hidden></small>
+      </section>
+      <details id="schedules" hidden>
+        <summary>Scheduled prompts <small id="schedule-count"></small></summary>
+        <div id="schedule-list"></div>
+      </details>
+    </main>
+  </div>
 </body>
 </html>
