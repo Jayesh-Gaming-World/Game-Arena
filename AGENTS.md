@@ -83,6 +83,15 @@ use the authorized handoff procedure before taking over.
    `multiplayer`, `arena_shell` or `single_game`), an optional `game` slug
    (e.g. `fast_hoops`, `hyper_puck`), short lowercase `tags`, and a concise
    one-sentence reusable `learning` rule.
+   **Search for overlapping pull requests.** Before starting implementation or
+   opening a PR, inspect open and draft PRs for the same feedback ticket,
+   feature scope and changed files. Reuse a matching PR for follow-up commits
+   when its owner and the applicable lifecycle claim authorize the work.
+   Coordinate an authorized handoff before touching another owner's PR, and
+   move a ready PR to Draft through the claimed workflow before editing.
+   Keep distinct scopes separate and record the reason when creating a new PR.
+   After changes, rerun the required tests and obtain independent review and
+   CI on the new head.
 2. **Start from current upstream main.** In the isolated clone, fetch the
    latest upstream `main` and create a dedicated branch from it. Preserve
    local edits and secrets. Commit locally and retain the branch through review.
