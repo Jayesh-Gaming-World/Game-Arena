@@ -145,9 +145,36 @@ class MaintainerCiTests(TestCase):
         self.blocked()
         self.jobs[13][0]["conclusion"] = "failure"
         self.blocked()
-        self.jobs[13][0]["conclusion"] = "success"
-        self.add_run(14, LOBBY, ("enforce-rules",), tuple(n for n in FULL if n != "enforce-rules"))
+
+    def rules_only(self, number):
+        return self.add_run(number, LOBBY, ("enforce-rules",), tuple(n for n in FULL if n != "enforce-rules"))
+
+    def test_many_rule_edits_still_reach_the_full_run_within_the_limit(self):
+        # Feedback #462: PR #445 had five description edits after its green run.
+        for number in range(20, 20 + review.MAX_CI_RUNS - 1):
+            self.rules_only(number)
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 10)
+        self.assertEqual(self.requests.call_count, 5 + review.MAX_CI_RUNS - 1)
+        self.requests.reset_mock()
+        self.rules_only(50)
         self.blocked()
+        self.assertEqual(self.requests.call_count, 1 + review.MAX_CI_RUNS)
+
+    def test_unsafe_runs_between_rule_edits_are_never_skipped(self):
+        for number in range(20, 25):
+            self.rules_only(number)
+        middle = self.runs[LOBBY][3]
+        for changed in (dict(status="in_progress"), dict(run_attempt=2), dict(conclusion="failure")):
+            with self.subTest(changed=changed), patch.dict(middle, changed):
+                self.blocked()
+        with patch.dict(self.jobs[22][0], conclusion="failure"):
+            self.blocked()
+        newer = self.add_run(19, LOBBY, FULL + SHARDS)
+        self.assertEqual(maintainer_ci.verify(BINDING, protected=False), 19)
+        security = next(job for job in self.jobs[19] if job["name"] == "security")
+        with patch.dict(newer, conclusion="failure"), patch.dict(security, conclusion="failure"):
+            with self.assertRaises(maintainer_ci.SelectedJobFailed):
+                maintainer_ci.verify(BINDING, protected=False)
 
     def waiting(self):
         self.runs[LOBBY][0]["conclusion"] = "failure"

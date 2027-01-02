@@ -69,7 +69,7 @@ def _lobby(binding, protected):
     waiting = 0
     # Body/title edits recheck rules only. Never piece together a full run
     # from multiple attempts or look past a failed or in-progress full run.
-    for run in _runs(binding, "lobby-smoke")[:3]:
+    for run in _runs(binding, "lobby-smoke")[:review.MAX_CI_RUNS]:
         jobs = _jobs(run)
         if any(result in ("failure", "timed_out") for name, result in jobs.items()
                if not (protected and name == "enforce-rules")):
