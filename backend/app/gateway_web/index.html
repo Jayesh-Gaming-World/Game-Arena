@@ -128,7 +128,7 @@
             <button id="register-agent" type="button">Register agent</button>
             <b>Tool permissions</b>
             <div id="permissions"></div>
-            <small>Read allows inspection. Ask requires confirmation for changes. Auto allows changes without asking, including enabled Game Arena writes. Publishing always asks.</small>
+            <small>Read allows inspection. Ask requires confirmation for changes. Auto allows changes without asking, including enabled Game Arena writes. Publishing and merging always ask.</small>
             <label>Token budget per run<input id="budget" type="number" min="1000" max="1000000" value="20000" required></label>
             <small>Checked between steps. A response may exceed the remaining budget.</small>
             <button id="back-to-prompt" type="button">Back to prompt</button>
@@ -195,6 +195,7 @@
       <section class="usage" aria-label="Token usage">
         <div class="row">
           <h2>Token usage</h2>
+          <button type="button" class="mini" id="usage-tracking" role="switch" aria-label="Track token usage" aria-checked="true" disabled>On</button>
           <button type="button" class="mini" id="breakdown" aria-expanded="false" aria-controls="meter">Breakdown</button>
           <select class="push" id="usage-filter" aria-label="Usage provider"><option value="">All providers</option></select>
         </div>

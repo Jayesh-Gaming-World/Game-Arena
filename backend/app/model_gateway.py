@@ -1,7 +1,7 @@
 """FastAPI service for the Game Arena CLI's single-user local model gateway."""
 import argparse
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import aclosing, asynccontextmanager
 import json
 from hmac import compare_digest
@@ -16,9 +16,10 @@ from starlette.datastructures import Headers
 
 from app.gateway_auth import GatewayAuth, GatewayAuthError
 from app.gateway_client_key import LocalGatewayKey
-from app.gateway_inference import ChatRequest, GatewayInferenceError, list_models, stream_chat
+from app.gateway_inference import ChatRequest, GatewayInferenceError, _sse, list_models, stream_chat
 from app.gateway_openclaw_access import OpenClawModelAccess
 from app.gateway_openclaw_sync import OpenClawSync, OpenClawSyncError
+from app.gateway_store import values
 from app.gateway_router import Router, with_tools
 
 ASSETS = Path(__file__).with_name("gateway_web")
@@ -291,7 +292,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         except ValidationError:
             raise HTTPException(422, "Invalid Chat Completions request.") from None
 
-    async def prepare_chat(body: ChatRequest, bearer=None):
+    async def prepare_chat(body: ChatRequest, bearer=None, *, report=None):
         if not body.stream:
             raise HTTPException(400, "This gateway requires stream=true.")
         provider = router.models().get(body.model)
@@ -313,10 +314,13 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
             target = (await available(token)).get(body.model)
             if target is None:
                 raise HTTPException(400, "Choose an available model from the gateway's model list.")
-        counters = usage[body.model]
 
         def record(received):
-            router.store.record(provider or "web", received)
+            if not router.store.record(provider or "web", received):
+                return
+            counters = usage[body.model]
+            if report is not None:
+                report(provider or "web", received)
             counters["requests"] += 1
             counters["input_tokens"] += received.get("prompt_tokens") or 0
             counters["output_tokens"] += received.get("completion_tokens") or 0
@@ -346,10 +350,34 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         ids = local.get("tool_ids", [])
         if not isinstance(ids, list) or len(ids) > 16 or any(not isinstance(i, str) for i in ids):
             raise HTTPException(422, "Invalid tool selection.")
+        # Keep the accounting scope inside this one HTTP request. Both agent and
+        # MCP loops can consume the provider usage frames before the UI sees them.
+        totals = defaultdict(Counter)
+        changed = False
+
+        def report(provider, received):
+            nonlocal changed
+            totals[provider].update(values(received))
+            changed = True
+
+        async def prepare(turn):
+            return await prepare_chat(turn, bearer, report=report if bearer is None else None)
+
+        async def metered(stream):
+            nonlocal changed
+            async with aclosing(stream):
+                async for frame in stream:
+                    if changed:
+                        changed = False
+                        yield _sse({"run_usage": totals})
+                    yield frame
+
         if local.get("agent") is not None:
-            frames = await router.agents.stream(body, ids, prepare_chat, local["agent"])
+            frames = await router.agents.stream(body, ids, prepare, local["agent"])
         else:
-            frames = await with_tools(body, ids, prepare_chat, router.tools, False) if ids else await prepare_chat(body, bearer)
+            frames = await with_tools(body, ids, prepare, router.tools, False) if ids else await prepare(body)
+        if bearer is None:
+            frames = metered(frames)
         return StreamingResponse(frames, media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
     @app.post("/local/chat")
