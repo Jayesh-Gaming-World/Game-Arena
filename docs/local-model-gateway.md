@@ -70,7 +70,11 @@ as an error without switching billing paths.
 Disconnect from the local page or revoke access in ChatGPT settings.
 Hosted Game Arena usage requires separate OpenAI approval.
 
-## Model Router Chat
+## Agent Portal
+
+The Agent Portal is the local gateway’s browser interface. Its page and assets
+are served by `backend/app/agent_portal.py` from `backend/app/agent_portal_web/`.
+Model routing and the API remain in the gateway.
 
 Use the sidebar button to hide all settings or expand each group independently.
 The browser and CLI must use the same loopback address. For a second instance

@@ -10,15 +10,15 @@ import secrets
 import time
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.datastructures import Headers
 
+from app.agent_portal import install_portal
 from app.gateway_auth import GatewayAuth, GatewayAuthError
 from app.gateway_inference import ChatRequest, GatewayInferenceError, list_models, stream_chat
 from app.gateway_router import Router, with_tools
 
-ASSETS = Path(__file__).with_name("gateway_web")
 PORT = 8765
 COOKIE = "arena_gateway_session"
 MAX_BYTES = 2_000_000
@@ -142,15 +142,7 @@ def create_gateway(port: int, state_path: Path, routes: dict[str, str] | None = 
         usage.clear()
         router.store.session.clear()
 
-    @app.get("/")
-    async def index():
-        return FileResponse(ASSETS / "index.html")
-
-    @app.get("/assets/{name}")
-    async def asset(name: str):
-        if name not in {"gateway.css", "gateway.js"}:
-            raise HTTPException(404)
-        return FileResponse(ASSETS / name)
+    install_portal(app)
 
     @app.get("/local/session")
     async def session():
