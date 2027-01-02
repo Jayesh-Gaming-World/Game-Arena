@@ -36,6 +36,7 @@ export type DevFeedback = {
   /** The game open when the feedback draft began. */
   reported_game?: string | null;
   status: string;
+  follow_up_required?: boolean;
   pr_details: string | null;
   implementation: string | null;
   client_build: string | null;
@@ -160,6 +161,7 @@ export type SortKey = "newest" | "oldest" | "priority" | "status";
 export type FeedbackFilters = {
   q: string;
   status: string;
+  followUp: string;
   /** A single priority, or "P0P1" for both urgent levels. */
   priority: string;
   kind: string;
@@ -181,7 +183,7 @@ export type FeedbackFilters = {
 };
 
 export const NO_FILTERS: FeedbackFilters = {
-  q: "", status: "", priority: "", kind: "", platform: "", source: "", scope: "", game: "", tag: "", learning: "",
+  q: "", status: "", followUp: "", priority: "", kind: "", platform: "", source: "", scope: "", game: "", tag: "", learning: "",
   fixer: "", reportedFrom: "", reporterActor: "", fixerActor: "",
 };
 
@@ -262,6 +264,7 @@ function matchesSearch(row: DevFeedback, query: string): boolean {
 export function filterFeedback(rows: DevFeedback[], filters: FeedbackFilters): DevFeedback[] {
   return rows.filter((row) =>
     (!filters.status || row.status === filters.status) &&
+    (!filters.followUp || Boolean(row.follow_up_required) === (filters.followUp === "yes")) &&
     (!filters.priority || (filters.priority === "P0P1"
       ? row.priority === "P0" || row.priority === "P1"
       : row.priority === filters.priority)) &&
@@ -309,6 +312,7 @@ export function summarize(rows: DevFeedback[]) {
     in_progress: count((row) => row.status === "in_progress"),
     fixed: count((row) => row.status === "fixed"),
     deployed: count((row) => row.status === "deployed"),
+    follow_up: count((row) => Boolean(row.follow_up_required)),
     closed: count((row) => row.status === "closed"),
     urgent: count((row) => row.priority === "P0" || row.priority === "P1"),
   };

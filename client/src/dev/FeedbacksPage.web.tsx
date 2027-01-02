@@ -257,7 +257,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
   const counts = summarize(rows);
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
-    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer, filters.reportedFrom,
+    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer, filters.reportedFrom, filters.followUp,
     filters.reporterActor, filters.fixerActor].filter(Boolean).length;
   const games = knownFeedbackGames(rows);
   const tags = [...new Set(rows.flatMap(rowTags))].sort();
@@ -267,9 +267,11 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
   const fixerActors = knownFixerActors(rows);
   const reportedFromGames = reportedFromOptions(rows);
 
-  const stats: { label: string; count: number; tone: string; key?: "status" | "priority"; value?: string }[] = [
+  const stats: { label: string; count: number; tone: string; key?: "status" | "priority" | "followUp"; value?: string }[] = [
     { label: "Total", count: counts.total, tone: "total" },
-    ...DEV_STATUSES.map((status) => ({ label: labelFor(status), count: counts[status], tone: status, key: "status" as const, value: status })),
+    ...DEV_STATUSES.map((status) => status === "deployed"
+      ? { label: "Follow-up", count: counts.follow_up, tone: "follow_up", key: "followUp" as const, value: "yes" }
+      : { label: labelFor(status), count: counts[status], tone: status, key: "status" as const, value: status }),
     { label: "P0 / P1", count: counts.urgent, tone: "urgent", key: "priority", value: "P0P1" },
   ];
 
@@ -299,7 +301,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
 
         <div className="devfb-stats" role="group" aria-label="Summary filters">
           {stats.map(({ label, count, tone, key, value }) => {
-            const active = key ? filters[key] === value : !filters.status && !filters.priority;
+            const active = key ? filters[key] === value : !filters.status && !filters.priority && !filters.followUp;
             return (
               <button
                 type="button"
@@ -307,7 +309,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
                 className="devfb-stat"
                 data-tone={tone}
                 aria-pressed={active}
-                onClick={() => (key ? set(key, active ? "" : value!) : setFilters((current) => ({ ...current, status: "", priority: "" })))}
+                onClick={() => setFilters((current) => ({ ...current, status: "", priority: "", followUp: "", ...(key && !active ? { [key]: value! } : {}) }))}
               >
                 <strong>{loaded ? count : "–"}</strong>
                 <span>{label}</span>
@@ -333,6 +335,8 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
           <div className="devfb-selects">
             <Select label="Status" all="All statuses" value={filters.status} onChange={(v) => set("status", v)}
               options={optionsWith(DEV_STATUSES, rows.map((row) => row.status))} />
+            <Select label="Follow-up" all="All reports" value={filters.followUp} onChange={(v) => set("followUp", v)}
+              options={["yes", "no"]} format={(v) => v === "yes" ? "Needs follow-up" : "No follow-up"} />
             <Select label="Priority" all="All priorities" value={filters.priority} onChange={(v) => set("priority", v)}
               options={["P0P1", ...DEV_PRIORITIES]} format={(v) => (v === "P0P1" ? "P0 / P1" : v)} />
             <Select label="Kind" all="All kinds" value={filters.kind} onChange={(v) => set("kind", v)}
@@ -399,7 +403,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
                 return (
                   <tr key={row.id} data-selected={row.id === editingId} onClick={() => setEditingId(row.id)}>
                     <td className="devfb-id">#{row.id}</td>
-                    <td><StatusPill value={row.status} /></td>
+                    <td><StatusPill value={row.status} />{row.follow_up_required && <span className="devfb-status" data-status="follow_up">Follow-up</span>}</td>
                     <td><PriorityPill value={row.priority} /></td>
                     <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
                     <td className="devfb-message">
@@ -448,7 +452,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
             save={async (patch) => {
               const { feedback } = await updateDevFeedback(apiBase, token, editing.id, toApiPatch(patch));
               // Swap the one row in place: filters, sort and scroll position stay put.
-              setRows((current) => current.map((row) => (row.id === feedback.id ? feedback : row)));
+              setRows((current) => current.map((row) => (row.id === feedback.id ? { ...row, ...feedback } : row)));
               return feedback;
             }}
           />
@@ -537,7 +541,7 @@ function EditDrawer({ row, save, onClose, registerClose }: {
         <div className="devfb-drawer-head">
           <PanelHeader label="Close report editor" onClose={requestClose}>
             <h2>Report #{row.id}</h2>
-            <div className="devfb-drawer-pills"><StatusPill value={row.status} /><PriorityPill value={row.priority} /></div>
+            <div className="devfb-drawer-pills"><StatusPill value={row.status} />{row.follow_up_required && <span className="devfb-status" data-status="follow_up">Follow-up</span>}<PriorityPill value={row.priority} /></div>
           </PanelHeader>
         </div>
         <fieldset className="devfb-drawer-body" disabled={saving}>

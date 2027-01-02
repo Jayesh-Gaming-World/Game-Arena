@@ -36,8 +36,12 @@ ALL_REPORTS = (
 SEARCHED_COLUMNS = ("message", "reporter", "pr_details", "implementation", "learning", "game", "fixer", "reported_game", "reporter_actor", "fixer_actor")
 
 
+class DevFeedbackOut(FeedbackOut):
+    follow_up_required: bool = False
+
+
 class DevFeedbackList(BaseModel):
-    feedback: list[FeedbackOut]
+    feedback: list[DevFeedbackOut]
     # Reports matching the filters, including any beyond `limit`.
     total: int
 
@@ -169,10 +173,10 @@ def list_dev_feedback(
     with get_connection() as connection:
         total = connection.execute(f"SELECT COUNT(*) AS count FROM {ALL_REPORTS} {where}", values).fetchone()
         rows = connection.execute(
-            f"SELECT * FROM {ALL_REPORTS} {where} ORDER BY id DESC LIMIT %s",
+            f"SELECT reports.*, EXISTS (SELECT 1 FROM pr_workflow w WHERE w.feedback_id = reports.id AND w.state = 'follow_up_required') AS follow_up_required FROM {ALL_REPORTS} {where} ORDER BY id DESC LIMIT %s",
             (*values, limit),
         ).fetchall()
-    return DevFeedbackList(feedback=[FeedbackOut(**row) for row in rows], total=int(total["count"]))
+    return DevFeedbackList(feedback=[DevFeedbackOut(**row) for row in rows], total=int(total["count"]))
 
 
 @router.get("/git-workflow")

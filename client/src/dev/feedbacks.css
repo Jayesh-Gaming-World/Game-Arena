@@ -77,6 +77,7 @@
 .devfb [data-tone="in_progress"], .devfb [data-status="in_progress"] { --tone: #7cc8ff; }
 .devfb [data-tone="fixed"], .devfb [data-status="fixed"] { --tone: #c7a4ff; }
 .devfb [data-tone="deployed"], .devfb [data-status="deployed"] { --tone: #6fe3a1; }
+.devfb [data-tone="follow_up"], .devfb [data-status="follow_up"] { --tone: #ffad77; }
 .devfb [data-tone="closed"], .devfb [data-status="closed"] { --tone: #b8ab9d; }
 .devfb [data-tone="urgent"], .devfb [data-priority="P0"] { --tone: #ff6b7d; }
 .devfb [data-priority="P1"] { --tone: #ffc24d; }
