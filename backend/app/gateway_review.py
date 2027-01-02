@@ -17,27 +17,6 @@ POLICY = "get_agent_management_policy"
 STEPS = {POLICY, "sync_pr_workflow", "claim_pr_job", "renew_pr_claim", "release_pr_claim", "complete_pr_job"}
 
 
-async def review_result(group, mutating, invoke, name, args):
-    try:
-        return await invoke(name, args)
-    except HTTPException as exc:
-        # Keep permission checks, revocations and all side effects fail-closed.
-        if mutating or group not in {"github", "files", "arena"}:
-            raise
-        if group == "arena":
-            if not str(exc.detail).startswith("Game Arena rejected "):
-                raise
-            reason = "Arena rejected this read. Check the active actor, roles and tool access."
-            if name == "arena__list_distributed_review_candidates":
-                reason = "Candidate hints unavailable. Check local Review eligibility. Use native GitHub reads for advisory work."
-        else:
-            reason = str(exc.detail)
-            if reason == "Workspace action denied.":
-                reason = "Use a permitted repository-relative source path or a positive PR number."
-        return json.dumps({"tool": name, "error": reason, "ok": False, "instructions":
-                           "No evidence returned. Correct the input or report the gap. Never infer approval."})
-
-
 class Review:
     def __init__(self, turn):
         self.turn = turn

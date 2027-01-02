@@ -6,7 +6,9 @@ from unittest.mock import AsyncMock, Mock, call
 
 from fastapi import HTTPException
 
-from app.gateway_review import Review, STEPS, review_result
+from app.agent_sandbox.recovery import Recovery
+from app.agent_sandbox.turn import RecoveryTurn
+from app.gateway_review import Review, STEPS
 from app.gateway_workspace import Workspace
 
 
@@ -65,8 +67,26 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_bad_query_is_recoverable_and_writes_still_stop(self):
         ws = Workspace("/unused")
         ws._verify = AsyncMock()
-        result = await review_result("files", False, ws.call, "files_search", {"query": "x"*257})
+        turn = RecoveryTurn()
+        turn.recovery = Recovery()
+        result, status = await turn.recovering_call(ws.call, "files_search", {"query": "x"*257}, False)
+        self.assertEqual(status, "failed")
+        self.assertTrue(turn.deferred("github_submit_review", True))
         self.assertIn("256", json.loads(result)["error"])
         self.assertNotIn("x"*257, result)
         with self.assertRaises(HTTPException):
-            await review_result("files", True, ws.call, "files_write", {})
+            await turn.recovering_call(ws.call, "files_write", {}, True)
+
+    async def test_rejected_review_read_is_bounded_and_stale_head_stops(self):
+        turn = RecoveryTurn()
+        turn.recovery = Recovery()
+        name = "arena__list_distributed_review_candidates"
+        invoke = AsyncMock(side_effect=HTTPException(403, "Game Arena rejected list_distributed_review_candidates."))
+        result, status = await turn.recovering_call(invoke, name, {}, False)
+        self.assertEqual(status, "failed")
+        self.assertIn("advisory", json.loads(result)["next_action"])
+        with self.assertRaisesRegex(HTTPException, "Retry limit"):
+            turn.recovery.before(name, {})
+        invoke.side_effect = HTTPException(403, "PR head changed. Refresh github_get_pr and restart the review.")
+        with self.assertRaisesRegex(HTTPException, "changed"):
+            await turn.recovering_call(invoke, "github_pr_diff", {}, False)
