@@ -50,6 +50,11 @@ step or works around it without the MCP. See
 1. **Track the work.** Find the matching Game Arena feedback report or create
    one with the requested behavior and acceptance criteria. Mark it
    `in_progress`, verify the status and record its ID before making changes.
+   Never automatically take Open or Stalled feedback. Before a PR exists, use
+   [Pre-PR work](docs/feedback-mcp.md#pre-pr-work) only on explicit assignment.
+   Start `start_pre_pr_work` and send `renew_pre_pr_work` every 60 seconds while
+   working. Stop on denial or five-minute expiry and await manual reassignment.
+   On Draft creation, sync the PR and switch to its normal lifecycle claims.
    Reuse the same report through revisions. When filing a report, include the
    account provider in parentheses in the reporter name, such as
    `jayeshVenkat (GitHub)` or `<Name> (Google)`; `create_feedback` adds

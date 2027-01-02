@@ -32,7 +32,7 @@ def github_not_draft(monkeypatch):
 def claim_db(disposable_database):
     db.init_db()
     with db.get_connection() as connection:
-        connection.execute("TRUNCATE pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, pr_workflow_hints")
+        connection.execute("TRUNCATE pre_pr_work, pr_lifecycle_jobs, pr_workflow, dev_lifecycle_log, pr_workflow_hints")
         connection.execute("TRUNCATE feedback, private_feedback RESTART IDENTITY CASCADE")
 
 
@@ -555,7 +555,14 @@ def test_mcp_tools_enforce_auth_and_writer_scope(client, github, monkeypatch):
     token = owner["access_token"]
     tools = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
     assert {"claim_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action", "complete_pr_job"} <= tools
+    pre = dict(actor=ACTOR, feedback_id=feedback, invocation_id="work-1020")
+    for denied_token in (reader["access_token"], other["access_token"]):
+        assert call(client, denied_token, "start_pre_pr_work", confirmed=True, **pre)["isError"]
+    started = call(client, token, "start_pre_pr_work", confirmed=True, **pre)["structuredContent"]
+    pre["generation"] = started["work"]["generation"]
+    assert not call(client, token, "renew_pre_pr_work", **pre)["isError"]
     response = call(client, token, "claim_pr_job", **claim)
+    assert call(client, token, "renew_pre_pr_work", **pre)["isError"]
     assert response["isError"] is False and response["structuredContent"]["acquired"] is True
     denied_response = call(client, token, "claim_pr_job", **(claim | {"worker_id": CLOUD, "invocation_id": "second"}))
     assert denied_response["isError"] or denied_response["structuredContent"]["acquired"] is False

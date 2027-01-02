@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import NamedTuple
 
 from app import pr_lifecycle as jobs
-from app.pr_workflow import RETRY
+from app.pr_workflow import RETRY, stop_pre_pr
 
 OWNER = "vsundramurthy"
 AUTHOR_ID = "1459567"
@@ -132,6 +132,7 @@ def backfill(conn, live, now):
           reason, now)).fetchone()
     if not row:
         return None
+    stop_pre_pr(conn, fid, now, row["state"], number=number)
     previous = None
     for timestamp, event in V1[number].events:
         state = "draft" if event in ("opened_draft", "convert_to_draft") else "ready"

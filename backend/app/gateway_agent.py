@@ -17,8 +17,9 @@ from app.gateway_local_mcp import GROUPS, LocalMCP
 from app.gateway_store import AgentConfig
 from app.gateway_workspace import Workspace
 
-# Publishing and PR state transitions always need a person present.
-PUBLISH = {"git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft"}
+# Assignments, publishing and PR state transitions always need a person present.
+MANDATORY_APPROVAL = {"git_push", "github_open_draft", "arena__mark_ready", "arena__convert_to_draft",
+                      "arena__start_pre_pr_work"}
 LOCAL_CHANGES = {"files_write", "git_commit", "git_push", "github_open_draft"}
 
 
@@ -170,7 +171,7 @@ class AgentTurn:
         name = tool.function.name
         if not mode or (mutating and mode == "read"):
             return
-        ask = mutating and (mode == "ask" or name in PUBLISH)
+        ask = mutating and (mode == "ask" or name in MANDATORY_APPROVAL)
         if self.scheduled and mutating and (not self.cfg.unattended_writes or ask):
             return
         if name in self.bindings or len(self.bindings) >= 128:
@@ -222,6 +223,10 @@ class AgentTurn:
             "Before editing an existing PR, claim the exact head and verify Draft. Run tests and check the "
             "diff before publishing. Open only draft PRs and preserve independent review. Never self-merge. "
             "Report actual results and blockers. No silent retries of writes.")
+        if "arena__start_pre_pr_work" in self.bindings:
+            policy += (" Before starting explicitly assigned work without a PR, use arena__start_pre_pr_work "
+                       "with that feedback ID. Never pick up open or stalled feedback on your own. "
+                       "The gateway renews the assignment while this run is active.")
         if identity.get("ready") and permissions.keys() - {"arena"}:
             policy += "\nCurrent upstream instructions:\n" + await self.workspace.rules()
         self.body.messages.insert(0, Message(role="system", content=policy))
@@ -232,6 +237,10 @@ class AgentTurn:
                 not self.agent or not self.agent.identity.get("registered")
                 or "build" not in self.agent.identity.get("roles", [])):
             raise HTTPException(403, "Publishing requires a registered Arena Build Agent.")
+        if self.agent:
+            feedback = (args.get("feedback_id") if name == "git_branch" else
+                        self.workspace.binding().get("feedback_id") if name in LOCAL_CHANGES else None)
+            self.agent.check_pre_work(feedback)
         if name == "git_checkout_pr":
             number = args.get("number")
         elif name in LOCAL_CHANGES:
@@ -270,7 +279,14 @@ class AgentTurn:
         try:
             if group in GROUPS and name not in self.runtime.local.allowed():
                 raise HTTPException(403, "Local tool was disabled.")
-            output = await invoke(name, args)
+            if name == "arena__start_pre_pr_work":
+                if self.scheduled or not ask:
+                    raise HTTPException(403, "Pre-PR work needs interactive confirmation.")
+                output = await invoke(name, args, confirmed=True)
+            else:
+                output = await invoke(name, args)
+            if name == "github_open_draft":
+                await self.agent.draft_opened(self.workspace.binding())
             if name == "git_push" and number:
                 await self.agent.after_push(number, output.strip())
         except HTTPException:

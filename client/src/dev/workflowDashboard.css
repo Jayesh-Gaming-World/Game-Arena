@@ -6,7 +6,7 @@
 .prdash-counts, .prdash-queues { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
 .prdash-queues { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; margin: 18px 0; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .prdash-counts, .prdash-queues, .prdash-item [data-state] { --accent: #ffd287; }
-.prdash-queues > div:last-child, .prdash-counts .prdash-claimed, .prdash-item [data-state$="_in_progress"], .prdash-item [data-state="closed"] { --accent: #8be3b5; }
+.prdash-queues > div:last-child, .prdash [data-state="pre_pr_active"], .prdash-item [data-state$="_in_progress"], .prdash-item [data-state="closed"] { --accent: #8be3b5; }
 .prdash-item [data-state], .prdash-counts b, .prdash-queues b { color: var(--accent); font-variant-numeric: tabular-nums; }
 .prdash-item [data-state="change_requested"], .prdash [data-state="follow_up_required"], .prdash .prdash-drop { color: #ffa795; }
 .prdash-counts button, .prdash-queues button {
@@ -21,8 +21,9 @@
 .prdash-counts span, .prdash-queues button, .prdash-queues h3 { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .prdash-counts b { font-size: 26px; line-height: 1.15; }
 .prdash-counts small { margin-top: 4px; font-weight: 500; }
-.prdash-counts .prdash-claimed { grid-column: 1 / -1; }
-.prdash-claimed b { font-size: 21px; }
+.prdash-pre { margin-top: 10px; }
+.prdash-pre b { font-size: 21px; }
+.prdash [data-state="pre_pr_stalled"] { --accent: #ffa795; }
 .prdash-queues button { width: 100%; min-height: 44px; margin-top: 5px; }
 .prdash-queues h3 { margin: 0; padding: 0 15px 4px; font-size: 15px; }
 .prdash-queues b { font-size: 17px; }
@@ -59,7 +60,7 @@
   .prdash h1, .prdash h2 { font-size: 17px; }
   .prdash .devfb-heading em { display: none; }
   .prdash-counts, .prdash-queues { gap: 6px; }
-  .prdash-counts button:not(.prdash-claimed) span { flex-direction: column; align-items: flex-start; }
+  .prdash-counts button span { flex-direction: column; align-items: flex-start; }
   .prdash-counts button, .prdash-queues button, .prdash-queues h3 { padding: 6px 8px; font-size: 13px; }
   .prdash-counts button { display: flex; flex-direction: column; }
   .prdash-counts b { font-size: 21px; }

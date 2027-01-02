@@ -13,6 +13,7 @@ from app.pr_lifecycle import LifecycleError
 STAGES = {jobs.DRAFT: "draft", jobs.READY: "change", jobs.REVIEW: "review",
           jobs.MERGE: "merge", jobs.POST_MERGE: "validation"}
 RETRY = timedelta(minutes=3)
+PRE_PR_LEASE = timedelta(minutes=5)
 TERMINAL = {"closed", "follow_up_required", "cancelled"}
 BUILD = {"draft", "change"}
 
@@ -44,6 +45,23 @@ def initialize(conn):
             details TEXT, created_at TIMESTAMPTZ NOT NULL
         )
     """)
+    # Pre-PR events have neither a PR number nor a commit.
+    if conn.execute("""SELECT 1 FROM pg_attribute WHERE attrelid='dev_lifecycle_log'::regclass
+                       AND attname IN ('pr_number','head_sha') AND attnotnull""").fetchone():
+        conn.execute("""ALTER TABLE dev_lifecycle_log
+            ALTER COLUMN pr_number DROP NOT NULL, ALTER COLUMN head_sha DROP NOT NULL,
+            ADD CONSTRAINT dev_lifecycle_pr_binding CHECK
+                (stage='pre_pr' OR (pr_number IS NOT NULL AND head_sha IS NOT NULL))""")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS pre_pr_work (
+            feedback_id INTEGER PRIMARY KEY, github_login TEXT NOT NULL, actor TEXT NOT NULL,
+            performer_role TEXT NOT NULL, invocation_id TEXT NOT NULL, generation BIGSERIAL UNIQUE,
+            started_at TIMESTAMPTZ NOT NULL, last_heartbeat_at TIMESTAMPTZ NOT NULL,
+            lease_expires_at TIMESTAMPTZ NOT NULL
+        )
+    """)
+    conn.execute("ALTER TABLE pre_pr_work ADD COLUMN IF NOT EXISTS expired_logged BOOLEAN NOT NULL DEFAULT FALSE")
+    conn.execute("CREATE INDEX IF NOT EXISTS pre_pr_expiry ON pre_pr_work(lease_expires_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS dev_lifecycle_pr ON dev_lifecycle_log (pr_number,id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS dev_lifecycle_feedback ON dev_lifecycle_log (feedback_id,id DESC)")
     conn.execute("""
@@ -51,6 +69,78 @@ def initialize(conn):
             pr_number INTEGER PRIMARY KEY, due_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
         )
     """)
+
+
+def _pre_pr_log(conn, row, action, now, target="pre_pr_active", *, number=None):
+    expired = action == "expired"
+    end = row["lease_expires_at"] if expired else now if target != "pre_pr_active" else None
+    conn.execute("""
+        INSERT INTO dev_lifecycle_log
+          (feedback_id,pr_number,stage,action,from_state,to_state,github_login,actor,generation,
+           performer_role,started_at,last_renewed_at,finished_at,expired_at,duration_seconds,outcome,created_at)
+        VALUES (%s,%s,'pre_pr',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+    """, (row["feedback_id"], number, action, "feedback_in_progress" if action == "started" else "pre_pr_active",
+          target, row["github_login"], row["actor"], row["generation"], row["performer_role"],
+          row["started_at"], row["last_heartbeat_at"], None if expired else end, end if expired else None,
+          (end - row["started_at"]).total_seconds() if end else None,
+          "dropped" if expired else action if end else None, now))
+
+
+def expire_pre_pr(conn, now):
+    # Keep the last heartbeat visible after expiry. Only a user-directed restart replaces it.
+    for row in conn.execute("""UPDATE pre_pr_work SET expired_logged=TRUE
+                               WHERE NOT expired_logged AND lease_expires_at <= %s RETURNING *""", (now,)).fetchall():
+        _pre_pr_log(conn, row, "expired", now, "pre_pr_stalled")
+
+
+def stop_pre_pr(conn, fid, now, target, *, number=None):
+    row = conn.execute("DELETE FROM pre_pr_work WHERE feedback_id=%s RETURNING *", (fid,)).fetchone()
+    if row and not row["expired_logged"]:
+        if row["lease_expires_at"] <= now:
+            _pre_pr_log(conn, row, "expired", now, "pre_pr_stalled")
+        else:
+            _pre_pr_log(conn, row, "handoff" if number else "released", now, target, number=number)
+    if number:
+        conn.execute("""UPDATE dev_lifecycle_log SET pr_number=%s
+                        WHERE feedback_id=%s AND stage='pre_pr' AND pr_number IS NULL""", (number, fid))
+
+
+def _pre_pr_dispatch(name, args, performer):
+    login, actor, role = performer
+    fid = jobs._positive_int(args["feedback_id"], "feedback_id")
+    invocation = jobs._invocation(args["invocation_id"])
+    start = name == "start_pre_pr_work"
+    if start and args["confirmed"] is not True:
+        raise jobs.LifecycleError("Starting or resuming pre-PR work needs explicit user confirmation.")
+    with get_connection() as conn:
+        jobs._lock(conn)
+        if jobs._feedback(conn, fid, login, actor) != "in_progress":
+            raise jobs.LifecycleError("Only explicitly assigned in-progress feedback can start pre-PR work.")
+        if conn.execute("SELECT 1 FROM pr_workflow WHERE feedback_id=%s", (fid,)).fetchone():
+            raise jobs.LifecycleError("A PR is already linked. Use its PR workflow.")
+        now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+        if start:
+            old = conn.execute("SELECT * FROM pre_pr_work WHERE feedback_id=%s FOR UPDATE", (fid,)).fetchone()
+            if old:
+                if old["lease_expires_at"] > now:
+                    raise jobs.LifecycleError("This feedback already has an active pre-PR session.")
+                stop_pre_pr(conn, fid, now, "pre_pr_stalled")
+            row = conn.execute("""
+                INSERT INTO pre_pr_work(feedback_id,github_login,actor,performer_role,invocation_id,
+                                        started_at,last_heartbeat_at,lease_expires_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
+            """, (fid, login, actor, role, invocation, now, now, now + PRE_PR_LEASE)).fetchone()
+        else:
+            generation = jobs._positive_int(args["generation"], "generation", 2**63 - 1)
+            row = conn.execute("""
+                UPDATE pre_pr_work SET last_heartbeat_at=%s, lease_expires_at=%s
+                WHERE feedback_id=%s AND github_login=%s AND actor=%s AND invocation_id=%s
+                  AND generation=%s AND lease_expires_at>%s RETURNING *
+            """, (now, now + PRE_PR_LEASE, fid, login, actor, invocation, generation, now)).fetchone()
+            if not row:
+                raise jobs.LifecycleError("Pre-PR lease expired or replaced. Stop and await explicit assignment.")
+        _pre_pr_log(conn, row, "started" if start else "heartbeat", now)
+        return {"work": jobs._serialize(row), "heartbeat_seconds": 60}
 
 
 def _get(conn, number):
@@ -123,6 +213,7 @@ def _create(conn, live, state, now):
         INSERT INTO pr_workflow(pr_number,feedback_id,owner_login,owner_actor,fixer_login,fixer_actor,
             head_sha,state,updated_at,next_check_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
     """, (number, fid, owner, actor, owner, actor, live["head_sha"], state, now, now)).fetchone()
+    stop_pre_pr(conn, fid, now, state, number=number)
     _record(conn, row, "discovered", now)
     return row
 
@@ -625,6 +716,8 @@ def dispatch(name, args, identity):
         raise LifecycleError("Missing or unknown workflow argument.")
     login, actor = identity.login.casefold(), jobs._actor(args["actor"])
     performer = (login, actor, "maintainer" if is_mcp_owner(identity) else "contributor")
+    if name in ("start_pre_pr_work", "renew_pre_pr_work"):
+        return _pre_pr_dispatch(name, args, performer)
     if name == "list_pr_workflow":
         return _discover(jobs._choice(args["stage"], "stage", STAGES.values()), performer,
                          jobs._positive_int(args.get("limit", 50), "limit", 200))
@@ -697,6 +790,7 @@ def _reconcile_due(performer, limit, snapshot=None):
     scope = (unrestricted, *performer[:2])
     with get_connection() as conn:
         now = jobs._lock(conn)
+        expire_pre_pr(conn, now)
         for item in conn.execute("""
             SELECT * FROM pr_workflow WHERE lease_expires_at<=%s
             AND (%s OR (fixer_login=%s AND fixer_actor=%s)) LIMIT 250

@@ -84,6 +84,28 @@ report these while working before a draft PR exists; omitting them never blocks 
 or agents, and the Developer Git Workflow monitor renders the optional Build & Verify step quietly
 when omitted.
 
+## Pre-PR work
+
+Open feedback and stalled assignments are never automatic jobs. Only begin or resume work
+when a user explicitly assigns it. Set the report to `in_progress` with `triage_feedback`,
+using the assigned developer's GitHub login and fixer actor. Metadata edits and agent
+presence alone cannot make the assignment active.
+
+1. Call `start_pre_pr_work` with `feedback_id`, `actor`, a fresh `invocation_id` and
+   `confirmed: true` for that assignment. Only the recorded fixer and actor can start it.
+   The local gateway asks for confirmation even in Auto mode and excludes scheduled runs.
+2. While working, call `renew_pre_pr_work` every 60 seconds with those same identifiers
+   and the returned `work.generation`. The gateway does this for the active run. Other MCP
+   clients must send their own heartbeats. Stop on a failed renewal or expired lease.
+3. Register the Draft with `sync_pr_workflow` and use the normal PR claims. Linking a PR
+   ends the pre-PR lease and associates the work history with that PR.
+
+The PR Dashboard includes active and stalled work in Pending. After five minutes without
+renewal it shows Stalled and retains the fixer. Older assignments without a heartbeat also
+show Stalled. Restarting requires a new user instruction. Reassigning or reopening feedback
+invalidates the previous session. The work history records expiry at the lease deadline
+when reconciliation or the next transition observes it.
+
 ## Access control
 
 - The username lists are checked on every request and token refresh. Removing someone and
