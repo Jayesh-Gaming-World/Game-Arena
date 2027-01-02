@@ -76,10 +76,10 @@ details[open] > summary:after { transform: rotate(90deg); }
   flex: 1;
   min-width: 0;
   margin-inline: auto;
-  padding: 1.4rem clamp(1rem, 3vw, 3rem);
+  padding: .7rem clamp(1rem, 3vw, 3rem);
   display: flex;
   flex-direction: column;
-  gap: .95rem;
+  gap: .55rem;
   max-width: 72rem;
   overflow: auto;
   overflow-wrap: anywhere;
@@ -109,33 +109,39 @@ details[open] > summary:after { transform: rotate(90deg); }
 #prompt:focus { outline: none; }
 #schedule-hint { display: block; margin-top: .5rem; }
 #stop:not([hidden]) + #send { display: none; }
+.usage { font-size: .85rem; line-height: 1.35; }
+.usage .row { gap: .35rem; }
+.usage h2 { font-size: inherit; }
+.usage button, .usage select { font-size: inherit; padding: .22rem .4rem; }
+#usage-toggle { background: transparent; color: inherit; padding-left: 0; }
+#usage-toggle::before { content: "›"; display: inline-block; margin-right: .35rem; }
+#usage-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+#usage-summary { margin-left: auto; font-variant-numeric: tabular-nums; }
+#usage-table { max-height: clamp(6.6rem,18dvh,12rem); overflow: auto; }
+.usage table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.usage :is(th,td) { padding: .15rem .4rem; text-align: right; vertical-align: top; white-space: nowrap; }
+.usage th:first-child { text-align: left; padding-left: .1rem; }
+.usage thead th { position: sticky; top: 0; background: var(--bg); font-weight: 500; color: var(--sub); border-bottom: 1px solid var(--line); }
+#meter b, #meter strong { font-weight: 500; }
+#meter tr + tr:last-child :is(th,td) { border-top: 1px solid var(--line); }
+#meter tr + tr:last-child :is(b,strong) { font-weight: 650; }
+#meter span { display: block; color: var(--sub); font-size: .8rem; }
 .usage > .row { flex-wrap: wrap; }
 #transcript.tracking-off .run-tokens { display: none; }
 .run-progress .run-breakdown { display: block; font-size: .78rem; margin: .25rem 0; }
-.usage-row {
-  display: grid;
-  grid-template-columns: minmax(6rem,1.1fr) repeat(5,minmax(0,1fr));
-  overflow-wrap: anywhere;
-  gap: .7rem;
-  font-variant-numeric: tabular-nums;
-  margin-top: 1rem;
-}
-#meter b { display: block; font-size: clamp(1rem, 1.55vw, 1.45rem); letter-spacing: -.03rem; font-weight: 600; }
-#meter div { border-left: 2px solid var(--line); padding-left: .65rem; }
-#meter strong + div { border-color: var(--gold); }
-#meter span { display: block; color: var(--sub); font-size: .84rem; }
 .run { border-top: 1px solid var(--line); padding-block: .75rem; }
 .run p { padding-block: .35rem; }
-@media (max-width: 65rem) {
-  .usage-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .usage-row strong { grid-column: 1/-1; }
+@media (max-width: 32rem) {
+  .usage { font-size: .8rem; }
+  .usage :is(th,td) { padding-inline: .2rem; }
+  .usage .row { gap: .12rem; }
 }
 @media (max-width: 48rem) {
   .masthead { padding: .65rem .8rem; }
   #gateway-address { display: none; }
   aside { width: 100%; border: 0; }
   aside:not([hidden]) + main { display: none; }
-  .chat { padding: .8rem; }
+  .chat { padding: .45rem .8rem; gap: .4rem; }
   #model { width: 100%; }
 }
 @media (pointer: coarse) {
@@ -176,6 +182,23 @@ details[open] > summary:after { transform: rotate(90deg); }
   padding: .65rem 1rem; max-height: 40dvh; overflow: auto; overflow-wrap: anywhere; }
 #local-requests pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--bg); padding: .6rem; }
 #local-requests button { background: var(--bg); }
+
+#profile-progress, #registration progress { width: 100%; height: .45rem; accent-color: var(--gold); }
+#registration { overflow-wrap: anywhere; }
+#profile-picker { display: block; width: 100%; margin-top: .25rem; }
+#agent-settings > .stack { padding-inline: .35rem; }
+#profile-editor { border: 1px solid var(--line); }
+#profile-editor > summary { font-weight: 600; }
+#profile-editor input[readonly] { color: var(--sub); background: var(--side); }
+#profile-status:empty, #profile-tools:empty { display: none; }
+#profile-tools label { margin: .4rem 0; font-size: .9rem; }
+#profile-delete { color: var(--red); }
+#prompt-profile { max-width: min(100%, 14rem); }
+.prompt-head:has(#agent-mode:checked) { flex-wrap: wrap; }
+@media (max-width: 48rem) {
+  #prompt-profile { flex: 1; }
+  .prompt-head:has(#agent-mode:checked) #model { flex-basis: 100%; }
+}
 
 .run-progress { color: var(--sub); font-size: .86rem; margin: .15rem 0 .5rem; overflow-wrap: anywhere; }
 .run-progress summary { font-weight: 450; padding: .25rem 0; width: fit-content; }

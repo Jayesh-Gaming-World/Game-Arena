@@ -119,6 +119,17 @@ class Router:
         self.agents.local.install(app, origin, browser_request, read_body)
         self.agents.install(app, browser_request, read_body, model_list)
 
+        @app.post("/local/ollama/test")
+        async def test_ollama(request: Request):
+            browser_request(request)
+            try:
+                data = json.loads(await read_body(request))
+                if not isinstance(data, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise HTTPException(422, "Invalid Ollama settings.") from None
+            return await self.providers.test_ollama(data)
+
         @app.post("/local/agents/providers")
         async def online(request: Request):
             browser_request(request)
@@ -149,7 +160,8 @@ class Router:
             return dict(providers=self.providers.public(), tools=self.tools.public(), apps=self.store.apps(),
                         schedules=self.store.schedules(), track_usage=self.store.track_usage,
                         usage=self.store.usage(), activity=self.store.recent(),
-                        local_mcp=self.agents.local.snapshot())
+                        local_mcp=self.agents.local.snapshot(), profiles=self.store.profiles(),
+                        registered_models=self.store.registered_models())
 
         @app.post("/local/{kind}")
         async def configure(kind: str, request: Request):
@@ -189,4 +201,9 @@ class Router:
                 model = data.get("model")
                 if not isinstance(model, str) or model not in await model_list([model]):
                     raise HTTPException(422, "Choose an available model.")
+            if isinstance(data.get("agent"), dict) and "profile_revision" in data["agent"]:
+                ids = data.get("tool_ids", [])
+                if not isinstance(ids, list) or any(i != "arena" for i in ids):
+                    raise HTTPException(422, "Invalid schedule tools.")
+                self.agents.resolve(data["agent"], ids, scheduled=True)
             return self.store.schedule(data)
